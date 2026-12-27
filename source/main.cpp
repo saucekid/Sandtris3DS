@@ -157,6 +157,9 @@ void go(Screen s) {
 void curtainTo(Screen s) { if (curtain.t < 0) { next = s; curtain.drop(); } }
 
 float turned = 0, vturned = 0, lit[2] = {}, hint = 0;            // your Mii on its block, turned by L and R; the two buttons beside it
+float pair = 0;                                                  // 0: your block stands alone; 1: it has moved over for the other one
+float beside() { return pair * pair * (3 - 2 * pair); }
+bool paired(Screen s) { return s == VERSUS || s == SKILL || s == TROUBLE; }
 int rest = 0;
 
 void dressYou(const MiiLook& l) { below.dress(0, l, locker::crown(save.locker.worn(locker::HEAD), save.locker.hatWorn()), locker::known(locker::EYES, save.locker.worn(locker::EYES)), locker::known(locker::SUITS, save.locker.worn(locker::SUITS)), locker::known(locker::ALONG, save.locker.worn(locker::ALONG)), locker::known(locker::TOWELS, save.locker.worn(locker::TOWELS))); }
@@ -206,6 +209,7 @@ void arrive() {
     since = 0;
     hall.sense(inHall(now));
     if (inHall(now)) {
+        pair = paired(now);
         if (wasOut) { below.cast(1); below.pump.reset(); below.works.clock = false; }
         hall.home(); hall.pile(test::value("drained", save.drained));
         hall.menu = now != TITLE;
@@ -345,7 +349,9 @@ void step(u32 down, u32 held) {
         vturned *= .90f;
         turned += vturned;
         for (int k = 0; k < 2; k++) lit[k] += ((held & (k ? KEY_R : KEY_L) && may ? 1.f : 0.f) - lit[k]) * .35f;
-        hint += ((may ? 1.f : 0.f) - hint) * .12f;
+        const bool shown = may && pair < .1f && !paired(now) && !dive && !(curtain.t >= 0 && !inHall(next));
+        hint += ((shown ? 1.f : 0.f) - hint) * (shown ? .12f : .24f);
+        pair = std::clamp(pair + (paired(now) ? .045f : -.045f), 0.f, 1.f);
     }
     static const Mii::Mood moods[7] = {Mii::IDLE, Mii::LOOK, Mii::CHEER, Mii::BRACE, Mii::POINT, Mii::SMUG, Mii::SET};
     if (inHall(now)) below.mii[0].mood(now == VERSUS || now == SKILL ? Mii::POINT : way && way < 11 ? Mii::SET : way && way < WAY - 6 ? Mii::CHEER : now == TITLE ? moods[test::value("mood", 0)] : Mii::IDLE);
@@ -559,25 +565,24 @@ void drawTop(int e) {
                     below.mii[k].draw(at, .0125f, k ? -.25f : .1f + .1f * g + turned);
                 }
             }
-            const bool two = now == VERSUS || now == SKILL || now == TROUBLE;
             const float in = part(16, 44), v = std::clamp((way - 26) / (float)(WAY - 6 - 26), 0.f, 1.f) - .78f;
-            if (way > 16 && now != KIOSK) for (int k = 0; k < (two ? 2 : 1); k++) {
-                V3 at = Hall::spot(two ? k ? 356.f : 276.f : 318.f);
-                at.y -= (1 - in) * 2.2f;
+            if (way > 16 && now != KIOSK) for (int k = 0; k < (pair > 0 ? 2 : 1); k++) {
+                V3 at = Hall::spot(k ? 356.f : 318.f - 42 * beside());
+                at.y -= (1 - in) * 2.2f + (k ? (1 - beside()) * 3.6f : 0);
                 below.works.plinth(at, .0185f, k);
                 if (!k && way < WAY - 6) at.y = Hall::spot(318).y + .28f - 5.8f * v * v, at.z -= .62f * (1 - part(34, 54));      // up out of the lower screen, and down onto the block
-                below.mii[k].draw(at, .0125f, (k ? .25f : (two ? -.2f : .1f) + turned) + test::value("pose", 0) / 10.f);
+                below.mii[k].draw(at, .0125f, (k ? .25f : .1f - .3f * beside() + turned) + test::value("pose", 0) / 10.f);
             }
         }
         signs.draw();
         scene::end();
         gfx::over();
         if (now == KIOSK) kiosk.drawTop(e);
-        if (hint > .02f && now != TITLE && now != VERSUS && now != SKILL && now != TROUBLE) {                                          // on both sides of the block
-            const float mid = 318;
+        if (hint > .02f) {                                                          // on both sides of the block, wherever it goes
+            const float mid = now == KIOSK ? 318 + 26 * kiosk.guest() : 318 - 42 * beside(), sunk = 60 * (1 - part(16, 44));
             for (int k = 0; k < 2; k++) {
                 const Rect& r = kRects[k ? SPR_SMALL_R : SPR_SMALL_L];
-                gfx::sprite(k ? SPR_SMALL_R : SPR_SMALL_L, std::round(mid + (k ? 48 : -48) - r.w / 2.f), std::round(192 + 2 * lit[k]), 1, (.6f + .4f * lit[k]) * hint);
+                gfx::sprite(k ? SPR_SMALL_R : SPR_SMALL_L, std::round(mid + (k ? 48 : -48) - r.w / 2.f), std::round(192 + 2 * lit[k] + sunk), 1, (.6f + .4f * lit[k]) * hint);
             }
         }
 #ifdef SELFTEST
@@ -711,6 +716,10 @@ int main(int argc, char** argv) {
             for (int k = 0; k < 2; k++) { MiiLook l; l.hair = (u8)(worn + k * 66); l.hairColor = k ? 7 : 3; l.hairFlip = test::value("flip", 0); below.dress(k, l); }
         }
 #endif
+        // first the change of screen, then the shapes: they last one frame, and the new screen needs its own
+        if (curtain.t >= 0 && curtain.t < 44) snd::pour(.8f);                 // it is sand, too
+        float arriving = 0;
+        if (curtain.step()) { const u64 a = svcGetSystemTick(); arrive(); arriving = (svcGetSystemTick() - a) / (float)CPU_TICKS_PER_MSEC; }
         // the second Mii is whoever is meant right now
         if (inHall(now)) {
             const int want = now == SKILL ? std::min(lanes.pick, 2) : skill;
@@ -725,9 +734,6 @@ int main(int argc, char** argv) {
             below.mii[0].build();
             if (hall.menu || way) below.mii[1].build();
         } else { below.build(); dressed = -1; }
-        if (curtain.t >= 0 && curtain.t < 44) snd::pour(.8f);                 // it is sand, too
-        float arriving = 0;
-        if (curtain.step()) { const u64 a = svcGetSystemTick(); arrive(); arriving = (svcGetSystemTick() - a) / (float)CPU_TICKS_PER_MSEC; }
         snd::frame();
         const u64 t1 = svcGetSystemTick();
         watch::at("waiting for the graphics chip");

@@ -506,13 +506,39 @@ def gltf(parts, tex):
 AMBIENT = .5
 
 
+def straight(table):
+    """The HOME Menu of a real console freezes on a picture that does not start on a multiple of 128 bytes; pycgfx only sees to 16.
+    Found by gReeD034 with eleven banners on a New 3DS XL: github.com/skyfloogle/pycgfx/issues/2"""
+    def correct(s):
+        return s.encode() + b'\0' if isinstance(s, str) else bytes(s) + b'\0' * (-len(s) % 128)
+
+    def prepare(self, offset):
+        self.offset = offset
+        self.padding = (120 - offset - self.total) % 128               # what follows has a head of eight bytes
+        self.total += self.padding
+        return offset + self.total
+    table.correct, table.prepare = staticmethod(correct), prepare
+
+
+def pictures(raw):
+    """Where the pictures of a finished file start."""
+    at, out = raw.find(b'TXOB'), []
+    while at >= 0:
+        v = np.frombuffer(raw, '<u4', 19, at - 4)
+        if v[0] == 0x20000011:
+            out.append(at - 4 + 72 + int(v[18]))
+        at = raw.find(b'TXOB', at + 4)
+    return out
+
+
 def convert(parts, tex, pycgfx, work):
     sys.path.insert(0, pycgfx)
     sys.dont_write_bytecode = True
     import gltflib
     import main as conv
     from cgfx.canm import StepLinear64Key
-    from cgfx.shared import ColorFloat
+    from cgfx.shared import ColorFloat, StringTable
+    straight(StringTable)
     path = os.path.join(work, 'banner.gltf')
     with open(path, 'w') as f:
         json.dump(gltf(parts, tex), f)
@@ -531,6 +557,8 @@ def convert(parts, tex, pycgfx, work):
             curve.segments[0].keys = [StepLinear64Key(*p) for p in k]
             count += len(k)
     raw = conv.write(cg)
+    where = pictures(raw)
+    assert where and not any(w % 128 for w in where), where
     if len(raw) > LIMIT:
         raise SystemExit('banner3d: %d bytes, the HOME Menu takes %d' % (len(raw), LIMIT))
     return cg, raw, count
