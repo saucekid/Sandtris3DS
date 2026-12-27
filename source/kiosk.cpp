@@ -14,7 +14,7 @@
 
 namespace {
 using namespace locker;
-constexpr int ICON[ROWS] = {5, 8, 13, 22, 27, 46, 50, 64, 72, 78}, SHELF[ROWS] = {VIEWS, HEAD, HATS, EYES, SUITS, ALONG, MOVES, SHOUTS, TOWELS, LINES};      // from the top
+constexpr int ICON[ROWS] = {5, 8, 14, 31, 37, 57, 61, 75, 85, 93}, SHELF[ROWS] = {VIEWS, HEAD, HATS, EYES, SUITS, ALONG, MOVES, SHOUTS, TOWELS, LINES};      // from the top
 constexpr int place(int r) { int k = 0; while (SHELF[k] != r) k++; return k; }
 constexpr float DEEP = 140, BASE = 194, CELLW = 60, ROWH = 71, TOP = 3, LEFT = 44;
 constexpr int POUR = 76, OPENS = 80, DONE = 132;
@@ -188,7 +188,7 @@ bool Kiosk::update(u32 down, u32 held, Mii& you, Mii& them) {
     you.act(row == MOVES ? i - FIRST[MOVES] : -1);
     you.mood(buying > OPENS && row != MOVES ? Mii::CHEER : row == SHOUTS ? Mii::POINT : Mii::IDLE);
     them.gaze(row >= MOVES && row <= TOWELS ? 34 : 0, 0);
-    them.act(row == MOVES && since > 80 ? (i == FIRST[MOVES] ? Mii::WAVE : i == FIRST[MOVES] + Mii::BOW ? Mii::BOW : i == FIRST[MOVES] + Mii::LAUGH ? Mii::SHRUG : Mii::CLAP) : row == SHOUTS && since > 60 ? Mii::LAUGH : -1);
+    them.act(row == MOVES && since > 80 ? Mii::answer(i - FIRST[MOVES]) : row == SHOUTS && since > 60 ? Mii::LAUGH : -1);
     if (down & KEY_B && !buying) { note(); storeSave(); snd::play(SFX_BACK); you.act(-1); them.act(-1); them.gaze(0, 0); dress(you, false); return true; }
     return false;
 }
@@ -268,7 +268,7 @@ void Kiosk::shown_(int i, int in, int leave) const {
         }
         for (int k = 0; k < 2; k++) if (const float x = 300 + k * 80 + run; x < 400 && x > 226) { gfx::rect(x, 11, 4, 9, 0xFF3A4BFF); gfx::rect(x, 15, 4, 1, 0xFFD8DAD2); }
         if (320 + run < 400 && 320 + run > 226) { gfx::rect(320 + run, 21, 44, 15, 0xE8F2FCFC); gfx::text(FONT_TEXT, "YOU", 342 + run, 23, gfx::INK, .5f); }
-    } else if (i >= FIRST[SHOUTS]) grains(shop::NAME[i], 318, 14, (int[6]){3, 1, 4, 2, 3, 1}[i - FIRST[SHOUTS]], in, leave);
+    } else if (i >= FIRST[SHOUTS]) grains(shop::NAME[i], 318, 14, (int[7]){3, 1, 4, 2, 3, 1, 3}[i - FIRST[SHOUTS]], in, leave);
 }
 void Kiosk::drawTop(int eye) const {
     char s[16];
@@ -421,7 +421,7 @@ void Kiosk::drawBottom() const {
         if (l > .03f) { const float h = (ROWH - 4) * l; gfx::rect(LEFT - 7, y + ROWH / 2 - h / 2, 3, h, 0xFF1FC6FF); gfx::tri(LEFT - 4, y + 36 - 6 * l, LEFT - 4, y + 36 + 6 * l, LEFT - 4 + 5 * l, y + 36, 0xFF1FC6FF); }
         int got = 0; const int all = FIRST[r + 1] - FIRST[r];
         for (int k = 0; k < all; k++) got += have[FIRST[r] + k];
-        for (int k = 0; k < all; k++) gfx::rect(19 - std::min(all, 8) * 2 + k * 4, y + 55, 3, 6, k < got ? (l > .5f ? gfx::INK : gfx::WHITE) : (l > .5f ? 0x50342606 : 0x40FFFFFF));       // one each: how many are yours
+        for (int k = 0; k < all; k++) gfx::rect(19 - std::min(all, 8) * 2 + k % 8 * 4, y + (all > 8 ? 53 + k / 8 * 7 : 55), 3, all > 8 ? 5 : 6, k < got ? (l > .5f ? gfx::INK : gfx::WHITE) : (l > .5f ? 0x50342606 : 0x40FFFFFF));       // one each: how many are yours
     }
     // the stream from above
     if (buying > 6 && buying < POUR + 6) {
@@ -440,7 +440,7 @@ void Kiosk::drawBottom() const {
     float x = have[i] ? row == MOVES ? 100 : 0 : 34;
     char s[16];
     if (have[i]) { if (row == MOVES) gfx::label(FONT_NUMBER, "SET", 116, 222, gfx::WHITE, 0, .93f); }
-    else if (!k.a) gfx::label(FONT_NUMBER, i < 8 ? "WIN 10 MATCHES" : "FINISH ALL REPAIRS", 14, 222, gfx::WHITE, 0, .93f);
+    else if (!k.a) gfx::label(FONT_NUMBER, club::howTo(i), 14, 222, gfx::WHITE, 0, std::min(.93f, 204 / gfx::width(FONT_NUMBER, club::howTo(i))));
     else for (int q = 0; q < (k.b ? 2 : 1); q++) {
         const int c = q ? k.b : k.a;
         const bool less = lacks(c) && !buying;

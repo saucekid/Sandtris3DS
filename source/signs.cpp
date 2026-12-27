@@ -9,6 +9,7 @@
 using namespace scene;
 namespace {
 constexpr float U = (Hall::DECK + .1f) / 250;                         // a pixel, where the boards hang
+constexpr float W3 = 22, H3 = 20.5f, RIGHT = 251;                    // the depth board, in the gap between the mosaic and your Mii, on cables of its own
 constexpr float W1 = 103, H1 = 20.5f, W2 = 103, H2 = 18.5f, TILE = 4.2f;       // half sizes of the mosaic and the plate, in pixels
 constexpr float LEFT = 124, HANG = 90;                                // their middle on the screen; how far up the cables are fixed
 V3 px(float x, float y) { return {(x - 200) * U, 1.645f + (120 - y) * U, Hall::DECK}; }
@@ -86,8 +87,15 @@ bool Signs::init() {
     plate = made([](Builder& b) { b.box({0, 0, 0}, {W2, H2, 1.7f}, 1.5f, 0xFFF2F8F4); for (int x = -1; x <= 1; x += 2) for (int y = -1; y <= 1; y += 2) for (int z = -1; z <= 1; z += 2) b.ball({x * (W2 - 5), y * (H2 - 5), z * 1.6f}, {0, 0, 1}, 1.5f, .6f, 0xFFA09880); });
     link = made([](Builder& b) { for (int k = 0; k < 2; k++) { V3 c = {0, -2.4f - k * 4.4f, 0}; k ? b.ring(c, 2.2f, .6f, 10, 0xFFD2CCBE) : b.ring(c, 2.4f, .6f, 10, 0xFFB4A890); } });
     tagBox = made([](Builder& b) { b.box({0, 0, 0}, {1, 1, 1}, .16f, 0xFF1FC6FF); });
+    mark = made([](Builder& b) {                                                  // like the plate beside the tank
+        b.box({0, 0, 0}, {W3, H3, 2.4f}, 1.4f, 0xFFF2F8F4);
+        b.box({0, H3 - 9.5f, -2.1f}, {W3 - 2.6f, 6.9f, .9f}, .4f, 0xFF1FC6FF);      // yellow, as the tag with the best score: what is yours
+        for (int s = -1; s <= 1; s += 2) { const V3 c[2] = {{s * (W3 - 6), H3 - 1, 0}, {s * (W3 - 6), H3 + HANG, 0}}; const float r[2] = {.8f, .8f}; b.tube(c, r, 2, 5, 0xFFECF0E2); b.ball({s * (W3 - 6), H3 + .6f, 0}, {0, 1, 0}, 2.2f, .8f, 0xFFB4A890); }
+    });
+    markWord = lettered("DEPTH", FONT_TEXT, 35, 0xFF4A2E08);
+    deep.x = 1;
     low.x = 1;
-    return board.v && plate.v && link.v && tagBox.v;
+    return mark.v && markWord.v && board.v && plate.v && link.v && tagBox.v;
 }
 void Signs::spell(const char* s, u8 out[ROWS][COLS]) const {
     std::memset(out, 0, ROWS * COLS);
@@ -101,7 +109,8 @@ void Signs::spell(const char* s, u8 out[ROWS][COLS]) const {
         x += g.w + 1;
     }
 }
-void Signs::say(const char* s, const char* a, const char* b, const char* n) {
+void Signs::say(const char* s, const char* a, const char* b, const char* n, int d) {
+    nextDepth = d;
     if (std::strcmp(s, title)) {
         std::snprintf(title, sizeof title, "%s", s);
         std::memcpy(old, cell, sizeof old);
@@ -134,10 +143,12 @@ void Signs::update(bool down) {
     const bool same = !std::strcmp(note, nextNote);
     tag.go(same && note[0] ? 0 : 1, .05f, .80f);
     if (!same && tag.x > .85f) std::strcpy(note, nextNote);
+    deep.go(depth && depth == nextDepth ? 0 : 1, .026f, .84f);
+    if (depth != nextDepth && deep.x > .85f) depth = nextDepth;
 }
 
 void Signs::build() {
-    tiles.ni = words[0].ni = label.ni = 0;
+    tiles.ni = words[0].ni = label.ni = number.ni = 0;
     if (low.x > .97f) return;
     const V3 pin = px(LEFT, 38 - HANG - 160 * low.x);
     auto turn = [](C3D_Mtx& m, V3 at, float z, float x) { Mtx_Identity(&m); Mtx_Translate(&m, at.x, at.y, at.z, true); Mtx_RotateZ(&m, z, true); if (x) Mtx_RotateX(&m, x, true); };
@@ -153,6 +164,10 @@ void Signs::build() {
     Mtx_RotateX(&plateM, front ? flip.x : flip.x + (float)M_PI, true);
     Mtx_Translate(&tagM, 0, -8.5f - 2 * H2 - 15 + 26 * std::max(0.f, tag.x), 3.5f, true);
     Mtx_RotateZ(&tagM, .03f * std::sin(t * .037f) + sway2.v * 6, true);
+
+    turn(markM, px(RIGHT, 38 - HANG - 160 * low.x - 85 * deep.x), sway.x * 1.2f + .004f * std::sin(t * .029f + 1), 0);      // winched up to the ceiling when it is not wanted
+    Mtx_Scale(&markM, U, U, U);
+    Mtx_Translate(&markM, 0, -HANG, 0, true);
 
     tiles = fresh(COLS * ROWS * 4, COLS * ROWS * 6);
     if (tiles.v) {
@@ -174,6 +189,7 @@ void Signs::build() {
     }
     words[0] = page((front ? line : was)[0], (front ? line : was)[1], FONT_TEXT, 2 * W2 - 26, -2.5f, 0xFF4A2E08, 8);
     if (note[0]) label = page(note, "", FONT_TEXT, 180, -3.2f, 0xFF4A2E08, 0);
+    if (depth) { char s[12]; std::snprintf(s, sizeof s, "%d", depth); number = page(s, "", FONT_HEAD, std::min(2 * W3 - 10, .82f * gfx::width(FONT_HEAD, s)), -2.9f, 0xFF4A2E08, 0); }
 }
 void Signs::draw() const {
     if (low.x > .97f) return;
@@ -191,6 +207,15 @@ void Signs::draw() const {
     Look w;
     w.tex = gfx::letters(); w.lit = 0; w.rim = 0;
     if (words[0].ni) scene::draw(words[0], plateM, w);
+    if (depth && deep.x < .93f) {
+        scene::draw(mark, markM, l);
+        C3D_Mtx m = markM;
+        Mtx_Translate(&m, 0, H3 - 9.5f, -3.4f, true);
+        scene::draw(markWord, m, w);
+        m = markM;
+        Mtx_Translate(&m, 0, -7.4f, 0, true);
+        if (number.ni) scene::draw(number, m, w);
+    }
     if (note[0] && tag.x < .9f) {
         C3D_Mtx m = tagM;
         Mtx_Scale(&m, gfx::width(FONT_TEXT, note) / 2 * std::min(1.f, 180 / gfx::width(FONT_TEXT, note)) + 10, 9, 2.2f);

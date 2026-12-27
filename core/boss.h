@@ -34,6 +34,17 @@ void thingCorner(int kind, int rot, int& x, int& y);      // where its box begin
 int thingRow(int kind, int rot, int row);        // how many grains wide it is there
 
 
+// Who turns up in an endless swim. Any of them can, any time, but not again within three visits. How often follows from how many
+// games the computer players lost to each (docs/bosses.md): at first mostly the kind ones, after eight visits the hard ones a little more.
+struct Turns {
+    void start(u32 seed);
+    BossKind next();
+private:
+    Rng rng;
+    int visits = 0;
+    u8 last[3] = {BOSSES, BOSSES, BOSSES};
+};
+
 class Boss {
 public:
     enum Phase : u8 { ENTER, AWAY, WARN, ACT, HURT, LAST, BEATEN };

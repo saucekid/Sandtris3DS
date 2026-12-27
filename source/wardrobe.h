@@ -5,8 +5,8 @@
 
 namespace wardrobe {
 enum { BUCKET, VISOR, BOAT, PARASOL, CONE, JELLYFISH, CASTLE, DIVER, NOODLES, FISHBOWL, SPRINKLER, BOARD, HATS, RAIN = HATS, SNAIL, HOURGLASS, WRAP, TIN, STACK, ALL };      // from HATS on: the secret ones
-enum { BATHER, LANE, KOI, SANDGLASS, NIGHT, FROGMAN, LESSON, ROBE, WRAPPED, FOAM, SUITS };
-enum { PLUG, BUBBLES, BALLOON, CAPE, ALONGS };          // what comes along with you: dangle.cpp
+enum { BATHER, LANE, KOI, SANDGLASS, NIGHT, FROGMAN, LESSON, ROBE, WRAPPED, FOAM, SANDMAN, LANTERN, SUITS };
+enum { PLUG, BUBBLES, BALLOON, CAPE, SCARF, FLAGS, HANDFUL, KEY, MEDAL, ALONGS };          // what comes along with you: dangle.cpp
 struct Head { V3 R; float y; std::function<float(V3)> reach, skin; };     // half its size and its middle; how far out hair or head goes that way, and the head alone
 struct Made {
     enum Way { STILL, SWING, TURN, CRAWL, WOBBLE };
@@ -24,7 +24,7 @@ extern const Cut CUT[SUITS];
 u32 weave(int suit, float u, float v, u32 favourite, u32 skin, int x, int y);
 constexpr float HEM = 21, TALL = 64, CHEST = .80f;    // the towel and the foam go by height: from 21 below the hips, 64 in all; the towel ends at .8 of that
 u32 towelling(int towel, float u, float v, u32 favourite, u32 skin, int x, int y);      // towel: from the kiosk, or -1 for a plain one
-u32 light(float u, float v, int x, int y);
+u32 light(int suit, float u, float v, int x, int y);
 u32 page(int x, int y);
 u32 sandy(int x, int y);
 }

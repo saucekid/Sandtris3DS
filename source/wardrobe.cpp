@@ -340,7 +340,7 @@ u32 page(int x, int y) {                              // 64 x 64, y from the top
 }
 u32 sandy(int x, int y) { return blend(0xFFFFFFFF, 0xFF202830, noise(x, y) > .82f ? .22f : noise(x, y) * .12f); }
 
-const Cut CUT[SUITS] = {{.34f, .52f}, {0, .26f}, {.30f, .30f}, {0, .26f}, {.32f, .42f}, {.9f, 1}, {0, .26f}, {.86f, 0}, {0, 0}, {0, 0}};
+const Cut CUT[SUITS] = {{.34f, .52f}, {0, .26f}, {.30f, .30f}, {0, .26f}, {.32f, .42f}, {.9f, 1}, {0, .26f}, {.86f, 0}, {0, 0}, {0, 0}, {.92f, 1}, {.92f, 1}};
 
 u32 towelling(int k, float u, float v, u32 fav, u32 skin, int X, int Yp) {
     if (v > CHEST) return skin;
@@ -399,14 +399,38 @@ u32 weave(int k, float u, float v, u32 fav, u32 skin, int X, int Yp) {
         const float soft = .5f + .25f * std::sin(a * 3 + v * 9) + .25f * std::sin(a * 2 - v * 14 + 2);
         const u32 c = blend(0xFFE6C8AA, 0xFFF6E6D8, soft);
         return n > .93f ? WHITE : n < .06f ? blend(c, 0xFFE8C8A8, .5f) : c; }
+    case SANDMAN: {                                                                 // built out of the beach: dry on top, wet at the hem, shells for buttons
+        const float wet = std::clamp((.30f + .05f * std::sin(a * 3 + 1) + .03f * std::sin(a * 7) - v) * 9, 0.f, 1.f), rib = std::fmod(v * 7 + .10f * std::sin(a * 5), 1.f);
+        u32 c = blend(0xFF8CCDF0, 0xFF5686B0, wet);
+        if (v > .34f && v < .90f && rib < .16f) c = blend(c, 0xFF4878A0, .30f); else if (v > .34f && v < .90f && rib < .30f) c = blend(c, WHITE, .24f);      // patted flat with a hand, band over band
+        c = n > .90f ? blend(c, WHITE, .5f) : n < .12f ? blend(c, 0xFF30507A, .40f) : blend(c, 0xFF4878A0, .16f * noise(X / 3, Yp / 3));
+        if (front) for (int q = 0; q < 3; q++) {                                    // a scallop, and its ribs
+            const float x = a * 2.4f, y = (v - .80f + q * .19f) * 11, r = x * x + y * y;
+            if (r < .62f && y > -.62f) c = std::fmod(std::atan2(x, y + .75f) * 5 + 9.5f, 1.f) < .3f ? 0xFF7C78E8 : q == 1 ? 0xFFD8E8FF : 0xFFB4B8FF;
+        }
+        return v > .97f ? skin : c; }
+    case LANTERN: {                                                                 // a fish from where no light gets to: its own is in the second picture
+        u32 c = blend(0xFF2A1408, 0xFF5A3018, std::max(0.f, v - .2f) * .7f);
+        const float x = std::fmod(u * 20 + (int)(v * 16) % 2 * .5f, 1.f) - .5f, y = std::fmod(v * 16, 1.f);
+        if (x * x * 4 + (y - 1) * (y - 1) > .82f && x * x * 4 + (y - 1) * (y - 1) < 1.2f) c = blend(c, 0xFF9C6C3C, .5f);      // scales
+        if (front && in < .42f + .10f * std::sin(v * 5)) c = blend(0xFF9A8074, 0xFF6C503C, std::fmod(v * 12, 1.f) < .22f ? .8f : .25f);      // a pale belly in folds
+        return v > .97f ? skin : c; }
     default: {                                                                      // BATHROBE
         const u32 cloth = blend(blend(fav, WHITE, .80f), 0xFF806040, n * .13f);
         if (front) { const float w = a * .5f + (v - .42f) * 0, open = std::max(0.f, (v - .50f) * 1.25f); if (v > .5f && in < open) return skin; if (in < open + .17f && v > .40f) return blend(fav, 0xFF000000, n * .06f); if (v <= .40f && std::fabs(w - .06f) < .035f) return blend(fav, 0xFF000000, n * .06f); }
         return v > .97f ? fav : cloth; }
     }
 }
-u32 light(float u, float v, int X, int Yp) {                                        // NIGHT SWIM: what lights up when the water moves
+u32 light(int suit, float u, float v, int X, int Yp) {                              // NIGHT SWIM: what lights up when the water moves
     const float a = (u - .5f) * 2 * PI;
+    if (suit == LANTERN) {                                                          // lamps in rows along its sides, some of them larger
+        float g = 0; u32 c = 0;
+        for (int row = 0; row < 3; row++) for (int k = 0; k < 7; k++) for (int s : {-1, 1}) {
+            const float at = s * (.62f + row * .62f + .10f * std::sin(k * 1.3f + row)), h = .12f + k * .12f + row * .04f, d = std::hypot((a - at) * 9.5f, (v - h) * 34), r = (k + row) % 3 ? 1.5f : 2.5f;
+            if (const float w = std::clamp(1.35f - d / r, 0.f, 1.f); w > g) g = w, c = row == 1 ? 0xFFC8A0FF : (k + row) % 3 ? 0xFFF8E070 : 0xFFD8FFB0;
+        }
+        return v > .92f ? 0 : (c & 0xFFFFFF) | (u32)(g * 255) << 24;
+    }
     if (v > .80f) return 0;
     const float w = std::fabs(v - (.20f + .05f * std::sin(a * 2))), w2 = std::fabs(v - (.44f + .06f * std::sin(a * 2 + 1.4f)));
     float g = std::max(std::max(0.f, 1 - w * 34), std::max(0.f, 1 - w2 * 40) * .8f);

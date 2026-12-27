@@ -7,7 +7,7 @@
 class Dangle {
 public:
     struct Body {                                // where everything is this frame
-        V3 hips, belly, neck, palm[2];
+        V3 hips, belly, neck, palm[2], fore[2];     // fore: which way each forearm points
         V3 skull; float skullY = 0;              // half its size and its middle, above the neck
         float roll = 0, nod = 0, turn = 0;       // of the head, radians
         float girth = 0;                         // what is worn stands off so much further
@@ -31,6 +31,12 @@ private:
     V3 last, speed, jolt;                        // of the neck; how it is thrown about
     float lastTurn = 0;
     Dot cloth[NY][NX], bead[BEADS], link[LINKS];
+    static constexpr int FLOATS = 17, ROUND = 7, LINE = 13, GRAINS = 44;      // the lane rope: so many floats, so many of them round the neck; the line of flags
+    Dot rope[FLOATS], line[LINE], hung[3];
+    struct { V3 p, v; int t = 0; u32 c = 0; } grain[GRAINS];
+    V3 lastHand; int poured = 0;
+    void ropeAt(const Body& b, int k, V3& p) const;
+    void offHead(V3& p, const Body& b, float room) const;
     struct Bubble { V3 p, v; float r = 0, big = 1; int t = 0, life = 0; } foam[FOAM];
     struct Drop { V3 p, v; int t = 0; } spray[SPRAY];
     int nextDrop = 0;

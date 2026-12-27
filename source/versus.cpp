@@ -2,6 +2,7 @@
 #include "audio.h"
 #include "kiosk.h"
 #include "lanes.h"
+#include "clubhouse.h"
 #include "save.h"
 #include "selftest.h"
 #include "stick.h"
@@ -129,7 +130,7 @@ void Versus::theirTick(void* self, const Board& b) {
 void Versus::emote(int k, int e) {
     if (e > 3) {                                   // one of the moves
         doing[k] = e - 4; doT[k] = MOVE; saidT[k] = 0;
-        if (!k && s.cpu) { reply = botSay == 2 ? 2 : e; replyT = 70 + std::rand() % 40; }      // the best of them is not impressed, the others join in
+        if (!k && s.cpu) { reply = botSay == 2 ? 2 : 4 + Mii::answer(e - 4); replyT = 70 + std::rand() % 40; }      // the best of them is not impressed, the others answer it
         snd::play(SFX_HOP, k ? .7f : 1, 1, k ? .5f : -.5f);
         return;
     }
@@ -160,7 +161,7 @@ void Versus::update(u32 down, u32 held, bool away) {
         if (s.cpu && after == 170) { reply = s.outcome == Outcome::Lose ? (botSay == 2 ? 2 : 0) : s.outcome == Outcome::Win ? (botSay ? 3 : 0) : 1; replyT = 1; }
         if (replyT && --replyT == 0) emote(1, reply);
     }
-    below->floats.hang(waiting(), after);
+    below->floats.hang(waiting() && !news::pending(), after);      // a card would hang in front of them
     if (s.theirEmote != 0xff) { emote(1, s.theirEmote); s.theirEmote = 0xff; }
     u8 in = 0;
     if (!away) {
@@ -230,7 +231,8 @@ void Versus::update(u32 down, u32 held, bool away) {
         if (after == 170) for (int k = 0; k < 2; k++) {
             const Board& b = k ? s.theirs : s.mine;
             char p[16];
-            std::snprintf(p, sizeof p, b.score > 999 ? "%d,%03d" : "%d", b.score > 999 ? (int)b.score / 1000 : (int)b.score, (int)b.score % 1000);
+            const int v = (int)b.score;
+            if (v > 999999) std::snprintf(p, sizeof p, "%d,%03d,%03d", v / 1000000, v / 1000 % 1000, v % 1000); else if (v > 999) std::snprintf(p, sizeof p, "%d,%03d", v / 1000, v % 1000); else std::snprintf(p, sizeof p, "%d", v);
             sample[k].pour(b.score, std::max({(int)s.mine.score, (int)s.theirs.score, 1}), 100, -1, b.biggest, b.bestChain, p);
         }
     }

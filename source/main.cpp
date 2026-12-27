@@ -126,6 +126,9 @@ void listLanes(bool fresh) {
             note[i][k] = 0;
             add(k ? note[i] : "SOMEBODY", i % 4 + 1);
         }
+#ifdef SELFTEST
+        for (int i = 0; i < test::value("pools", 0); i++) if (n < 4) add("WWWWWWWWWW", i % 4 + 1);
+#endif
         add("BACK", 2);
         break;
     case OPTIONS:
@@ -236,7 +239,7 @@ void chosen(int i) {
     if (i == Lanes::NONE) return;
     if (paused) {
         if (i == 0 || i == Lanes::BACK) { paused = false; snd::muffle(false); return; }
-        if (now == SOLO && i == 1) { snd::muffle(false); curtainTo(SOLO); return; }
+        if (now == SOLO && i == 1) { snd::muffle(false); play.leave(); storeSave(); curtainTo(SOLO); return; }
         snd::muffle(false);
         if (now == DUEL) versus.leave(), leaving = 12; else play.leave();
         storeSave();
@@ -312,7 +315,10 @@ void step(u32 down, u32 held) {
     if (redress) redress = false, below.mii[0].wear(locker::crown(save.locker.worn(locker::HEAD), save.locker.hatWorn()), locker::known(locker::EYES, save.locker.worn(locker::EYES)), locker::known(locker::SUITS, save.locker.worn(locker::SUITS)), locker::known(locker::ALONG, save.locker.worn(locker::ALONG)), locker::known(locker::TOWELS, save.locker.worn(locker::TOWELS)));
     if (curtain.t >= 0 && curtain.t < 38) down = 0;
     if (dive) down = 0;
-    news::update(curtain.t < 0 && !paused && !lift && !dive && (inHall(now) ? (now == TITLE ? !way && !tag.isOpen() && news::secret() : now != TOWEL && way == WAY) : now == SOLO ? play.finished() : now == DUEL && versus.waiting()), down);
+    static bool onCard = false;                                          // a finger that came down on a card stays the card's until it is lifted
+    if (!((down | held) & KEY_TOUCH)) onCard = false;
+    if (news::update(curtain.t < 0 && !paused && !lift && !dive && (inHall(now) ? (now == TITLE ? !way && !tag.isOpen() && news::secret() : now != TOWEL && way == WAY) : now == SOLO ? play.finished() : now == DUEL && versus.waiting()), down)) onCard = true;
+    if (onCard) down &= ~(u32)KEY_TOUCH, held &= ~(u32)KEY_TOUCH;
     if (lift) {
         down = 0;
         if (--lift && from == MENU) rack.idle();
@@ -440,18 +446,18 @@ void step(u32 down, u32 held) {
 void words() {
     struct Page { const char *title, *a, *b; };
     static const Page menu[Rack::N] = {{"ENDLESS", "EVERY PIECE CRUMBLES INTO SAND.", "JOIN WALL TO WALL AND IT DRAINS."}, {"3 MINUTES", "ONE WHISTLE TO START,", "ONE TO STOP. HOW MUCH CAN YOU DRAIN?"},
-        {"REPAIRS", "NINE PARTS OF THE POOL WANT", "YOUR SAND. THREE HITS FIX ONE."}, {"VERSUS", "TIP A BUCKET OF WET SAND", "INTO SOMEBODY ELSE'S TANK."}, {"TODAY", "THREE THINGS TO DO TODAY.", "EACH OF THEM PAYS IN SAND."}, {"BADGES", "24 PATCHES FOR YOUR TOWEL.", "YOU HAVE TO EARN THEM."}, {"KIOSK", "CAPS, MOVES AND TOWELS.", "YOU PAY IN DRAINED SAND."}, {"OPTIONS", "VOLUME, YOUR MII", "AND THE SERVER FOR ONLINE PLAY."}};
+        {"REPAIRS", "NINE PARTS OF THE POOL WANT", "YOUR SAND. THREE HITS FIX ONE."}, {"VERSUS", "TIP A BUCKET OF WET SAND", "INTO SOMEBODY ELSE'S TANK."}, {"TODAY", "THREE THINGS TO DO TODAY.", "EACH OF THEM PAYS IN SAND."}, {"BADGES", "36 PATCHES FOR YOUR TOWEL.", "YOU HAVE TO EARN THEM."}, {"KIOSK", "CAPS, MOVES AND TOWELS.", "YOU PAY IN DRAINED SAND."}, {"OPTIONS", "VOLUME, YOUR MII", "AND THE SERVER FOR ONLINE PLAY."}};
     static const Page vs[4] = {{"VERSUS", "THREE REGULARS OF THIS POOL", "ARE ALWAYS UP FOR A MATCH."}, {"NEARBY", "SOMEBODY IN THE SAME ROOM", "WITH THEIR OWN 3DS."}, {"ONLINE", "ANYBODY WHO IS WAITING,", "OR A FRIEND WITH A CODE."}, {"VERSUS", "BACK TO THE FIRST MENU.", ""}};
     static const Page who[4] = {{"PADDLER", "TAKES THEIR TIME.", "GOOD FOR A FIRST MATCH."}, {"SWIMMER", "KEEPS THE COLOURS TOGETHER.", "LIKES THROWING BUCKETS."}, {"CHAMPION", "SAVES UP FOR BIG CLEARS.", "SO SHOULD YOU."}, {"VERSUS", "BACK A STEP.", ""}};
     static const Page near[3] = {{"NEARBY", "THE OTHER CONSOLE CHOOSES", "FIND A POOL."}, {"NEARBY", "LOOKS FOR CONSOLES THAT", "HAVE OPENED A POOL."}, {"NEARBY", "BACK A STEP.", ""}};
     static const Page wide[4] = {{"ONLINE", "PLAYS THE FIRST PERSON", "WHO IS WAITING TOO."}, {"ONLINE", "GIVES YOU A CODE TO TELL", "A FRIEND."}, {"ONLINE", "TYPE THE CODE", "A FRIEND GAVE YOU."}, {"ONLINE", "BACK A STEP.", ""}};
     const int i = now == MENU ? rack.pick : now == REPAIRS ? repairs.pick : std::max(0, std::min(lanes.pick, lanes.n - 1));
     Page p = {"", "", ""};
-    char s[48] = "", q[24];
+    char s[64] = "", q[24];
     switch (now) {
     case MENU:
         p = menu[i];
-        if (i < 2 && save.best[i]) { commas(q, sizeof q, save.best[i]); std::snprintf(s, sizeof s, "YOUR BEST: %s", q); }
+        if (const s32 top = i < 2 ? test::value("top", save.best[i]) : 0) { commas(q, sizeof q, top); std::snprintf(s, sizeof s, "YOUR BEST: %s", q); }
         if (i == 2 && save.fixed) std::snprintf(s, sizeof s, "%d OF %d FIXED", __builtin_popcount(save.fixed & ((1 << sand::BOSSES) - 1)), sand::BOSSES);
         if (i == 3 && (save.wins || save.losses)) std::snprintf(s, sizeof s, "%d WON, %d LOST", save.wins, save.losses);
         if (i == Rack::TODAY && save.club.days) std::snprintf(s, sizeof s, "%d %s FINISHED", save.club.days, save.club.days == 1 ? "DAY" : "DAYS");
@@ -474,10 +480,12 @@ void words() {
             std::snprintf(s, sizeof s, "%s%s", club::ODDHAT[o], save.locker.odd == o + 1 ? ": ON" : "");
             break;
         }
-        club::toward(k, {save.drained, save.chain, save.biggest, save.wins, save.fixed}, at, of);
+        club::toward(k, {save.drained, save.chain, save.biggest, save.wins, save.fixed}, save.club.days, at, of);
         p = {"BADGES", club::BADGE[k].name, club::BADGE[k].how};
-        if (save.club.has(k)) std::snprintf(s, sizeof s, "SEWN ON");
-        else if (of) { char r[16]; commas(q, sizeof q, at); commas(r, sizeof r, of); std::snprintf(s, sizeof s, "%s OF %s", q, r); }
+        const int prize = club::prizeOf(k);
+        if (save.club.has(k)) std::snprintf(s, sizeof s, prize < 0 ? "SEWN ON" : "IN THE KIOSK: %s", prize < 0 ? "" : Kiosk::called(prize));
+        else if (of) { char r[16]; commas(q, sizeof q, at); commas(r, sizeof r, of); std::snprintf(s, sizeof s, prize < 0 ? "%s OF %s" : "%s OF %s: WINS %s", q, r, prize < 0 ? "" : Kiosk::called(prize)); }
+        else if (prize >= 0) std::snprintf(s, sizeof s, "WINS %s", Kiosk::called(prize));
         break;
     }
     case REPAIRS: p = {EXHIBIT[i].title, EXHIBIT[i].a, EXHIBIT[i].b}; if (mended()) std::snprintf(s, sizeof s, "%d OF %d FIXED", __builtin_popcount(mended()), sand::BOSSES); break;
@@ -493,7 +501,7 @@ void words() {
     case TROUBLE: p = {"OH NO", trouble, ""}; break;
     default: return;
     }
-    signs.say(p.title, p.a, p.b, s);
+    signs.say(p.title, p.a, p.b, s, now == MENU && i == Rack::ENDLESS ? test::value("deepest", save.deepest) : 0);
 }
 
 void lesson() {
@@ -534,7 +542,7 @@ void gallery(int e) {
             m[k].make(*galleryParts, l);
         }
         { if (key != was) m[k].wear(-1, -1); m[k].wear(c >= 0 && whole ? c + k : c, g, st >= 0 && whole ? std::min(st + k, wardrobe::SUITS - 1) : st, test::value("with", 0) - 1, test::value("towel", 0) - 1 + (test::value("towel", 0) && whole ? k : 0)); }
-        m[k].act(test::value("act", 0) - 1);
+        m[k].act(test::value("act", 0) - 1 + (test::value("acts", 0) ? k : 0));
         m[k].gaze(0, 0);
         if (!e) { m[k].update(); }
         m[k].build();
@@ -651,6 +659,12 @@ const u16* yourName() {
     return save.hasMii == 1 && n[0] ? n : you;
 }
 
+#ifdef SELFTEST
+// How much of citro2d's room for flat pictures a frame has used, in percent. What does not fit is left out without a word.
+extern "C" u32 __C2Di_Context[];
+static int crowd = 0;
+static int quads() { static int at = -1; if (at < 0) for (int i = 318; i < 323 && at < 0; i++) if (__C2Di_Context[i] == 4096 * 4) at = i; return at < 0 ? -1 : (int)(__C2Di_Context[323] * 100ull / __C2Di_Context[at]); }
+#endif
 int main(int argc, char** argv) {
 #ifdef SELFTEST
     osSetSpeedupEnable(false);                     // measured as on an Old 3DS
@@ -686,6 +700,10 @@ int main(int argc, char** argv) {
     keep[SKILL] = skill = save.skill;
     settle();                                      // a save from before there was a towel has earned some already
     storeSave();
+#ifdef SELFTEST
+    if (const int w = test::value("won", 0)) save.wins = save.losses = (u16)w;
+    if (const int k = test::value("woe", 0)) std::snprintf(trouble, sizeof trouble, "%s", (const char*[]){"THE OTHER GAME IS A DIFFERENT VERSION.", "THE SERVER IS FULL. TRY AGAIN SOON.", "THE SERVER WANTS A NEWER GAME."}[(k - 1) % 3]);
+#endif
     if (const int s = test::value("start", 0)) {       // straight to a screen, for the self-test
         mode = (Play::Mode)test::value("mode", 0);
         skill = test::value("skill", 0);
@@ -745,6 +763,9 @@ int main(int argc, char** argv) {
         for (int e = 0; e < gfx::eyes(); e++) { gfx::top(e); drawTop(test::value("swap", 0) ? 1 - e : e); }
         gfx::bottom();
         drawBottom();
+#ifdef SELFTEST
+        crowd = std::max(crowd, quads());
+#endif
         watch::at("handing the picture over");
         gfx::endFrame();
         watch::at("giving way to the system");
@@ -754,6 +775,9 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 3; i++) { sum[i] += ms[i]; worst[i] = std::max(worst[i], ms[i]); }
         if (++frames % test::value("every", 300) == 0) {
             test::log("frame %d screen %d: update %.2f/%.2f draw %.2f/%.2f gpu %.2f/%.2f ms (mean/worst), commands %.0f%%, heap %d K, linear free %lu K, points %d, corners %d", frames, now, sum[0] / test::value("every", 300), worst[0], sum[1] / test::value("every", 300), worst[1], sum[2] / test::value("every", 300), worst[2], C3D_GetCmdBufUsage() * 100, (int)mallinfo().uordblks / 1024, (unsigned long)linearSpaceFree() / 1024, scene::most(), scene::corners());
+#ifdef SELFTEST
+            test::log("flat pictures: %d%% of the room at most", crowd); crowd = 0;
+#endif
             for (int i = 0; i < 3; i++) worst[i] = sum[i] = 0;
         }
         if (const char* s = test::wantShot()) {
@@ -767,6 +791,7 @@ int main(int argc, char** argv) {
     }
     if (now == DUEL) versus.leave(); else if (now == SOLO) play.leave();
     storeSave();
+    finishSave();
     watch::stop();
     updater::stop();
     net::quit();

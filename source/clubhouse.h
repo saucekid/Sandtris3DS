@@ -46,17 +46,18 @@ public:
     int secret() const { return side ? odd : -1; }      // the one looked at on the back; -1 on the front
     bool changed = false;                         // your Mii has put something on or off
 private:
-    bool side = false; int odd = 0; float roll = 0;      // it is pulled over the rail: 0 the front, 1 the back. Only for those who found something
+    bool side = false; int odd = 0; float roll = 0, down_ = 0, low = 0;      // down_: how far it is pulled up to see its end, and where that is going; it is pulled over the rail: 0 the front, 1 the back. Only for those who found something
     void face(float dy) const;
     void back(float dy) const;
     Corners frame;
     int t = 0, sewing = -1, at = 0;               // the badge that is being sewn on, and for how long
-    u32 fresh = 0;
+    u64 fresh = 0;                                // by badge, and then the secrets
     float sway(float y) const;
 };
 namespace news {
 void add(const club::Report& r);
-void update(bool may, u32 down);                  // may: this is a moment for it
+bool update(bool may, u32 down);                  // may: this is a moment for it. True: the finger was for the card, and for nothing behind it
+bool pending();
 void draw();
 bool secret();                                    // the next one is about a secret: that is told on the spot
 }

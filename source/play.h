@@ -33,6 +33,7 @@ public:
     void start(u32 seed, Mode m);
     void update(u32 down, u32 held);
     void leave();
+    void deepest();                               // how deep you got goes into the save
     void drawTop(int eye, bool paused = false);            // paused: everything stays in sight, a little darker
     void drawBottom();
     bool finished() const { return ended > 170; } // the tank has drained and shows the result
@@ -53,6 +54,7 @@ private:
     Fight fight;
     Tally tally;
     bool fighting = false, paid = false;          // a boss is here
+    sand::Turns turns; int coming = 0;            // ENDLESS: whose turn it is next
     int due = 5, met = 0;                         // ENDLESS: the depth the next one comes at, and the one it came at
     void host(); void meet(); void part();
     int took = 0;                                 // frames the fight has lasted

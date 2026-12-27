@@ -204,14 +204,21 @@ bool MiiParts::texture(int s, int i, std::vector<u32>& out, int& w, int& h, bool
 
 // Eyes, brows, mouth and moustache on one transparent sheet, 64 units wide. Of a pair, the inner end is the right edge of the picture,
 // and turning lifts the outer end.
-void Mii::mask(const MiiParts& P, C3D_Tex& out, int eye, int mouth, bool browsUp) {
+// How a face differs from its owner's own: other eyes, how wide open, the brows (degrees that their inner ends go up, and how far up they are), another mouth.
+// The mouths below 0 are drawn here, one stroke each, so they mean the same on every console.
+enum { FLAT = -5, OH, FROWN, GRIN, KEEP };
+static constexpr struct { int eye; float open, tilt, lift; int mouth; } FACE[] = {
+    {KEEP, 1, 0, 0, KEEP}, {26, 1, 0, 0, KEEP}, {61, 1, 0, 2, 36}, {KEEP, 1, 0, 1, GRIN}, {KEEP, .94f, 24, 1.2f, FROWN}, {KEEP, .80f, -20, -1.6f, FLAT}, {KEEP, 1.26f, 6, 3.4f, OH}, {KEEP, .9f, 10, 2.4f, FLAT}, {KEEP, .56f, -4, .6f, GRIN}};
+void Mii::mask(const MiiParts& P, Face face) {
+    const auto& way = FACE[face];
+    C3D_Tex& out = masks[face];
     constexpr int R = 128;
     static float px[R * R][4];
     std::memset(px, 0, sizeof px);
+    std::vector<u32> t;
+    int tw, th;
     auto put = [&](int sec, int id, float x, float y, float w, float h, float deg, int side, const Rgb& r, const Rgb& g, const Rgb& b) {
-        std::vector<u32> t;
-        int tw, th;
-        if (!P.texture(sec, id, t, tw, th)) return;
+        if (sec >= 0 && !P.texture(sec, id, t, tw, th)) return;                  // below 0: what lies in t already
         if (&r == &g && &g == &b) for (u32& e : t) e = (e & 0xFF000000) | 0xFF;       // one colour: only the shape counts
         const float a = -deg * RAD * side, c = std::cos(a), s = std::sin(a), reach = side ? std::sqrt(w * w + h * h / 4) : std::sqrt(w * w + h * h) / 2;
         const int x0 = std::max(0, (int)((x - reach) * R / 64)), x1 = std::min(R, (int)((x + reach) * R / 64) + 1);
@@ -251,17 +258,30 @@ void Mii::mask(const MiiParts& P, C3D_Tex& out, int eye, int mouth, bool browsUp
     // from the bottom up: mole, eyes, brows, mouth, and the moustache over all of them
     auto lips = [&] {
     k = .4f * m.mouthSize + 1; ky = k * (.12f * m.mouthTall + .64f);
-    put(17, mouth, 32, high(m.mouthY) + 24.629572f, 6.1875f * k, 4.5f * ky, 0, 0, LIP[m.mouthColor], LIPIN[m.mouthColor], WHITE);
+    if (way.mouth < KEEP) {
+        tw = th = 32; t.assign(32 * 32, 0);
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+            const float u = x - 15.5f, v = y - 15.5f;
+            float d = 9;                                                        // how far from the stroke
+            if (way.mouth == GRIN) d = std::fabs(u) < 13 ? std::fabs(v + 4 - 8.5f * (1 - u * u / 169)) : 9;
+            if (way.mouth == FROWN) d = std::fabs(u) < 11 ? std::fabs(v - 5 + 7.5f * (1 - u * u / 121)) : 9;
+            if (way.mouth == FLAT) d = std::fabs(u) < 10 ? std::fabs(v + .08f * u) : 9;
+            if (way.mouth == OH) d = (std::sqrt(u * u / 42 + v * v / 110) - 1) * 7 + 2;
+            t[y * 32 + x] = (u32)(std::clamp(2.9f - d, 0.f, 1.f) * 255) << 24 | 0xFF;
+        }
+        put(-1, 0, 32, high(m.mouthY) + 24.629572f, 6.1875f * std::max(k, 2.2f), 4.5f * std::max(ky, 2.2f), 0, 0, LIPIN[m.mouthColor], LIPIN[m.mouthColor], LIPIN[m.mouthColor]);
+    } else put(17, way.mouth == KEEP ? m.mouth : way.mouth, 32, high(m.mouthY) + 24.629572f, 6.1875f * k, 4.5f * ky, 0, 0, LIP[m.mouthColor], LIPIN[m.mouthColor], WHITE);
     if (m.mustache) for (int s : {-1, 1}) put(18, m.mustache, 32, m.mustacheY * 1.0760943f + 31.763554f, 4.5f * mk, 9 * mk, 0, s, bc, bc, bc);
     };
     auto brows = [&] {
     k = .4f * m.browSize + 1; ky = k * (.12f * m.browTall + .64f);
-    for (int s : {-1, 1}) put(11, m.brow, 32 + s * m.browX * .88961464f, high(m.browY - (browsUp ? 2 : 0)) + 11.920528f, 5.0625f * k, 4.5f * ky, (m.browTurn + 32 - BROW_ROT[m.brow]) % 32 * 11.25f, s, hc, hc, hc);
+    for (int s : {-1, 1}) put(11, m.brow, 32 + s * m.browX * .88961464f, high(m.browY - way.lift) + 11.920528f, 5.0625f * k, 4.5f * ky, (m.browTurn + 32 - BROW_ROT[m.brow]) % 32 * 11.25f - way.tilt, s, hc, hc, hc);
     };
     if (m.mole) { const float z = .4f * m.moleSize + 1; put(16, 1, 17.766165f + m.moleX * 1.7792293f, 17.95986f + m.moleY * 1.0760943f, z, z, 0, 0, MOLE, MOLE, MOLE); }
     k = .4f * m.eyeSize + 1; ky = k * (.12f * m.eyeTall + .64f);
+    const int eye = way.eye == KEEP ? m.eye : way.eye;
     const bool own = eye == m.eye;
-    for (int s : {-1, 1}) put(10, eye, 32 + s * m.eyeX * .88961464f, high(m.eyeY) + 13.822246f, 5.34375f * k, own ? 4.5f * ky : std::max(4.5f * ky, 9.f), (m.eyeTurn + 32 - EYE_ROT[m.eye]) % 32 * 11.25f, s, BLACK, WHITE, EYES[m.eyeColor]);
+    for (int s : {-1, 1}) put(10, eye, 32 + s * m.eyeX * .88961464f, high(m.eyeY) + 13.822246f, 5.34375f * k, own ? 4.5f * ky * way.open : std::max(4.5f * ky, 9.f), (m.eyeTurn + 32 - EYE_ROT[m.eye]) % 32 * 11.25f, s, BLACK, WHITE, EYES[m.eyeColor]);
     brows();
     lips();
     std::vector<u32> o(R * R);
@@ -290,7 +310,7 @@ bool Mii::make(const MiiParts& P, const MiiLook& l) {
     // the console's own rule for height and build, measured against somebody in the middle of both
     sx = (l.wide * (l.tall * .003671875f + .4f) / 128 + l.tall * .001796875f + .4f) / .8325f;
     sy = (l.tall * .006015625f + .5f) / .885f;
-    mask(P, masks[0], l.eye, l.mouth, false);
+    mask(P, OWN);
     from = &P; todo = 2;
     blink = std::max(blink, 30);
     std::vector<Vert> v;
@@ -329,7 +349,7 @@ bool Mii::make(const MiiParts& P, const MiiLook& l) {
     // hair, the scalp that shows where it parts, and what is worn in it: a hat or a ribbon in the favourite colour
     const V3 way = {l.hairFlip ? -1.f : 1.f, 1, 1};
     const int h = P.hair(l.hair);
-    hairV.clear(); hairI.clear(); shell.clear(); netted = false;
+    hairV.clear(); hairI.clear(); shell.clear(); netted = false; nets = 0;
     auto lies = [&](V3 to) { for (u16 k : i) shell.push_back({v[k].p.x * (to.x == hairAt.x && to.y == hairAt.y ? way.x : 1) + to.x, v[k].p.y + to.y, v[k].p.z + to.z}); };
     lies({0, 0, 0});
     bare = shell.size();
@@ -360,6 +380,8 @@ bool Mii::make(const MiiParts& P, const MiiLook& l) {
         hi.y = std::max(hi.y, std::min(locks - 3, lo.y + 1.18f * (hi.x - lo.x)));
         skull = {(hi.x - lo.x) / 2 + 2, (hi.y - lo.y) / 2 + 1, (hi.z - lo.z) / 2 + 2};
         skullY = (hi.y + lo.y) / 2;
+        this->locks = {};
+        for (size_t k = bare; k < shell.size(); k++) this->locks = {std::max(this->locks.x, std::fabs(shell[k].x) + 1), std::max(this->locks.y, skullY - shell[k].y), 0};
         test::log("with its forehead %.0f x %.0f x %.0f, middle %.0f", skull.x * 2, skull.y * 2, skull.z * 2, skullY);
     }
     if (model(P, P.item(1, h), 0, pack(SHIRT[l.shirt]), v, i))
@@ -472,9 +494,11 @@ void Mii::poke(Spot where, float side) {
 }
 
 void Mii::update() {
-    if (todo == 2) mask(*from, masks[1], 26, look.mouth, false);                 // eyes shut
-    if (todo == 1) mask(*from, masks[2], 61, 36, true);                          // delighted
+    if (todo == 2) mask(*from, SHUT);                 // eyes shut
+    if (todo == 1) mask(*from, GLAD);                          // delighted
     if (todo) todo--;
+    if (made && !netted) net(4);
+    if (acting >= 0 && !todo && from && !masks[face()].data) { mask(*from, face()); blink = std::max(blink, 40); }      // one at a time, the first time it is made
     // Where a mood would like everything: head yaw, pitch, roll; hands and feet from the shoulders' height; lean.
     struct Pose { V3 head, hand[2], foot[2]; float lean, sink, bow = 0; };
     static const Pose poses[] = {
@@ -486,19 +510,66 @@ void Mii::update() {
         {{-18, -7, -9}, {{-20, -30, 13}, {19, -28, 14}}, {{-12, -78, 6}, {9, -78, 0}}, -3, 0},
         {{0, -12, 0}, {{-17, -50, 34}, {17, -50, 34}}, {{-9, -78, 12}, {11, -78, -10}}, 0, 15, 52}};
     Pose p = poses[want];
+    V3 aim[2] = {{-.8f, -.7f, -.35f}, {.8f, -.7f, -.35f}};                       // the elbows
     if (acting >= 0) {
         const float q = acted++ / 60.f, b = std::sin(q * 7), f = std::sin(q * 13);
+        const int c = (acted - 1) % ROUND;                                       // for a move that has a beginning and an end
+        auto during = [&](int from, int to) { return c >= from && c < to; };
+        constexpr u32 WATER = 0xFFF6CE82, SAND = 0xFF1FC6FF, WET = 0xFF2A82FF;
         p = poses[IDLE]; p.head = {0, -4, 0}; p.lean = 0;
         V3 &l = p.hand[0], &r = p.hand[1];
         switch (acting) {
-        case WAVE: r = {31 + f * 17, 36, 10}; p.head.z = 7; p.lean = -3; break;
-        case CLAP: l = {-24 - f * 20, 42 - f * 4, 26}; r = {24 + f * 20, 42 - f * 4, 26}; p.sink = 2 + 2 * f; p.head.y = -10; break;
-        case SHRUG: { const float u = std::clamp(std::sin(q * 3.4f) * 2.2f, -1.f, 1.f); l = {-34, -16 + 13 * u, 16}; r = {34, -16 + 13 * u, 16}; p.head = {0, 4, 13 * u}; p.sink = 2 - 2 * u; } break;
-        case FLEX: { const float u = std::clamp(b * 2, -1.f, 1.f); l = {-27, 21 + 7 * u, 6}; r = {27, 21 + 7 * u, 6}; p.head = {u * 24, -6, 0}; p.sink = 2 + 2 * u; } break;
+        case WAVE: r = {34 + f * 15, 34, 12}; p.head.z = 7; p.lean = -3; break;
+        case CLAP: l = {-15 - f * 15, -5 - f * 2, 31}; r = {15 + f * 15, -5 - f * 2, 31}; p.sink = 2 + 2 * f; p.head = {8 * std::sin(q * 3), -6, 5 * std::sin(q * 3)}; break;      // in front of the chest: the face stays free
+        case SHRUG: { const float u = std::clamp(std::sin(q * 3.4f) * 2.2f, -1.f, 1.f); l = {-38, -14 + 13 * u, 15}; r = {38, -14 + 13 * u, 15}; p.head = {0, 2, 15 * u}; p.sink = 2 - 3 * u; } break;
+        case FLEX: { const float u = std::clamp(b * 2, -1.f, 1.f); aim[0] = {-.8f, -.9f, 0}; aim[1] = {.8f, -.9f, 0}; l = {-37, 13 + 6 * u, 5}; r = {37, 13 + 6 * u, 5}; p.head = {u * 24, -6, 0}; p.sink = 2 + 2 * u; p.foot[0].x = -14; p.foot[1].x = 15; } break;
         case DISCO: { const float u = std::clamp(b * 3, -1.f, 1.f); r = {10 + 30 * u, 4 + 38 * u, 16}; l = {-23, -28, 10}; p.lean = -7 * u; p.head = {20 * u, -10 * u, -6 * u}; p.foot[1].x = 17; p.sink = 4 + 2 * std::cos(q * 14); } break;
         case LAUGH: l = {-10, -30, 24}; r = {10, -27, 24}; p.bow = 6 + 11 * f; p.head = {0, -22 + 9 * f, 5 * b}; p.sink = 2 + 2 * f; break;
         case BOW: { const float u = std::clamp(std::sin(q * 2.3f) * 2.4f + .6f, 0.f, 1.f); p.bow = 62 * u; p.head.y = 24 * u; l = {-22, -34 + 4 * u, 6 + 18 * u}; r = {12 * u + 22 * (1 - u), -30, 24 * u + 4}; } break;
-        case SWIM: { const float a = q * 6; p.bow = 44; p.head = {18 * std::sin(a), -26, 0}; l = {-19, 34 * std::sin(a), 20 + 40 * std::cos(a)}; r = {19, -34 * std::sin(a), 20 - 40 * std::cos(a)}; } break;
+        case SWIM: {                                                            // each arm comes out behind, goes wide round the head and reaches far ahead; it breathes on one side
+            const float a = q * 5.6f; p.bow = 40; p.sink = 3;
+            for (int k = 0; k < 2; k++) { const float e = a + k * (float)M_PI, sn = std::sin(e), cs = std::cos(e), side = k ? 1 : -1; p.hand[k] = {side * (20 + 25 * std::max(0.f, sn)), -14 + 36 * sn, 24 + 38 * cs}; aim[k] = {side * 1.f, .5f * std::max(0.f, sn) - .4f, -.2f}; p.foot[k].y += 5 * std::max(0.f, std::sin(q * 12 + k * (float)M_PI)); }
+            p.head = {40 * std::clamp(std::sin(a + .5f) * 2 - .9f, 0.f, 1.f), -24, -6 * std::sin(a)};
+            } break;
+        case SHIVER: {                                                          // just out of the water
+            const float w = std::sin(q * 52), hard = .6f + .6f * std::max(0.f, std::sin(q * 2.4f)); aim[0] = {-1, -.6f, .3f}; aim[1] = {1, -.6f, .3f};
+            l = {13 + w * hard * 1.6f, -17, 24}; r = {-13 + w * hard * 1.6f, -10, 27}; p.head = {w * hard * 7, 8, 3 * std::sin(q * 3)}; p.sink = 6 + hard * std::sin(q * 47); p.bow = 9; p.lean = w * hard * 1.5f; p.foot[0].x = -6; p.foot[1].x = 6;
+            } break;
+        case EAR: {                                                             // water in the ear: head to one side, a hop, a slap
+            const bool on = c < 96; const int beat = c % 32;
+            if (on) { p.head = {-6, 0, 30}; p.lean = 6; p.foot[0].y += 17; p.foot[0].z -= 8; l = {-34, -22, 8}; r = {beat < 14 ? 40.f : 4.f, 36, 6}; aim[1] = {1, -.3f, 0}; }
+            else p.head = {std::sin((c - 96) * .35f) * 16, -4, 0};
+            if (on && beat == 10 && y <= 0) vy = 1.35f;
+            if (on && beat == 24) for (int k = 0; k < 2 + c / 32; k++) toss({-31.f - k * 2, 22, 4}, {-.5f - .22f * k, .5f + .3f * k, .2f * k}, WATER);
+            } break;
+        case WAIT: {                                                            // hands on its hips, one foot goes; now and then a look at the ceiling
+            aim[0] = {-1, .1f, -.3f}; aim[1] = {1, .1f, -.3f}; l = {-23, -31, 9}; r = {23, -31, 9}; const float u = std::clamp(std::sin(q * 2.4f) * 3 - 1, 0.f, 1.f);
+            p.head = {16 * std::sin(q * 1.2f), -4 - 20 * u, 6 + 5 * u}; p.lean = 3; p.foot[1].x = 17; p.foot[1].z = 9; p.foot[1].y += 6 * std::max(0.f, std::sin(q * 15)); } break;
+        case BOMB:                                                              // the cannonball: crouch, up, small as it gets, and everybody is wet
+            if (during(0, 22)) { l = {-27, -34, -16}; r = {27, -34, -16}; p.sink = 15; p.bow = 22; p.head.y = -14; }
+            else if (y > 0) { l = {-15, -47, 27}; r = {15, -47, 27}; p.bow = 26; p.head.y = 6; for (V3& e : p.foot) e.z += 13; }
+            else if (c < 84) { l = {-34, -22, 14}; r = {34, -22, 14}; p.sink = 13; p.bow = 12; }
+            else { l = {-31, 35, 8}; r = {32, 39, 6}; p.sink = 2 + 2 * f; p.head.y = -10; }
+            if (c == 22 && y <= 0) vy = 2.75f;
+            if (y > 0 && y + vy <= 0) for (int k = 0; k < 14; k++) { const float a = k * .449f; toss({9 * std::sin(a), -80, 7 * std::cos(a)}, {(.9f + .1f * (k % 3)) * std::sin(a), 1.7f + .35f * (k * 5 % 4), .6f * std::cos(a)}, k % 3 ? WATER : 0xFFFFF0D8); }
+            break;
+        case NOWAY: {                                                           // did you see that? Both hands to its cheeks
+            const float u = c < 10 ? 0 : 1; if (c == 4 && y <= 0) vy = 1.25f;
+            l = {-28, 12 + 2 * b, 24 * u}; r = {28, 12 + 2 * b, 24 * u}; aim[0] = {-1, -.5f, -.2f}; aim[1] = {1, -.5f, -.2f}; p.bow = -13 * u; p.head = {13 * std::sin(q * 5), -2, 4 * std::sin(q * 5)}; p.sink = 4 * u; } break;
+        case SIGH: {                                                            // shoulders up, and all the air goes out
+            const float u = c < 30 ? c / 30.f : std::max(0.f, 1 - (c - 30) / 26.f), down = 1 - u;
+            l = {-15 + 3 * std::sin(q * 2.3f), -44 + 6 * u, 10 + 9 * down}; r = {15 + 3 * std::sin(q * 2.3f), -43 + 6 * u, 9 + 10 * down}; p.bow = 4 + 17 * down; p.head = {7 * std::sin(q * 1.3f), -12 + 26 * down, 5}; p.sink = 7 * down - 2 * u;
+            if (c > 74) p.foot[1].z = 11 * std::max(0.f, std::sin((c - 74) * .17f)) - 2;                                                   // and a kick at nothing
+            } break;
+        case UNDER: {                                                           // holds its nose and goes down, turning, till only the hand is left waving
+            const float u = .5f - .5f * std::cos(c * 2 * (float)M_PI / ROUND);
+            l = {-5, 24, 44}; aim[0] = {-1, -.5f, 0}; r = {27 + 6 * std::sin(q * 9), 46, 6}; p.sink = 17 * u; p.lean = 9 * std::sin(q * 5.2f); p.head = {-9 * std::sin(q * 5.2f), 0, 8 * std::sin(q * 5.2f)}; p.foot[0].x = -14; p.foot[1].x = 15; } break;
+        case DUST:                                                              // a little sand on that shoulder. There, gone
+            if (c < 60) {
+                r = {-15 - 9 * std::sin(c * .42f), 3 + 2 * std::cos(c * .42f), 21}; aim[1] = {.9f, -.8f, .5f}; l = {-24, -36, 6}; p.head = {-32, 13, 6}; p.lean = 3;
+                if (c > 8 && c % 5 == 0) toss({-20.f - c % 3, -1, 8}, {-.55f - .1f * (c % 4), .55f, .25f}, c % 2 ? SAND : WET);
+            } else { const float u = std::min(1.f, (c - 60) / 12.f); aim[0] = {-1, .1f, -.3f}; aim[1] = {1, .1f, -.3f}; l = {-23, -31, 9}; r = {23, -31, 9}; p.head = {8 * u, -15 * u, -9 * u}; p.lean = -5 * u; p.bow = -6 * u; }
+            break;
         }
         gazeX = gazeY = 0;
     }
@@ -508,6 +579,8 @@ void Mii::update() {
         p.sink = 0; p.bow = 0;
         if (holding != GRIP) { p.head.x = holding == ACROSS ? 30 : 16; p.head.y = holding == ACROSS ? -4 : -20; }
     }
+    for (int k = 0; k < 2; k++) elbow[k] = mix(elbow[k], aim[k], .16f);
+    for (Fleck& e : fleck) if (e.t) { e.v.y -= .085f; e.p = e.p + e.v; if (++e.t > 70 || e.p.y < -86) e.t = 0; }
     pop *= .80f;
     if (felt) felt--;
     if (fedUp) fedUp--;
@@ -569,27 +642,64 @@ void Mii::update() {
         hand[k][0].go(h.x + hip[0].x * 1.4f + lean.x * -.5f + wave, .055f, .84f);
         hand[k][1].go(h.y + up + breath * .8f - side * lean.x * .3f, .075f, .82f);
         hand[k][2].go(h.z + std::sin(s * 1.3f + k * 2) * 1.2f, .05f, .84f);
-        const float tuck = y > 2 ? (k ? 16 : 5) : 0;
+        const float tuck = y > 2 ? (acting == BOMB ? 31 : k ? 16 : 5) : 0;
         foot[k][0].go(p.foot[k].x, .2f, .6f);
         foot[k][1].go(p.foot[k].y + y + tuck, .45f, .5f);
-        foot[k][2].go(p.foot[k].z + (y > 2 && k ? -9.f : 0), .2f, .6f);
+        foot[k][2].go(p.foot[k].z + (y > 2 && k && acting != BOMB ? -9.f : 0), .2f, .6f);
         if (y <= 0) foot[k][1].x = std::max(foot[k][1].x, p.foot[k].y);
     }
 }
 
-// Moves a hand out of the head (an egg on the neck) and out of the body (a post from the hips to the shoulders).
-void Mii::clear(V3& h, V3 H, V3 neck) const {
-    constexpr float HAND = 6.6f;
-    const float roll = turn[2].x * RAD + lean.x * RAD * .5f;
-    const V3 up = {-std::sin(roll), std::cos(roll), 0}, c = neck + up * ((skullY - 1) / sy);
-    const V3 d = h - c, R = {skull.x / sx + HAND, skull.y / sy + HAND, skull.z / sx + HAND};
-    const float k = std::sqrt(d.x * d.x / (R.x * R.x) + d.y * d.y / (R.y * R.y) + d.z * d.z / (R.z * R.z));
-    if (k < 1) h = c + (k > .05f ? d * (1 / k) : V3{0, 0, R.z});
+int Mii::answer(int a) {
+    static constexpr Act back[ACTS] = {WAVE, BOW, SHRUG, FLEX, DISCO, SHRUG, BOW, CLAP, SHIVER, LAUGH, SHRUG, CLAP, DUST, CLAP, UNDER, NOWAY};
+    return a >= 0 && a < ACTS ? back[a] : WAVE;
+}
+Mii::Face Mii::face() const {
+    static constexpr Face of[ACTS] = {SMILE, SMILE, DOUBT, FIERCE, GLAD, GLAD, OWN, FIERCE, WORRY, DOUBT, FIERCE, FIERCE, WOW, WORRY, SHUT, SLY};
+    if (acting < 0) return OWN;
+    const int c = std::max(0, acted - 1) % ROUND;
+    if (acting == BOW) return bow.x > 24 ? SHUT : OWN;
+    if (acting == EAR && c >= 96) return SMILE;
+    if (acting == BOMB && c >= 80) return GLAD;
+    if (acting == DUST && c < 60) return DOUBT;
+    return of[acting];
+}
+
+V3 Mii::toHead(V3 p, V3 neck) const {
+    const float a = turn[2].x * RAD + lean.x * RAD * .5f, b = turn[0].x * RAD, c = turn[1].x * RAD;
+    V3 q = {(p.x - neck.x) * sx, (p.y - neck.y + 1) * sy, (p.z - neck.z) * sx};
+    q = {q.x * std::cos(a) + q.y * std::sin(a), q.y * std::cos(a) - q.x * std::sin(a), q.z};
+    q = {q.x * std::cos(b) - q.z * std::sin(b), q.y, q.z * std::cos(b) + q.x * std::sin(b)};
+    return {q.x, q.y * std::cos(c) + q.z * std::sin(c), q.z * std::cos(c) - q.y * std::sin(c)};
+}
+V3 Mii::fromHead(V3 q, V3 neck) const {
+    const float a = turn[2].x * RAD + lean.x * RAD * .5f, b = turn[0].x * RAD, c = turn[1].x * RAD;
+    q = {q.x, q.y * std::cos(c) - q.z * std::sin(c), q.z * std::cos(c) + q.y * std::sin(c)};
+    q = {q.x * std::cos(b) + q.z * std::sin(b), q.y, q.z * std::cos(b) - q.x * std::sin(b)};
+    q = {q.x * std::cos(a) - q.y * std::sin(a), q.y * std::cos(a) + q.x * std::sin(a), q.z};
+    return {neck.x + q.x / sx, neck.y - 1 + q.y / sy, neck.z + q.z / sx};
+}
+// The head is an egg on the neck, the body a post from the hips to the shoulders. Whatever is too deep in one comes out the nearest way.
+V3 Mii::offHead(V3 p, V3 neck, float room) const {
+    const V3 d = toHead(p, neck) - V3{0, skullY, 0};
+    const float wide = cap == CAPS + wardrobe::DIVER ? 7 : cap >= 0 ? 2 : 0;
+    const V3 R = {skull.x + wide + room * sx, skull.y + wide + room * sy, skull.z + wide + room * sx};
+    // long hair stands off at the sides and hangs lower than a chin does
+    const float side = std::min(1.f, d.x * d.x / (R.x * R.x)), X = R.x + std::max(0.f, locks.x - skull.x) * (d.z < 0 ? 1 : .6f), low = d.y < 0 ? std::min(-d.y, locks.y * side) : 0, y = d.y + low;
+    const float k = std::sqrt(d.x * d.x / (X * X) + y * y / (R.y * R.y) + d.z * d.z / (R.z * R.z));
+    if (k >= 1) return p;
+    return fromHead(V3{0, skullY - (k > .05f ? low - low / k : 0), 0} + (k > .05f ? d * (1 / k) : V3{0, 0, R.z}), neck);
+}
+V3 Mii::offBody(V3 h, V3 H, V3 neck, float room) const {
     const V3 ax = neck - H;
     const float t = std::clamp(dot(h - H, ax) / dot(ax, ax), 0.f, .8f);
     const V3 q = H + ax * t, out = h - q;
-    const float need = 17.2f - 3 * t + HAND + (suit == wardrobe::LESSON && t < .5f ? 9 : suit == wardrobe::ROBE || suit == wardrobe::WRAPPED ? 1.5f : suit == wardrobe::FOAM ? 7.5f : 0), l = len(out);      // the ring keeps the arms off
-    if (l < need) h = q + (l > .5f ? out * (need / l) : V3{h.x < q.x ? -need : need, 0, 0});
+    const float need = 17.2f - 3 * t + room + (suit == wardrobe::LESSON && t < .5f ? 9 : suit == wardrobe::ROBE || suit == wardrobe::WRAPPED ? 1.5f : suit == wardrobe::FOAM ? 7.5f : 0), l = len(out);      // the ring keeps the arms off
+    return l < need ? q + (l > .5f ? out * (need / l) : V3{h.x < q.x ? -need : need, 0, 0}) : h;
+}
+void Mii::clear(V3& h, V3 H, V3 neck) const {
+    constexpr float HAND = 6.6f;
+    h = offBody(offHead(h, neck, HAND), H, neck, HAND);
 }
 
 static float rnd_(int k) { const u32 h = (u32)k * 374761393u + 668265263u; return ((h ^ h >> 13) * 1274126177u >> 8 & 0xFFFF) / 65536.f; }
@@ -604,7 +714,7 @@ void Mii::build() {
     b.m = suit == FOAM ? fresh(2220, 11600) : dressed ? fresh(1000, 5200) : fresh(600, 3100);
     if (!b.m.v) { body = {}; return; }
     const u32 own = pack(SKIN[look.skin]), fav = pack(SHIRT[look.shirt]);
-    static const u32 armC[SUITS] = {0, 0, 0xFF2C62FA, 0, 0xFF4A2816, 0xFF3A322C, 0, 0, 0, 0}, legC[SUITS] = {0, 0xFF4A2E0C, 0xFFF4F8FC, 0xFF4A2E0C, 0xFF4A2816, 0xFF3A322C, 0xFFB8A03C, 0, 0, 0};
+    static const u32 armC[SUITS] = {0, 0, 0xFF2C62FA, 0, 0xFF4A2816, 0xFF3A322C, 0, 0, 0, 0, 0xFF84C4EA, 0xFF542C16}, legC[SUITS] = {0, 0xFF4A2E0C, 0xFFF4F8FC, 0xFF4A2E0C, 0xFF4A2816, 0xFF3A322C, 0xFFB8A03C, 0, 0, 0, 0xFF5686B0, 0xFF402010};
     const u32 pale = [&] { u32 o = 0xFF000000; for (int k = 0; k < 24; k += 8) o |= (u32)((fav >> k & 255) * .2f + (0xF2FCFC >> k & 255) * .8f * .95f) << k; return o; }();      // the bathrobe's
     const u32 shirt = dressed ? own : fav, pants = dressed ? own : pack(PANTS), shoe = dressed ? suit == ROBE ? fav : own : pack(SHOE);
     // a piece of a tube round an arm or a leg, from t0 to t1 of its length
@@ -683,8 +793,27 @@ void Mii::build() {
         const V3 want_ = V3{hand[k][0].x, hand[k][1].x, hand[k][2].x} - S;
         V3 hd = S + (len(want_) > 43 ? norm(want_) * 43.f : want_);
         clear(hd, H, neck);
-        palm[k] = hd;
-        const V3 pole = {side * .8f, -.7f, -.35f};
+        // The whole arm goes round the head: where its curve is too deep in, the hand gives way and the elbow turns, till it is clear.
+        V3 pole = elbow[k];
+        for (int go = 0; go < 6; go++) {
+            const V3 d = hd - S; const float l = std::min(len(d), 43.95f), bend = std::sqrt(44 * 44 - l * l) * .5f; const V3 dir = norm(d), way = norm(pole - dir * dot(pole, dir)), mid = (S + hd) * .5f + way * (bend * 1.35f);
+            V3 worst; float deep = .25f, at = 0;
+            for (float u : {.35f, .5f, .65f, .8f, .92f}) { const V3 e = mix(mix(S, mid, u), mix(mid, hd, u), u), o = offHead(e, neck, 5.2f - u) - e; if (len(o) > deep) deep = len(o), worst = o, at = u; }
+            if (!at) break;
+            hd = hd + worst * at; pole = pole + worst * (.10f * (1.2f - at));
+            if (const V3 w = hd - S; len(w) > 43) hd = S + norm(w) * 43.f;
+            hd = offBody(hd, H, neck, 6.6f);
+        }
+        bent[k] = pole; palm[k] = hd;
+        { const V3 d = hd - S; const float l = std::min(len(d), 43.95f), bend = std::sqrt(44 * 44 - l * l) * .5f; const V3 dir = norm(d); fore[k] = norm(hd - ((S + hd) * .5f + norm(pole - dir * dot(pole, dir)) * (bend * 1.35f))); }
+#ifdef SELFTEST
+        if (test::value("clip", 0) && acting >= 0) {                            // how deep the arm really is in the head or the hair, by their own triangles
+            static float most[ACTS][2]; static int seen_ = 0;
+            const V3 d = hd - S; const float l = std::min(len(d), 43.95f), bend = std::sqrt(44 * 44 - l * l) * .5f; const V3 dir = norm(d), way = norm(pole - dir * dot(pole, dir)), mid = (S + hd) * .5f + way * (bend * 1.35f);
+            for (float u : {.45f, .7f, .85f, 1.f}) { const V3 q_ = toHead(mix(mix(S, mid, u), mix(mid, hd, u), u), neck) - V3{0, skullY, 0}; for (int skin : {0, 1}) most[acting][skin] = std::max(most[acting][skin], reach({0, skullY, 0}, norm(q_), skin) + 4.f - len(q_)); }
+            if (++seen_ % 241 == 0) test::log("arm in the head, %s: act %d hair %.1f skin %.1f", look.hairFlip ? "f" : "-", acting, most[acting][0], most[acting][1]);
+        }
+#endif
         const u32 sleeve = !dressed ? shirt : suit == BATHER ? 0xFFE2F4F8 : suit == ROBE ? pale : armC[suit];
         const bool full = !dressed || CUT[suit].arm > .8f;
         const int joint = b.v;
@@ -731,7 +860,7 @@ void Mii::build() {
         }
         for (int k = 0; k < 2; k++) {                                         // a heap on each shoulder, and what stuck to the arms
             const float side = k ? 1.f : -1.f, l = std::min(len(palm[k] - (neck - spine * 8 + across * (side * 11))), 43.9f), bend = std::sqrt(44 * 44 - l * l) * .5f;
-            const V3 S = neck - spine * 8 + across * (side * 11), dir = norm(palm[k] - S), pole = {side * .8f, -.7f, -.35f}, way = norm(pole - dir * dot(pole, dir)), mid = (S + palm[k]) * .5f + way * (bend * 1.35f);      // the arm's own curve
+            const V3 S = neck - spine * 8 + across * (side * 11), dir = norm(palm[k] - S), pole = bent[k], way = norm(pole - dir * dot(pole, dir)), mid = (S + palm[k]) * .5f + way * (bend * 1.35f);      // the arm's own curve
             static const float at_[2][6] = {{.04f, .14f, .25f, .36f, .62f, .72f}, {.05f, .15f, .24f, .33f, .43f, .66f}}, big[2][6] = {{8.4f, 8.8f, 7.6f, 6.0f, 5.6f, 3.6f}, {8.0f, 9.0f, 7.0f, 7.4f, 5.4f, 5.0f}};
             for (int j = 0; j < 6; j++) { const V3 p_ = mix(mix(S, mid, at_[k][j]), mix(mid, palm[k], at_[k][j]), at_[k][j]); ball(p_ + V3{side * (j & 1 ? 1.6f : .2f), j < 2 ? 1.4f : 0, j & 1 ? 1.6f : -.6f}, big[k][j] * (1 + .04f * std::sin(t * .035f + j * 2 + k)), .88f, j == 2 ? 1 : j == 5 ? 2 : 0); }
         }
@@ -758,6 +887,16 @@ void Mii::build() {
         "a Mii has %d points and %d corners, more than its room", b.v, b.i);
     trim(b.m, b.v, b.i);
     body = b.m;
+    flecks = {};
+    if (std::any_of(fleck, fleck + 18, [](const Fleck& e) { return e.t > 0; })) {
+        Builder w; w.m = fresh(18 * 6, 18 * 24);
+        if (w.m.v) for (const Fleck& e : fleck) if (e.t) {
+            const float r = 2.1f * std::min(1.f, (e.t + 1) / 4.f); const int o = w.v;
+            for (V3 n : {V3{1, 0, 0}, V3{-1, 0, 0}, V3{0, 1, 0}, V3{0, -1, 0}, V3{0, 0, 1}, V3{0, 0, -1}}) w.m.v[w.v++] = {e.p + n * r + e.v * (n.y * .7f), n, .5f, .5f, e.c};
+            for (int a : {0, 1}) for (int c : {2, 3}) for (int d : {4, 5}) for (int n : {a, c, d}) w.m.i[w.i++] = (u16)(o + n);
+        }
+        trim(w.m, w.v, w.i); flecks = w.m;
+    }
     if (dressed) {                                                                // finer than the rest, and with its cloth laid round it
         if (q.m.v) {
             constexpr int KNOTS = 11;
@@ -824,7 +963,7 @@ void Mii::build() {
     Mtx_RotateX(&headM, turn[1].x * RAD, true);
     Mtx_Scale(&headM, 1 - sq * .35f, 1 + sq * .5f, 1 - sq * .35f);
     {
-        Dangle::Body d; d.hips = H; d.belly = belly; d.neck = neck; d.palm[0] = palm[0]; d.palm[1] = palm[1]; d.skull = skull; d.skullY = skullY;
+        Dangle::Body d; d.hips = H; d.belly = belly; d.neck = neck; d.palm[0] = palm[0]; d.palm[1] = palm[1]; d.fore[0] = fore[0]; d.fore[1] = fore[1]; d.skull = skull; d.skullY = skullY;
         d.roll = turn[2].x * RAD + a * .5f; d.nod = turn[1].x * RAD; d.turn = turn[0].x * RAD; d.girth = suit == ROBE || suit == WRAPPED ? 1.8f : suit == FOAM ? 5 : suit == LESSON ? 1 : .3f; d.yaw = facing + about.x * (float)M_PI; d.t = t; d.head = headM;
         dangle.step(d);
         along = dangle.round(d, fav);
@@ -913,8 +1052,8 @@ void Mii::clothed() {
     drop(weave); drop(glowing); weave = glowing = {};
     if (suit < 0) return;
     std::vector<u32> px(64 * 64);
-    for (int part = 0; part < (suit == wardrobe::NIGHT ? 2 : 1); part++) {
-        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) { const float u = (x + .5f) / 64, v = 1 - (y + .5f) / 64; px[y * 64 + x] = part ? wardrobe::light(u, v, x, y) : suit == wardrobe::WRAPPED ? wardrobe::towelling(towel, u, v, pack(SHIRT[look.shirt]), pack(SKIN[look.skin]), x, y) : wardrobe::weave(suit, u, v, pack(SHIRT[look.shirt]), pack(SKIN[look.skin]), x, y); }
+    for (int part = 0; part < (suit == wardrobe::NIGHT || suit == wardrobe::LANTERN ? 2 : 1); part++) {
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) { const float u = (x + .5f) / 64, v = 1 - (y + .5f) / 64; px[y * 64 + x] = part ? wardrobe::light(suit, u, v, x, y) : suit == wardrobe::WRAPPED ? wardrobe::towelling(towel, u, v, pack(SHIRT[look.shirt]), pack(SKIN[look.skin]), x, y) : wardrobe::weave(suit, u, v, pack(SHIRT[look.shirt]), pack(SKIN[look.skin]), x, y); }
         if (suit == wardrobe::WRAPPED) {                                      // its edge is the mean of what is up there
             u32 sum[3] = {}; for (int x = 0; x < 64; x++) for (int c = 0; c < 3; c++) sum[c] += px[15 * 64 + x] >> 8 * c & 255;
             rolled = 0xFF000000; for (int c = 0; c < 3; c++) rolled |= std::min<u32>(255, sum[c] / 64 + 14) << 8 * c;
@@ -924,6 +1063,26 @@ void Mii::clothed() {
 }
 
 // Caps and goggles are fitted to the skull this Mii has, so they fit every Mii.
+// How far out the head and its hair reach, all round: what is worn has to clear it. Once for a head, and it takes a tenth of a second, so it is
+// done bit by bit while the Mii stands there; whoever cannot wait asks for the rest at once.
+void Mii::net(int spots) {
+    const V3 R = {skull.x * 1.045f, skull.y * 1.07f, skull.z * 1.06f};
+    for (; spots-- && nets < (NT + 1) * NA; nets++) {
+        const int j = nets / NA, k = nets % NA;
+        if (!j && k) { raw[0][k] = raw[0][0]; continue; }
+        const float th = std::max(.01f, LOW * j / NT), a = 2 * (float)M_PI * k / NA;
+        const V3 e = {R.x * std::sin(th) * std::sin(a), R.y * std::cos(th), R.z * std::sin(th) * std::cos(a)};
+        const float skin = reach({0, skullY, 0}, norm(e), true), locks = std::min(reach({0, skullY, 0}, norm(e)), skin * 1.35f);      // much hair fills a cap out: it is not a bald head
+        raw[j][k] = std::max(1.f, (skin + 1.4f + .32f * std::max(0.f, locks - skin - 3)) / len(e));
+    }
+    if (nets < (NT + 1) * NA) return;
+    netted = true;
+    for (int j = 0; j <= NT; j++) for (int k = 0; k < NA; k++) {
+        float m = raw[j][k];
+        for (int y = std::max(0, j - 1); y <= std::min(NT, j + 1); y++) for (int x = -1; x <= 1; x++) m = std::max(m, raw[y][(k + x + NA) % NA] * .985f);
+        out_[j][k] = m;
+    }
+}
 void Mii::wear(int c_, int e_, int s_, int with_, int towel_) {
     if (with_ != with) { with = with_; dangle.wear(with); }
     if (s_ != suit || (s_ == wardrobe::WRAPPED && towel_ != towel)) { suit = s_; towel = towel_; clothed(); squash.v -= .05f; }
@@ -935,24 +1094,9 @@ void Mii::wear(int c_, int e_, int s_, int with_, int towel_) {
     const V3 R = {skull.x * 1.045f, skull.y * 1.07f, skull.z * 1.06f};
     // An egg of this size is what a cap would like to be. Heads are squarer than that, a console's most of all: where the skin would come
     // through, it stretches. Measured in a net of directions, each spot as far out as the highest one near it.
-    constexpr float LOW = 2.0f;                                                 // how far round from the top anything reaches
     auto blend1 = [](float a, float b, float u) { return a + (b - a) * u; };
     auto egg = [&](float th, float a) { return V3{R.x * std::sin(th) * std::sin(a), R.y * std::cos(th), R.z * std::sin(th) * std::cos(a)}; };
-    if (!netted && (cap >= 0 || eyes >= 0)) {                                    // once for a head: it takes a while
-        netted = true;
-        float raw[NT + 1][NA];
-        for (int j = 0; j <= NT; j++) for (int k = 0; k < NA; k++) {
-            if (!j && k) { raw[0][k] = raw[0][0]; continue; }
-            const V3 e = egg(std::max(.01f, LOW * j / NT), 2 * (float)M_PI * k / NA);
-            const float skin = reach({0, skullY, 0}, norm(e), true), locks = std::min(reach({0, skullY, 0}, norm(e)), skin * 1.35f);      // much hair fills a cap out: it is not a bald head
-            raw[j][k] = std::max(1.f, (skin + 1.4f + .32f * std::max(0.f, locks - skin - 3)) / len(e));
-        }
-        for (int j = 0; j <= NT; j++) for (int k = 0; k < NA; k++) {
-            float m = raw[j][k];
-            for (int y = std::max(0, j - 1); y <= std::min(NT, j + 1); y++) for (int x = -1; x <= 1; x++) m = std::max(m, raw[y][(k + x + NA) % NA] * .985f);
-            out_[j][k] = m;
-        }
-    }
+    if (cap >= 0 || eyes >= 0) while (!netted) net(NA);
     auto at = [&](float th, float a, float big) {
         const float y = std::clamp(th / LOW * NT, 0.f, NT - .001f), x = a / (2 * (float)M_PI) * NA, fx = x - std::floor(x), fy = y - std::floor(y);
         const int j = (int)y, k = (((int)std::floor(x)) % NA + NA) % NA, l_ = (k + 1) % NA;
@@ -1007,7 +1151,7 @@ void Mii::wear(int c_, int e_, int s_, int with_, int towel_) {
         press(low, .985f, false, R);
     }
     if (eyes >= 0) {
-        static const u32 lens[5] = {0xFFF6CE82, 0xFF288CFF, 0xFFA88AFF, 0xFF58483C, 0xFFF6CE82}, rim[5] = {0xFF4A2E08, 0xFF4A2E08, 0xFF502878, 0xFFF2FCFC, 0xFF3A4BFF};
+        static const u32 lens[6] = {0xFFF6CE82, 0xFF288CFF, 0xFFA88AFF, 0xFF58483C, 0xFFF6CE82, 0xFF5A3414}, rim[6] = {0xFF4A2E08, 0xFF4A2E08, 0xFF502878, 0xFFF2FCFC, 0xFF3A4BFF, 0xFF22B4F4};
         std::vector<Vert> v(3000); std::vector<u16> i(12000);
         Builder b; b.m = {v.data(), i.data(), 0, 0};
         const bool up = cap >= 0 && cap < CAPS, down = cap >= CAPS;                     // on the cap; without one, on the hair's edge; under a hat, over the eyes
@@ -1072,6 +1216,7 @@ void Mii::draw(V3 at, float k, float yaw, const C3D_Mtx* onto) const {
 #endif
     {
         scene::draw(body, bw, l);
+        if (flecks.ni && !onto) scene::draw(flecks, bw, l);
         if (cloth.ni) {
             Look q = l; if (!onto) q.tex = &weave;
             scene::draw(cloth, bw, q);
@@ -1081,6 +1226,7 @@ void Mii::draw(V3 at, float k, float yaw, const C3D_Mtx* onto) const {
     }
     C3D_Mtx hw;
     Mtx_Multiply(&hw, &w, &headM);
+    const Face f = face(), shown = todo ? OWN : felt && spot == HEAD && felt > 22 ? SHUT : want == CHEER || (felt && spot == BELLY) ? GLAD : f != OWN && masks[f].data ? f : blink < 0 ? SHUT : OWN;      // whoever makes a face does not blink
     for (const Part& p : head) {
         if (tuck.ni && p.locks) continue;                                       // pressed under what it wears
         if (cap >= CAPS && eyes >= 0 && p.glass) continue;                       // goggles go where the glasses were
@@ -1094,7 +1240,7 @@ void Mii::draw(V3 at, float k, float yaw, const C3D_Mtx* onto) const {
         q.rim = p.lit && !p.shell ? .3f : 0;                                      // the inside of hair would glow
         q.shine = p.lit ? .12f : 0;
         if (onto) q.shade();
-        if (p.tex == &masks[0]) q.tex = todo ? &masks[0] : felt && spot == HEAD && felt > 22 ? &masks[1] : want == CHEER || acting == LAUGH || acting == DISCO || (felt && spot == BELLY) ? &masks[2] : blink < 0 ? &masks[1] : &masks[0];
+        if (p.tex == &masks[0]) q.tex = &masks[shown];
         scene::draw(p.m, m, q);
     }
     if (tuck.ni) { Look q; q.rim = 0; q.shine = .12f; if (onto) q.shade(); scene::draw(tuck, hw, q); }

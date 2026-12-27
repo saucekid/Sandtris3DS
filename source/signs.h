@@ -6,7 +6,7 @@
 class Signs {
 public:
     bool init();
-    void say(const char* title, const char* a, const char* b, const char* note);      // starts the change if anything is different
+    void say(const char* title, const char* a, const char* b, const char* note, int depth = 0);      // starts the change if anything is different
     void update(bool down);                       // down: lowered into view, else winched up
     void build();
     void draw() const;                            // inside the hall's scene, with the sign up
@@ -15,9 +15,10 @@ private:
     char title[16] = "", line[2][48] = {}, was[2][48] = {}, note[48] = "", nextNote[48] = "";
     u8 cell[ROWS][COLS] = {}, old[ROWS][COLS] = {};
     int t = 0, turned = 999;                      // frames since the heading changed
-    struct Spring { float x = 0, v = 0; void go(float to, float k, float c) { v += (to - x) * k; v *= c; x += v; } } low, sway, sway2, flip, tag;
-    scene::Mesh board, plate, link, tiles, words[2], label, tagBox;
-    C3D_Mtx boardM, plateM, tagM;
+    int depth = 0, nextDepth = 0;                 // on a board of its own, beside the heading
+    struct Spring { float x = 0, v = 0; void go(float to, float k, float c) { v += (to - x) * k; v *= c; x += v; } } low, sway, sway2, flip, tag, deep;
+    scene::Mesh board, plate, link, tiles, words[2], label, tagBox, mark, markWord, number;
+    C3D_Mtx boardM, plateM, tagM, markM;
     void spell(const char* s, u8 out[ROWS][COLS]) const;
 };
 scene::Mesh lettered(const char* s, int font, float most, u32 color);     // a line of lettering to keep, at most this wide, middle at 0

@@ -102,7 +102,7 @@ void Below::scale() const {
         }
         char s[12];
         std::snprintf(s, sizeof s, "%d", d);
-        const float hop = lit && d == (int)(want + .001f) ? lit / 50.f : 0, k = 1 + .35f * hop * std::fabs(std::cos((1 - hop) * 9));
+        const float hop = lit && d == (int)(want + .001f) ? lit / 50.f : 0, k = (1 + .35f * hop * std::fabs(std::cos((1 - hop) * 9))) * (d > 99 ? std::min(1.f, 33 / gfx::width(FONT_HEAD, s)) : 1);      // three digits stay between their mark and the edge
         gfx::rect(265, std::floor(y), 13, 3, 0xFFFFFF | a);
         gfx::text(FONT_HEAD, s, X + 6, y - 11 * k + 1, (hop > 0 ? 0x1FC6FF : 0xFFFFFF) | a, .5f, k);
     }

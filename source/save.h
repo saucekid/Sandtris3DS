@@ -15,11 +15,13 @@ struct Save {
     MiiData mii;
     locker::Kept locker;                          // the kiosk. Whatever comes later goes after this
     club::Kept club;                              // badges and today's plan
+    s32 deepest;                                  // the depth you got to in Endless; 0 before the first swim that was counted
     u32 sum;                                      // last: checks everything before it
 };
 extern Save save;
 void loadSave();                                  // starts afresh if there is none, or it is damaged
-void storeSave();
+void storeSave();                                 // on another thread: the game goes on
+void finishSave();                                // before the end: waits until the last one is on the card
 void eraseSave();                                 // everything played for. Settings, the server and your Mii stay
 void bank(sand::Board& b);                         // what was drained there goes into the purse; asking twice pays once
 void found(int secret);                           // one of club::Secret happened

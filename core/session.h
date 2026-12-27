@@ -31,7 +31,7 @@ public:
     void update(u32 nowMs);                       // the network; call every frame
     void tick(u8 input);                          // 60 times a second in Countdown and Playing
     void setReady(bool r);
-    void emote(u8 e);                             // 0..3 the words on the floats, 4..11 a move
+    void emote(u8 e);                             // 0..3 the words on the floats, from 4 on a move
 
     Phase phase = Phase::Off;
     Outcome outcome = Outcome::None;

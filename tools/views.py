@@ -85,10 +85,100 @@ def hall():
             a[y, x, :3] = int(255 * min(1, v))
     return a
 
+def laundry():
+    """128 x 128: two washing machines, 60 x 66 each, with holes where their doors are glass; the back of a drum, washing, suds."""
+    a = np.zeros((128, 128, 4), 'u1'); a[126:, 126:] = 255; r = np.random.default_rng(5)
+    def px(x, y, c):
+        if 0 <= x < 128 and 0 <= y < 128: a[int(y), int(x)] = tuple(int(min(255, max(0, v))) for v in c) + (255,)
+    def box(x0, y0, x1, y1, c):
+        for y in range(y0, y1):
+            for x in range(x0, x1): px(x, y, c)
+    for m, X in enumerate((0, 64)):
+        BODY = ((126, 142, 144), (134, 136, 128))[m]
+        for y in range(66):
+            for x in range(60):
+                k = 1 - .10 * y / 66 + (.02 if noise(x // 7, y // 5, m) > .7 else 0)
+                if x == 0 or y == 0: k = 1.22
+                if x >= 58: k = .60
+                if y >= 62: k = .42 if y > 62 else .7
+                if y == 14: k = .74
+                if y == 15: k = 1.12
+                d = math.hypot(x - 29.5, y - 38.5)
+                c = mul(BODY, k)
+                if d < 24.6 and x + y > 62: c = mul(c, .66)
+                if d < 17: continue
+                px(X + x, y, c)
+        box(X + 4, 4, X + 21, 11, (92, 106, 112)); box(X + 4, 4, X + 21, 5, (62, 74, 82)); box(X + 9, 9, X + 16, 10, (150, 164, 164))      # where the powder goes
+        for y in range(3, 13):
+            for x in range(40, 50):
+                d = math.hypot(x - 44.5, y - 7.5)
+                if d < 4.6: px(X + x, y, (208, 212, 204) if d < 3.4 and x + y < 53 else (164, 172, 168) if d < 3.4 else (70, 82, 90))
+        for q in range(4): px(X + 44 + q * (m * 2 - 1) // 2, 7 - q, (190, 64, 56))
+        box(X + 5, 33, X + 8, 36, (96, 108, 112)); box(X + 5, 41, X + 8, 44, (96, 108, 112))
+        if m:                                                                # this one takes coins, has a dent, and a plaster over the dent
+            box(X + 26, 4, X + 34, 11, (70, 82, 90)); box(X + 29, 5, X + 31, 10, (24, 32, 40))
+            for q in range(9): box(X + 47 + q // 2, 52 + q // 3, X + 48 + q // 2 + 1, 56 + q // 3, (204, 158, 118)); 
+        else: box(X + 26, 5, X + 34, 10, (30, 52, 56)); box(X + 28, 7, X + 29, 8, (120, 200, 170)); box(X + 31, 7, X + 32, 8, (120, 200, 170))
+        for q in range(7): x, y = int(r.integers(2, 56)), int(r.integers(17, 60)); (a[y, X + x, 3] and math.hypot(x - 29.5, y - 38.5) > 24) and px(X + x, y, mul(BODY, .72))
+    for y in range(40):                                                     # the drum: holes in rings, and three ribs that show it turns
+        for x in range(40):
+            d, g = math.hypot(x - 19.5, y - 19.5), math.atan2(y - 19.5, x - 19.5)
+            if d > 19.6: continue
+            c = mul((74, 92, 102), .62 + .4 * (1 - d / 20)); ring = round(d / 3.6)
+            if ring and abs(d - ring * 3.6) < .9 and (g / (2 * math.pi) * ring * 6) % 1 < .34: c = (40, 54, 66)
+            if d > 11 and abs(((g / (2 * math.pi) * 3) % 1) - .5) < 1.5 / d: c = (142, 160, 164)
+            px(x, 68 + y, c)
+    def cloth(X, Y, w, h, seed):                                            # a wet lump, in light and dark: its colour comes with the machine
+        for y in range(h):
+            for x in range(w):
+                u, v = (x + .5 - w / 2) / (w / 2), (y + .5 - h / 2) / (h / 2); g = math.atan2(v, u)
+                if math.hypot(u, v) > .82 + .16 * math.sin(g * 3 + seed) + .06 * math.sin(g * 7 + seed * 2): continue
+                f = math.sin(u * 5 + v * 3 + seed + 1.4 * math.sin(v * 3)); k = 250 if f > .45 else 206 if f > -.4 else 146
+                if v > .55: k *= .8
+                if seed == 2 and (x + y // 2) % 6 < 2: k = k * .62
+                px(X + x, Y + y, (k, k, k))
+    cloth(42, 68, 24, 17, 1); cloth(68, 68, 22, 18, 2); cloth(92, 68, 18, 15, 4)
+    for y in range(18):
+        for x in range(40):                                                 # suds against the glass
+            top = 5 + 2.4 * math.sin(x * .5) + 1.6 * math.sin(x * 1.17 + 1)
+            if y > top and (noise(x, y, 8) > .22 or y > top + 3): px(42 + x, 90 + y, (238, 246, 250) if y < top + 2 or noise(x // 2, y // 2, 4) > .7 else (178, 206, 220))
+    return a
+def vinyl():
+    """128 x 128: three rings of a paddling pool, 42 high each, as they are printed. Light and dark, and white: the colour comes with the ring."""
+    a = np.zeros((128, 128, 4), 'u1'); a[..., 3] = 255; a[..., :3] = 206
+    STAR = ["....o....", "...ooo...", "...ooo...", "ooooooooo", ".ooooooo.", "..ooooo..", "..ooooo..", ".ooo.ooo.", ".oo...oo."]
+    WHALE = ["..............oo...oo", "..............ooo.ooo", "...ooooooo.....ooooo.", "..oooooooooo....ooo..", ".oooooooooooo...oo...", "ooo.oooooooooo.ooo...", "ooooooooooooooooo....", "oooooooooooooooo.....", ".wwwwwwoooooooo......", "..wwwwwwoooooo.......", "....wwwwoooo........."]
+    BOAT = [".......o.......", ".......oo......", ".......ooo.....", ".......oooo....", ".......ooooo...", ".......oooooo..", ".......o.......", "ooooooooooooooo", ".ooooooooooooo.", "..ooooooooooo..", "...ooooooooo..."]
+    def pr(rows, x, y, k, w=255):
+        for j, r in enumerate(rows):
+            for i, ch in enumerate(r):
+                if ch != '.': a[y + j, (x + i) % 128, :3] = w if ch == 'w' else k
+    for x, y, t in ((6, 17, 0), (30, 11, 1), (50, 20, 0), (72, 13, 0), (94, 19, 0), (113, 12, 0)): pr(STAR, x, y, 255 if not t else 150)
+    pr(WHALE, 8, 58, 255); pr(WHALE, 70, 60, 140, 232); pr(STAR, 44, 56, 150); pr(STAR, 108, 55, 255)
+    pr(BOAT, 10, 100, 150); pr(BOAT, 56, 98, 255); pr(BOAT, 98, 101, 150)
+    for x in range(128):                                                    # a wave of print under the boats
+        y = 113 + int(1.6 * math.sin(x * 2 * math.pi / 16)); a[y:y + 2, x, :3] = 244
+    for n in range(3):                                                      # it is gathered along every weld
+        y0 = n * 42
+        for q in range(26):
+            x = int(noise(q, n, 1) * 128); up = q % 2; L = 3 + int(5 * noise(q, n, 2))
+            for j in range(L):
+                y = y0 + 1 + j if up else y0 + 40 - j; xx = (x + (j // 3) * (1 if q % 3 else -1)) % 128
+                a[y, xx, :3] = (a[y, xx, :3] * (.72 + .03 * j)).astype('u1'); a[y, (xx + 1) % 128, :3] = np.minimum(255, a[y, (xx + 1) % 128, :3] * 1.14).astype('u1')
+        a[y0, :, :3] = 96; a[y0 + 41, :, :3] = 120
+        for x in range(0, 128, 3): a[y0, x, :3] = 190
+    for y in range(12):                                                     # and once it had a hole
+        for x in range(15):
+            if min(x, 14 - x) + min(y, 11 - y) < 2: continue
+            a[66 + y, 30 + x, :3] = 252 if (x // 3 + y // 3) % 2 else 176
+            if x in (0, 14) or y in (0, 11): a[66 + y, 30 + x, :3] = 130
+    a[126:, :, :3] = 255
+    return a
+
 def main():
     from art import TEX3DS
     os.makedirs(HERE + '/../obj/art', exist_ok=True)
-    for name, make in (('kelp', kelp), ('bricks', bricks), ('ripples', ripples), ('hall_', hall)):
+    for name, make in (('kelp', kelp), ('bricks', bricks), ('ripples', ripples), ('hall_', hall), ('laundry', laundry), ('vinyl', vinyl)):
         png = f'{HERE}/../obj/art/{name}.png'; im = Image.fromarray(make()); im.save(png)
         subprocess.run([TEX3DS, '-f', 'rgba5551', '-z', 'auto', '-o', f'{HERE}/../romfs/{name.replace("hall_", "tower")}.t3x', png], check=True, stdout=subprocess.DEVNULL)
         if len(sys.argv) > 1: im.resize((im.width * 2, im.height * 2), 0).save(f'{sys.argv[1]}/{name}.png')

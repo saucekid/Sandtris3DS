@@ -6,7 +6,7 @@ using namespace scene;
 // further back things are smaller, as they are. The window shows 120 x 216 of it. y = 0 is where the ground meets the sky.
 namespace {
 constexpr float LENS = 400, WIDE = 120, TALL = 216, SHEETW = 128, SHEETH = 512, SKY = 1950, PI_ = (float)M_PI;
-gfx::Picture pic, tower, bricks, ripples;
+gfx::Picture pic, tower, bricks, ripples, washer, vinyl;
 struct Tint { float r, g, b; };
 constexpr u32 rgb(int r, int g, int b, int a = 255) { return (u32)a << 24 | (u32)b << 16 | (u32)g << 8 | (u32)r; }
 u32 mul(u32 c, float k) { u32 o = c & 0xFF000000; for (int q = 0; q < 24; q += 8) o |= (u32)std::min(255.f, (c >> q & 255) * k) << q; return o; }
@@ -342,6 +342,128 @@ void cistern(Stage& s, float d, float t) {
     for (int e = 0; e < s.n; e++) for (int c = 0; c < 3; c++) s.out[e].tint[c] *= k;
 }
 
+// ---- the laundry
+// Two machines side by side all the way down, with room between them. Each is a box with a real drum in it: the front is a picture with a
+// hole, the door a ring that stands out from it, and the washing turns at different depths behind that. Now and then a door hangs open.
+void laundry(Stage& s, float d, float t) {
+    constexpr float Z = 530, F = Z / LENS, STEP = 61 * F, HIGH = 67 * F, HW = 28.5f * F, HH = 31.5f * F, DEEP = 80, S = 1 / 128.f, O = 127.4f / 128;
+    constexpr int R = 12;
+    const float rise = d * 96, k = to(1, .74f, d / 11);
+    static float cs[R], sn[R];
+    static bool made = false;
+    if (!made) { made = true; for (int q = 0; q < R; q++) cs[q] = std::cos(TURN * q / R), sn[q] = std::sin(TURN * q / R); }
+    Painter p;
+    if (!p.open(1500, 3300)) return;
+    // a piece of the sheet, turned round its middle; dz: its top leans so far back
+    auto lay = [&](float x, float y, float z, float w, float h, float a, float u, float v, float du, float dv, u32 c, float dz = 0) {
+        const float ca = std::cos(a), sa = std::sin(a); auto at = [&](float i, float j) { return V3{x + i * ca - j * sa, y + i * sa + j * ca, z + dz * (j > 0 ? 1 : -1)}; };
+        p.face(at(-w, h), at(w, h), at(-w, -h), at(w, -h), u * S, v * S, (u + du) * S, (v + dv) * S, c, c, c, c);
+    };
+    auto flat = [&](V3 a, V3 b, V3 c, V3 e, u32 ca, u32 cb, u32 cc, u32 ce) { p.face(a, b, c, e, O, O, O, O, ca, cb, cc, ce); };
+    // a band between two rings of points; hinge: how far the door it belongs to stands open
+    auto band = [&](float x, float y, float r0, float z0, float r1, float z1, float up, float low, u32 dye, bool out, float open = 0) {
+        if (p.nv + 2 * R > p.m.nv || p.ni + 6 * R > p.m.ni) return;
+        const float co = std::cos(open), so = std::sin(open), hinge = -22 * F;
+        for (int q = 0; q < R; q++) for (int e = 0; e < 2; e++) {
+            const float r = (e ? r1 : r0) * F, w = r * cs[q] - hinge, lit = (sn[q] * .8f - cs[q] * .6f) * (out ? 1 : -1);      // light comes from up and to the left
+            const V3 at = open > 0 ? V3{x + hinge + w * co + (e ? z1 : z0) * so, y + r * sn[q], Z - w * so + (e ? z1 : z0) * co} : V3{x + r * cs[q], y + r * sn[q], Z + (e ? z1 : z0)};
+            p.m.v[p.nv + q * 2 + e] = {at, {0, 0, -1}, O, 1 - O, mul(dye, to(low, up, .5f + .5f * lit) * (e && !out ? .45f : 1))};
+        }
+        for (int q = 0; q < R; q++) { const int a = p.nv + q * 2, b = p.nv + (q + 1) % R * 2; for (int e : {a, b, a + 1, b, b + 1, a + 1}) p.m.i[p.ni++] = (u16)e; }
+        p.nv += 2 * R;
+    };
+    static constexpr u32 DYE[7] = {rgb(176, 92, 104), rgb(96, 128, 158), rgb(196, 186, 158), rgb(112, 146, 128), rgb(150, 116, 158), rgb(204, 156, 92), rgb(188, 200, 204)};
+    const u32 RIM = rgb(196, 204, 198), dark = rgb(12, 20, 28);
+    { const float z = Z + DEEP, x = 66 * z / LENS, y = 112 * z / LENS; flat({-x, y, z}, {x, y, z}, {-x, -y, z}, {x, -y, z}, dark, dark, dark, dark); }
+    const int first = (int)std::floor((-112 * F - rise) / HIGH), last = (int)std::floor((112 * F - rise) / HIGH);
+    for (int pass = 0; pass < 3; pass++) for (int n = first; n <= last; n++) for (int m = 0; m < 2; m++) {
+        const int id = n * 2 + m; const float x = (m - .5f) * STEP, y = n * HIGH + rise + HIGH / 2, cy = y - 5.2f * F;
+        const bool in = std::fabs(cy) < (112 + 24) * F;                      // its door can be seen
+        // it washes to and fro, then it spins: the washing goes out to the rim and the machine trembles
+        const float u = loop(t / 900 + rnd(id, 3), 1), spin = std::clamp((u - .62f) * 9, 0.f, 1.f) * std::clamp((.94f - u) * 9, 0.f, 1.f);
+        const bool idle = rnd(id, 5) < .30f, ajar = idle && rnd(id, 6) < .65f;      // some have nothing to do
+        const float turn = idle ? rnd(id) * 6 : (1.5f * std::sin(t * .017f + id) + t * .008f * (id & 1 ? 1 : -1)) * (1 - spin) + spin * t * .16f, shake = idle ? 0 : spin * .7f * std::sin(t * 1.9f + id), X = x + shake;
+        if (pass == 0) {                                                     // the box: the side towards the middle, and its top or its underside
+            const float w = m ? X - HW : X + HW, h = y > 0 ? y - HH : y + HH; const u32 near_ = m ? rgb(92, 102, 102) : rgb(74, 86, 90), top = y > 0 ? rgb(46, 56, 62) : rgb(150, 162, 160);
+            flat({w, y + HH, Z}, {w, y + HH, Z + DEEP}, {w, y - HH, Z}, {w, y - HH, Z + DEEP}, near_, dark, mul(near_, .8f), dark);
+            flat({X - HW, h, Z + DEEP}, {X + HW, h, Z + DEEP}, {X - HW, h, Z}, {X + HW, h, Z}, dark, dark, top, top);
+        }
+        if (pass == 1) {
+            if (in) {
+                constexpr float BACK = 46;
+                lay(X, cy, Z + BACK, 17.6f * F, 17.6f * F, turn, 0, 68, 40, 40, rgb(150, 158, 164));
+                band(X, cy, 17.6f, BACK, 17.6f, 0, 1.05f, .40f, rgb(104, 124, 134), false);
+                for (int q = 0; q < 3; q++) {                                // the ribs that lift the washing
+                    const float a = turn + q * TURN / 3, c0 = std::cos(a - .13f), s0 = std::sin(a - .13f), c1 = std::cos(a + .13f), s1 = std::sin(a + .13f), r0 = 17.2f * F, r1 = 14 * F, ca = std::cos(a), sa = std::sin(a);
+                    const u32 l0 = rgb(150, 168, 172), l1 = rgb(84, 100, 108);
+                    flat({X + r0 * c0, cy + r0 * s0, Z + BACK}, {X + r1 * ca, cy + r1 * sa, Z + BACK}, {X + r0 * c0, cy + r0 * s0, Z + 6}, {X + r1 * ca, cy + r1 * sa, Z + 6}, l1, l0, l1, l0);
+                    flat({X + r1 * ca, cy + r1 * sa, Z + BACK}, {X + r0 * c1, cy + r0 * s1, Z + BACK}, {X + r1 * ca, cy + r1 * sa, Z + 6}, {X + r0 * c1, cy + r0 * s1, Z + 6}, l0, l1, l0, l1);
+                }
+                for (int q = 0; q < 5 && !idle; q++) {
+                    const float a = turn * (.8f + .05f * q) + q * 1.257f, out = to(7.5f, 11.f, spin) * F, lift = std::max(0.f, std::sin(a)), fall = (1 - spin) * 5 * F * lift * lift;      // at the top it lets go
+                    static constexpr float at[3][4] = {{42, 68, 24, 17}, {68, 68, 22, 18}, {92, 68, 18, 15}}; const float* g = at[((q + id) % 3 + 3) % 3];
+                    lay(X + out * std::cos(a), cy - 2 * F * (1 - spin) + out * std::sin(a) - fall, Z + 40 - q * 8.f, g[2] * .40f * F, g[3] * .40f * F, a + q, g[0], g[1], g[2], g[3], mul(DYE[(int)(rnd(id, 9) * 6.9f + q * (q < 3 ? 0 : 2)) % 7], .74f + .07f * q), 5 * std::sin(a * 1.3f + q));
+                }
+                if (!idle && spin < .9f) lay(X + 1.5f * std::sin(t * .05f + id), cy - to(10.5f, 24, spin) * F + .8f * std::sin(t * .07f + id * 2), Z + 3, 16.8f * F, 7.6f * F, .05f * std::sin(t * .034f + id), 42, 90, 40, 18, rgb(198, 210, 216));
+            }
+            lay(X, y, Z, HW, HH, 0, (id & 1 ? 64 : 0) + .02f, .02f, 59.96f, 65.96f, ~0u);
+            if (id % 5 == 2) {                                               // its drawer for the powder was left open
+                const float x0 = X - 25.5f * F, x1 = X - 10 * F, y1 = y + 27.5f * F, y0 = y + 21.5f * F, z = Z - 20; const u32 f = rgb(150, 160, 158), g = rgb(196, 204, 198), h = rgb(66, 78, 84);
+                flat({x0, y1, Z}, {x1, y1, Z}, {x0, y1, z}, {x1, y1, z}, h, h, g, g); flat({x1, y1, z}, {x1, y1, Z}, {x1, y0, z}, {x1, y0, Z}, f, h, h, h); flat({x0, y0, z}, {x1, y0, z}, {x0, y0, Z}, {x1, y0, Z}, h, h, h, h);
+                flat({x0, y1, z}, {x1, y1, z}, {x0, y0, z}, {x1, y0, z}, g, g, f, f);
+            }
+        }
+        if (pass == 2 && in) {                                               // the door: a round rim that stands out, and its glass
+            const float open = ajar ? 1.25f + .22f * rnd(id, 8) + .05f * std::sin(t * .012f + id) : 0;
+            band(X, cy, 22.4f, 0, 20.6f, -9, 1.12f, .42f, RIM, true, open);
+            band(X, cy, 20.6f, -9, 16.8f, -2, 1.08f, .55f, RIM, false, open);
+            const u32 shine = clear(rgb(232, 246, 250), .22f);
+            if (!ajar) for (int q = 0; q < 2; q++) { const float w = (q ? 1.1f : 3.f) * F, h = (q ? 7.5f : 9.5f) * F, a = -6 * F + q * 5.5f * F; flat({X + a - w + h * .7f, cy + h, Z - 6}, {X + a + w + h * .7f, cy + h, Z - 6}, {X + a - w - h * .7f, cy - h, Z - 6}, {X + a + w - h * .7f, cy - h, Z - 6}, shine, shine, shine, shine); }
+        }
+    }
+    s.add(p, &washer.tex);
+    for (int e = 0; e < s.n; e++) for (int c = 0; c < 3; c++) s.out[e].tint[c] *= k;
+}
+
+// ---- a paddling pool
+// The tank goes down inside one, along its wall: ring on ring of vinyl with air in it, round the back and nearer at both sides.
+void paddling(Stage& s, float d, float t) {
+    constexpr float Z = 640, F = Z / LENS, HIGH = 42 * F, FAT = 60, HALF = 104 * F * .75f;
+    constexpr int UP = 6, OVER = 6;
+    const float rise = d * 96, k = to(1, .72f, d / 11);
+    Painter p;
+    if (!p.open(8 * (UP + 1) * (OVER + 1) + 100, 8 * UP * OVER * 6 + 150)) return;
+    static constexpr u32 DYE[4] = {rgb(80, 120, 186), rgb(196, 106, 144), rgb(82, 172, 156), rgb(146, 122, 192)};
+    static constexpr float LIT[UP + 1] = {.42f, .98f, 1.18f, 1.02f, .74f, .46f, .20f};      // from the weld above to the weld below: the sun is over it
+    for (int n = (int)std::floor((-112 * F - rise) / HIGH), rows = 0; n * HIGH + rise < 112 * F && rows < 8; n++, rows++) {
+        const int id = ((n % 12) + 12) % 12, art = id % 3; const u32 dye = DYE[id % 4];
+        const float breath = 1 + .06f * std::sin(t * .021f + n * 2.1f), y0 = n * HIGH + rise, off = rnd(id, 4);
+        const int base = p.nv;
+        for (int j = 0; j <= UP; j++) for (int i = 0; i <= OVER; i++) {
+            const float a = PI_ * j / UP, x = (i / (float)OVER * 2 - 1), round = x * x * 96, squeeze = 1 + .05f * std::sin(t * .013f + x * 3 + n);
+            const V3 at{x * HALF, y0 + HIGH * (.5f + .5f * std::cos(a)), Z - round - FAT * breath * squeeze * std::sin(a)};
+            u32 c = mul(dye, LIT[j] * (1 - .20f * x * x));
+            p.m.v[p.nv++] = {at, {0, 0, -1}, off + x * .52f, 1 - (art * 42 + .5f + 41 * j / (float)UP) / 128, c};
+        }
+        for (int j = 0; j < UP; j++) for (int i = 0; i < OVER; i++) { const int e = base + j * (OVER + 1) + i; for (int q : {e, e + 1, e + OVER + 1, e + 1, e + OVER + 2, e + OVER + 1}) p.m.i[p.ni++] = (u16)q; }
+        for (int q = 0; q < 3; q++) {                                        // it shines where the air pushes it out, and that wanders as it breathes
+            const float x = (.62f * std::sin(n * 2.4f + q * .2f + t * .006f) + (q - .8f) * .34f), w = (q == 1 ? .15f : .045f), a = PI_ * (.30f + .012f * q), y = y0 + HIGH * (.5f + .5f * std::cos(a)), h = (q == 1 ? 1.1f : .9f) * F; const u32 c = clear(rgb(255, 252, 244), q == 1 ? .55f : .34f); constexpr float o = 127.5f / 128;
+            if (std::fabs(x) + w > .95f) continue;
+            auto at = [&](float u, float dy) { return V3{u * HALF, y + dy, Z - u * u * 96 - FAT * breath * std::sin(a) - 7}; };
+            p.face(at(x - w, h), at(x + w, h), at(x - w, -h), at(x + w, -h), o, o, o, o, c, c, c, c);
+        }
+        if (id % 4 == 1) {                                                   // the valve it was blown up by, its plug pushed in
+            const float x = id == 5 ? -34 * F * .8f : 30 * F * .8f, y = y0 + HIGH * .40f, z = Z - FAT * breath - 16; const u32 c0 = rgb(232, 236, 228), c1 = rgb(150, 160, 164);
+            const float w = 127.5f / 128;
+            p.face({x - 7, y + 7, z + 6}, {x + 7, y + 7, z + 6}, {x - 7, y - 7, z + 6}, {x + 7, y - 7, z + 6}, w, w, w, w, mul(dye, .8f), mul(dye, .8f), mul(dye, .5f), mul(dye, .5f));
+            p.face({x - 5, y + 5, z}, {x + 5, y + 5, z}, {x - 5, y - 5, z}, {x + 5, y - 5, z}, w, w, w, w, c0, c0, c1, c1);
+            p.face({x - 2, y + 2, z - 3}, {x + 2, y + 2, z - 3}, {x - 2, y - 2, z - 3}, {x + 2, y - 2, z - 3}, w, w, w, w, rgb(206, 84, 72), rgb(206, 84, 72), rgb(140, 50, 48), rgb(140, 50, 48));
+        }
+    }
+    s.add(p, &vinyl.tex);
+    for (int e = 0; e < s.n; e++) for (int c = 0; c < 3; c++) s.out[e].tint[c] *= k;
+}
+
 void makeRider() {
     constexpr int N = 12, M = 5;                                           // the ring lies flat; whoever sits in it looks along +x
     auto at = [](int a, int b) { const float u = a * TURN / N, v = b * TURN / M, r = 11.5f + 4.6f * std::cos(v); return V3{r * std::cos(u), 4.6f * std::sin(v), r * std::sin(u)}; };
@@ -371,7 +493,7 @@ bool views::init() {
     if (!gfx::load(pic, "romfs:/kelp.t3x")) return false;
     C3D_TexSetFilter(&pic.tex, GPU_NEAREST, GPU_NEAREST);
     C3D_TexSetWrap(&pic.tex, GPU_REPEAT, GPU_CLAMP_TO_EDGE);
-    for (auto [q, name] : {std::pair{&tower, "romfs:/tower.t3x"}, {&bricks, "romfs:/bricks.t3x"}, {&ripples, "romfs:/ripples.t3x"}}) {
+    for (auto [q, name] : {std::pair{&tower, "romfs:/tower.t3x"}, {&bricks, "romfs:/bricks.t3x"}, {&ripples, "romfs:/ripples.t3x"}, {&washer, "romfs:/laundry.t3x"}, {&vinyl, "romfs:/vinyl.t3x"}}) {
         if (!gfx::load(*q, name)) return false;
         C3D_TexSetFilter(&q->tex, GPU_NEAREST, GPU_NEAREST);
         C3D_TexSetWrap(&q->tex, GPU_REPEAT, GPU_REPEAT);
@@ -380,12 +502,14 @@ bool views::init() {
     return true;
 }
 const views::Skin* views::skin(int k) {
-    static const Skin of[2] = {{&tower.tex, 96, rgb(58, 74, 90), rgb(78, 98, 110), rgb(40, 52, 68), rgb(150, 116, 140), rgb(92, 72, 94), rgb(112, 90, 112)},
-                               {&bricks.tex, 58, rgb(34, 100, 114), rgb(50, 130, 140), rgb(20, 66, 80), rgb(184, 200, 192), rgb(104, 136, 138), rgb(120, 150, 150)}};
-    return k == 2 || k == 3 ? &of[k - 2] : nullptr;
+    static const Skin of[4] = {{&tower.tex, 96, rgb(58, 74, 90), rgb(78, 98, 110), rgb(40, 52, 68), rgb(150, 116, 140), rgb(92, 72, 94), rgb(112, 90, 112)},
+                               {&bricks.tex, 58, rgb(34, 100, 114), rgb(50, 130, 140), rgb(20, 66, 80), rgb(184, 200, 192), rgb(104, 136, 138), rgb(120, 150, 150)},
+                               {&tower.tex, 64, rgb(82, 98, 104), rgb(112, 126, 128), rgb(58, 70, 78), rgb(164, 176, 174), rgb(92, 106, 110), rgb(150, 160, 160)},
+                               {&vinyl.tex, 88, rgb(74, 100, 142), rgb(152, 100, 128), rgb(64, 88, 126), rgb(190, 176, 150), rgb(110, 92, 110), rgb(196, 196, 186)}};
+    return k >= 2 && k < N ? &of[k - 2] : nullptr;
 }
 int views::build(int k, float tx, float ty, float deep, u32 t, const float tone[3], Item* out) {
-    static void (*const paint[N])(Stage&, float, float) = {nullptr, kelp, slide, cistern};
+    static void (*const paint[N])(Stage&, float, float) = {nullptr, kelp, slide, cistern, laundry, paddling};
     if (k < 1 || k >= N) return 0;
     Stage s;
     s.out = out; s.tex = &pic.tex; s.tone = {tone[0], tone[1], tone[2]};

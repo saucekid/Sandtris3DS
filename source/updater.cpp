@@ -219,7 +219,7 @@ void fetch(int t) {
     [[maybe_unused]] const u64 began = svcGetSystemTick();
     for (int go = 0; go < 5 && !all && !l.wrong && !stale(t); go++) {        // where the line broke it goes on
         for (int k = 0; go && k < 20 && !stale(t); k++) svcSleepThread(100'000'000);
-        all = !stale(t) && road(url, l) && l.had == want.size;
+        road(url, l), all = !stale(t) && !l.wrong && l.had == want.size;      // all of it is all of it, however the line was closed; the checksum has the last word
     }
     const bool kept = !std::fflush(l.f) && !fsync(fileno(l.f));
     if (std::fclose(l.f) || !kept) all = false, trouble = "SD CARD ERROR";

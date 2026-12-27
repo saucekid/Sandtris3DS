@@ -183,7 +183,7 @@ int Bot::drop(Piece p, int x) {
                 awake[y] = awake[y + 1] = 1;
                 if (y) awake[y - 1] = 1;
                 if (to <= x0 && x0) x0 = to - 1 < 0 ? 0 : to - 1;
-                if (to >= x1 && x1 < GW - 1) x1 = to + 1;
+                if (to >= x1) x1 = to + 1 < GW ? to + 1 : GW - 1;
             }
         }
         if (!moved) break;

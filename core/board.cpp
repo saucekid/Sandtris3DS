@@ -56,7 +56,7 @@ void Board::emit(Ev t, int x, int y, s32 a, s32 b) {
 
 void Board::wake(int x, int y) {
     for (int r = y - 1; r <= y; r++) {
-        if (r < 0) continue;
+        if ((u32)r >= (u32)H) continue;
         int a = x > 0 ? x - 1 : 0, b = x < W - 1 ? x + 1 : W - 1;
         if (a < lo[r]) lo[r] = (s16)a;
         if (b > hi[r]) hi[r] = (s16)b;

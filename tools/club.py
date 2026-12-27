@@ -1,4 +1,4 @@
-"""The menu's rack of tanks, the three glasses of the day, the towel and its 24 badges: romfs/rack.t3x, today.t3x, club.t3x and source/clubart.h.
+"""The menu's rack of tanks, the three glasses of the day, the towel and its 36 badges: romfs/rack.t3x, today.t3x, club.t3x and source/clubart.h.
 Usage: club.py [sheet.png]"""
 import math, os, subprocess, sys
 import numpy as np
@@ -58,7 +58,7 @@ def vessels(boxes):
     return front, back
 
 # ---- badges: 36 x 36, embroidered. The shape says which row it belongs to
-FIELD = [(34, 92, 150), (196, 96, 36), (150, 40, 52), (34, 112, 84), (66, 58, 118)]
+FIELD = [(34, 92, 150), (196, 96, 36), (150, 40, 52), (34, 112, 84), (66, 58, 118), (24, 108, 132), (30, 26, 58)]
 def shape(k, x, y):
     """How far inside the edge, in pixels; below 0 outside."""
     if k == 0: return 15.5 - math.hypot(x, y)
@@ -67,6 +67,8 @@ def shape(k, x, y):
         if y < 0: return min(14.5 - abs(x), y + 15.5)
         return min((14.5 * math.sqrt(max(0, 1 - (y / 17) ** 2)) - abs(x)) * .9, 16 - y) if y < 16 else -1
     if k == 4: return min(15.5 - abs(y), 15.5 - abs(x) * .87 - abs(y) * .5)              # six sides: the back of the towel
+    if k == 5: return min(15.2 - abs(x), 15.2 - abs(y), (24 - abs(x) - abs(y)) * .74)      # a tile with its corners knocked off
+    if k == 6: a = math.atan2(y, x); return 15.4 + 1.6 * math.cos(a * 12) - math.hypot(x, y)      # a rosette: the hard ones
     return min(15.5 - abs(x), y + 14.5, 14.5 - y - (4.5 - abs(x) * .6 if abs(x) < 7.5 else 0))      # a flag with a notch
 def disc(x, y, cx, cy, r): return math.hypot(x - cx, y - cy) < r
 def digits(x, y, s, x0, y0, c):
@@ -203,6 +205,83 @@ def motif(b, x, y):
     if b == 29:
         for q, wd, col in ((-7.4, 3.6, Y), (-1, 5.4, (61, 120, 226)), (6.4, 7.4, R)):
             if abs(y - q) < 3 and abs(x) < wd + (y - q) * .28: return W if abs(y - q) < .8 else col
+    if b == 30:                                                                    # the roller, and what it leaves behind
+        if -10 < x < 7 and -10 < y < -4: return light(R, .4) if y < -8.4 else dark(R, .8) if y > -5.6 else R
+        if 7 <= x < 10 and abs(y + 7) < .9 or 8.6 < x < 10.2 and -7 < y < 0 or 1 < x < 10.2 and abs(y) < .9: return STEEL
+        if abs(x - 1.4) < 1.6 and 0 < y < 10: return Y if y > 3 else STEEL
+        if -10 < x < -3 and -3 < y < 6 + 2.4 * math.sin(x * 1.5): return R
+    if b == 31:                                                                    # the heater, with ice on it
+        if abs(x) < 9.6 and -5 < y < 7: 
+            if y < -3 or 5 < y: return W if int(x + 30) % 4 else STEEL
+            if int(x + 30) % 4 < 3: return W if int(x + 30) % 4 < 2 else STEEL
+        for q, t in ((-7, 12), (-2.6, 9.4), (2, 13), (6.6, 10)):
+            if 6 <= y < t and abs(x - q) < (t - y) * .42 + .3: return (150, 226, 246)
+        if -8 < y <= -5 and abs(x) < 9 + math.sin(x * 2): return (226, 248, 255)
+    if b == 32:                                                                    # both hands off their pin
+        d, a = math.hypot(x, y), math.atan2(y, x)
+        if d < 1.7: return Y
+        if seg(x, y, (0, 0), (-5.6, -5)) < 1.5 or seg(x, y, (0, 0), (7.6, -2.6)) < 1.1: return R if x < 0 else (61, 120, 226)
+        if d < 11: return dark(W, .82) if d > 9.6 else INK if d > 7.8 and abs((a / (2 * math.pi) * 12 + .5) % 1 - .5) < .14 else W
+    if b == 33:                                                                    # a spanner over a nut
+        for s in (0,):
+            u, v = (x + y) * .707, (y - x) * .707
+            if -6 < v < 8.6 and abs(u) < 1.9: return light(STEEL, .5) if u < -.6 else STEEL
+            if math.hypot(u, v + 8) < 4.7 and not (abs(u) < 1.8 and v < -7.4): return light(STEEL, .5) if u < -1.4 else STEEL
+            if math.hypot(u, v - 8.6) < 3.6 and math.hypot(u, v - 8.6) > 1.4: return STEEL
+        if max(abs(x + 6.4), abs(x + 6.4) * .5 + abs(y + 6) * .87) < 3.9 and math.hypot(x + 6.4, y + 6) > 1.5: return Y
+    if b == 34:                                                                    # ten days, every one of them ticked
+        if abs(x) < 9.4 and -8 < y < 9:
+            if y < -4: return W if abs(abs(x) - 5) < .9 and y < -5 else R
+            i, j = int((x + 9.4) // 3.76), int((y + 4) // 6.5)
+            u, v = (x + 9.4) % 3.76, (y + 4) % 6.5
+            return (52, 160, 88) if .8 < u < 3 and 1.6 < v < 5 else W
+    if b == 35:                                                                    # a kitchen timer in the shape of an egg
+        r = (x / (7.4 - y * -.10)) ** 2 + ((y - 1) / 9.6) ** 2
+        if r < 1:
+            if abs(y - 2) < .8: return dark(Y, .6)
+            if 2.8 < y < 5.4 and int(x + 40) % 3 == 0: return INK
+            return light(Y, .6) if x + y < -5 else Y if x < 4 else dark(Y, .82)
+        if abs(x) < 1 and -2 < y - 6 < 0: return R
+    if b == 36:                                                                    # what lives at depth 25 carries its own light
+        if math.hypot(x - 8, y + 6) < 2.6: return (255, 255, 214) if math.hypot(x - 8, y + 6) < 1.5 else (120, 240, 226)
+        if abs(math.hypot(x - 3.6, y + 3.4) - 5.4) < .7 and y < -5: return (120, 140, 190)
+        if (x + 1) ** 2 / 64 + (y - 3) ** 2 / 36 < 1:
+            if x > 1 and abs(y - 4 - (x - 3) * -.25) < 1.5: return W if int(x + 20) % 2 else (40, 14, 40)
+            if math.hypot(x - 1.4, y + .4) < 1.5: return W if x < 1.4 else INK
+            return (78, 100, 170) if y < 2 else (54, 70, 132)
+        if -13 < x < -8 and abs(y - 3) < (-6.6 - x) * .8: return (78, 100, 170)
+    if b == 37:                                                                    # an open hand: nothing in it
+        SKIN = (250, 206, 168)
+        if abs(x - .4) < 5.2 and -1 < y < 8: return dark(SKIN, .8) if abs(y - 3 - x * .3) < .5 else SKIN
+        for q, t in ((-3.6, -7.6), (-1, -9.8), (1.8, -9.2), (4.4, -6.6)):
+            if abs(x - q) < 1.15 and t < y <= -.6: return SKIN
+        if seg(x, y, (-4.4, 5), (-8.6, .6)) < 1.5: return SKIN
+        if abs(x) < 4.6 and 8 <= y < 11: return Y if y < 9.2 else W
+    if b == 38:                                                                    # the seventh, over the six before it
+        for q in range(3):
+            if abs(y - 5 - q * 2.6 - 1.1 * math.sin(x * .9 + q * 2)) < .75 and abs(x) < 10.5 - q * 1.6: return (SKY, (61, 120, 226), SKY)[q]
+        d = math.hypot(x - 1.6, y + 1.6)
+        if x < 3.4 and 4.4 < d < 10 and y < 4: return W if d > 8.6 or (d > 7 and int(math.atan2(y + 1.6, x - 1.6) * 5 + 40) % 2) else (90, 190, 236)
+        if 3.4 <= x < 9.4 and y < -2 and 5 < d < 8.8: return W
+        if math.hypot(x - 7, y - 1) < 1.5: return Y
+    if b == 39:                                                                    # six thousand of them
+        for q, (tx, ty) in enumerate(((-9, -3), (-5, -8), (0, -10), (5, -8), (9, -3))):
+            c = (R, Y, (61, 120, 226), (90, 214, 60), ORANGE)[q]
+            if math.hypot(x - tx, y - ty) < 1.7: return c
+            if seg(x, y, (tx * .62, ty * .56 + 2), (tx * .3, 5)) < 1.7: return c
+        if (x / 10) ** 2 + ((y - 7) / 3) ** 2 < 1: return W if y < 6 else SKY
+    if b == 40:                                                                    # an umbrella, and it all goes somewhere else
+        if y < 0 and math.hypot(x, y * 1.12) < 9.6: 
+            if y > -1.6 - 1.4 * abs(math.sin((x + 9.6) / 19.2 * math.pi * 4)) * 0 - 1.2 * (int((x + 9.6) / 4.8 * 2) % 2): pass
+            return (Y, W)[int((x + 9.6) / 3.84) % 2] if y < -.2 else None
+        if abs(x) < .9 and 0 <= y < 8 or abs(math.hypot(x - 1.8, y - 8) - 1.8) < .8 and y > 8: return STEEL
+        for px_, py_ in ((-9, 3), (-7, 7.6), (8.6, 3.4), (6.6, 8.4)):
+            if math.hypot(x - px_, y - py_) < 1.2: return R
+    if b == 41:                                                                    # a starfish on five million grains
+        a, d = math.atan2(y + 2, x), math.hypot(x, y + 2)
+        if d < 5.4 + 3.4 * math.cos(5 * (a + math.pi / 2)): return light(ORANGE, .5) if d < 6 and abs(math.sin(5 * (a + math.pi / 2) / 2)) < .22 and int(d * 1.2) % 2 else ORANGE
+        w = y - 5 - .9 * math.sin(x * .7)
+        if w > 0 and math.hypot(x, y) < 12.4: return Y if w < 2 else R if w < 4 else (61, 120, 226)
 def badge(b):
     a = np.zeros((36, 36, 4)); k = b // 6; f = FIELD[k]
     for j in range(36):
@@ -210,7 +289,7 @@ def badge(b):
             x, y = i - 17.5, j - 17.5; s = shape(k, x, y)
             if s < 0: continue
             if s < 2.6:                                                            # the border is wound thread: it catches the light turn by turn
-                t = int((i + j) % 3); c = (W, (226, 234, 230), (196, 208, 206))[t]; c = dark(c, .86) if x + y > 14 else c
+                t = int((i + j) % 3); c = ((255, 226, 120), Y, dark(Y, .8))[t] if k == 6 else (W, (226, 234, 230), (196, 208, 206))[t]; c = dark(c, .86) if x + y > 14 else c
             elif s < 3.5: c = dark(f, .62)
             else:
                 c = motif(b, x, y + (1.5 if k == 2 else 0))
@@ -223,10 +302,10 @@ def threads(k):
     for j in range(36):
         for i in range(36):
             x, y = i - 17.5, j - 17.5; s = shape(k, x, y)
-            if 1 <= s < 2.2 and int((math.atan2(y, x) + 9) * (17 if k else 16) / math.pi / 1.0) % 2 == 0: put(a, i, j, (150, 196, 216))
+            if 1 <= s < 2.2 and int((math.atan2(y, x) + 9) * (17 if k and k != 6 else 16) / math.pi / 1.0) % 2 == 0: put(a, i, j, (150, 196, 216))
             elif s >= 2.2: a[j, i] = (.085, .27, .41, 1)
     return a
-def towel(w=304, h=208):
+def towel(w=304, h=298):
     a = np.zeros((h, w, 4)); rng = np.random.default_rng(2)
     for y in range(h):
         for x in range(w):
@@ -282,9 +361,9 @@ def main():
         h, w = a.shape[:2]
         if at[0] + w + 1 > 512: at[0], at[1], at[2] = 1, at[1] + at[2] + 1, 0
         sheet[at[1]:at[1] + h, at[0]:at[0] + w] = a; rects[n] = (at[0], at[1], w, h); at[0] += w + 1; at[2] = max(at[2], h)
-    for b in range(24): add('B%d' % b, badge(b))
+    for b in range(36): add('B%d' % b, badge(b if b < 24 else b + 6))
     back = [badge(24 + b) for b in range(6)]
-    for k in range(4): add('L%d' % k, threads(k))
+    for k in range(6): add('L%d' % k, threads(k if k < 4 else k + 1))
     for k in range(4): add('I%d' % k, icon(k))
     add('TOWEL', towel())
     for b in range(6): add('S%d' % b, back[b])                                    # last, so that all the others stay where they were
@@ -292,9 +371,9 @@ def main():
     r = lambda n: '{%d, %d, %d, %d}' % rects[n]
     with open(HERE + '/../source/clubart.h', 'w', newline='\n') as f:
         f.write('#pragma once\n// Written by tools/club.py\n#include "atlas.h"\nnamespace clubart {\n')
-        f.write('constexpr Rect BADGE[24] = {%s}, SECRET[6] = {%s};\nconstexpr Rect THREADS[4] = {%s}, ICON[4] = {%s}, TOWEL = %s;\n' % tuple([', '.join(r('%s%d' % (p, k)) for k in range(n)) for p, n in (('B', 24), ('S', 6), ('L', 4), ('I', 4))] + [r('TOWEL')]))
+        f.write('constexpr Rect BADGE[36] = {%s}, SECRET[6] = {%s};\nconstexpr Rect THREADS[6] = {%s}, ICON[4] = {%s}, TOWEL = %s;\n' % tuple([', '.join(r('%s%d' % (p, k)) for k in range(n)) for p, n in (('B', 36), ('S', 6), ('L', 6), ('I', 4))] + [r('TOWEL')]))
         for n, boxes in (('RACK', RACK), ('DAYS', DAYS)): f.write('constexpr Rect %s[] = {%s};      // outside; the glass begins 4 in, and ends 8 above the bottom\n' % (n, ', '.join('{%d, %d, %d, %d}' % b for b in boxes)))
         f.write('}\n')
     if len(sys.argv) > 1:
-        im = Image.new('RGBA', (512, 330), (28, 84, 124, 255)); im.alpha_composite(Image.open(png).crop((0, 0, 512, 330))); im.crop((0, 0, 512, 120)).resize((1536, 360), 0).save(sys.argv[1])
+        im = Image.new('RGBA', (512, 512), (28, 84, 124, 255)); im.alpha_composite(Image.open(png).crop((0, 0, 512, 512))); im.crop((0, 0, 512, 120)).resize((1536, 360), 0).save(sys.argv[1])
 if __name__ == '__main__': main()

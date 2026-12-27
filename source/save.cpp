@@ -48,10 +48,11 @@ void loadSave() {
     if (const int w = test::value("rich", 0)) { static constexpr s32 HAS[2][5] = {{0, 42568, 13310, 58582, 81400}, {0, 391250, 88400, 152300, 61200}}; for (int c = 1; c < 5; c++) save.locker.sand[c] = HAS[w > 1][c]; }
     if (const int b = test::value("own", 0)) for (int i = 0; i < locker::THINGS; i++) if (i % 3 == b % 3 && locker::COST[i].a) save.locker.get(i);
     for (int r = 0; r < locker::ROWS; r++) { char k[4] = {'o', 'n', (char)('0' + r), 0}; if (const int w = test::value(k, 0)) save.locker.on(r) = (s8)(locker::FIRST[r] + w - 1), save.locker.get(save.locker.on(r)), save.locker.odd = 0; }
-    if (const int n = test::value("sewn", 0)) { save.club.badges = 0; for (int i = 0; i < n; i++) save.club.badges |= 1u << (i * 7 % club::BADGES); save.club.fresh = 0; }
+    if (const int n = test::value("sewn", 0)) { save.club.badges = save.club.more = 0; for (int i = 0; i < n; i++) save.club.set(i * 7 % club::BADGES); save.club.looked(); }
+    if (const int n = test::value("newly", 0)) for (int b = 0; b < club::BADGES; b++) if (b >= n - 1 && b < n + 1) save.club.set(b);
     for (int p = 0; p < 3; p++) { char k[4] = {'d', 'o', (char)('0' + p), 0}; if (const int w = test::value(k, 0)) { save.club.done[p] = save.club.goal(p) * w / 100; if (w > 99) save.club.paid |= 1 << p; } }
-    if (const int n = test::value("found", 0)) save.club.badges |= (u32)n << club::BADGES, save.locker.found = (u8)n;
-    if (const int n = test::value("odd", 0)) save.club.badges |= 1u << (club::BADGES + n - 1), save.locker.found |= (u8)(1 << (n - 1)), save.locker.odd = 0, save.locker.put(n - 1);
+    if (const int n = test::value("found", 0)) save.club.badges |= (u32)n << club::OLD, save.locker.found = (u8)n;
+    if (const int n = test::value("odd", 0)) save.club.badges |= 1u << (club::OLD + n - 1), save.locker.found |= (u8)(1 << (n - 1)), save.locker.odd = 0, save.locker.put(n - 1);
     if (const int n = test::value("holes", 0)) save.club.holes = n;
 #endif
 }
@@ -77,12 +78,55 @@ void eraseSave() {
     redress = true;
     storeSave();
 }
-void storeSave() {
-    if (test::value("who", 0) || test::value("foe", 0) || test::value("level", 0) || test::value("rich", 0) || test::value("own", 0) || test::value("sewn", 0) || test::value("do0", 0) || test::value("do1", 0) || test::value("holes", 0)) return;             // a borrowed Mii, or a win that was given away, is not kept
-    save.sum = saved::sum((const u8*)&save, offsetof(Save, sum));
+// The card takes a tenth of a second, which is six frames: another thread writes, from a copy of its own.
+namespace {
+Thread writer = nullptr;
+LightLock lock;
+LightEvent dirty, written;
+volatile bool ending = false;
+Save next;
+void put(const Save& s) {
     mkdir("sdmc:/sandtris", 0777);
     FILE* f = std::fopen(TEMP, "wb");             // written beside the old one, so a flat battery cannot cost both
     if (!f) return;
-    const bool ok = std::fwrite(&save, sizeof save, 1, f) == 1;
+    const bool ok = std::fwrite(&s, sizeof s, 1, f) == 1;
     if (std::fclose(f) == 0 && ok) { std::remove(PATH); std::rename(TEMP, PATH); }
+}
+void writes(void*) {
+    static Save mine;
+    for (;;) {
+        LightEvent_Wait(&dirty);
+        if (ending) return;
+        LightLock_Lock(&lock); mine = next; LightLock_Unlock(&lock);
+        put(mine);
+        LightLock_Lock(&lock);
+        if (!std::memcmp(&mine, &next, sizeof mine)) LightEvent_Signal(&written);      // else there is a newer one, and it has been signalled
+        LightLock_Unlock(&lock);
+    }
+}
+}
+void storeSave() {
+    if (test::value("who", 0) || test::value("foe", 0) || test::value("level", 0) || test::value("rich", 0) || test::value("own", 0) || test::value("sewn", 0) || test::value("newly", 0) || test::value("do0", 0) || test::value("do1", 0) || test::value("holes", 0) || test::value("won", 0)) return;             // a borrowed Mii, or a win that was given away, is not kept
+    save.sum = saved::sum((const u8*)&save, offsetof(Save, sum));
+    if (!writer) {
+        LightLock_Init(&lock); LightEvent_Init(&dirty, RESET_ONESHOT); LightEvent_Init(&written, RESET_STICKY);
+        s32 p = 0x30;
+        svcGetThreadPriority(&p, CUR_THREAD_HANDLE);
+        ending = false;
+        writer = threadCreate(writes, nullptr, 0x4000, p + 1, -2, false);
+        if (!writer) { put(save); return; }
+    }
+    LightLock_Lock(&lock);
+    next = save; LightEvent_Clear(&written);
+    LightLock_Unlock(&lock);
+    LightEvent_Signal(&dirty);
+}
+void finishSave() {
+    if (!writer) return;
+    LightEvent_Wait(&written);
+    ending = true;
+    LightEvent_Signal(&dirty);
+    threadJoin(writer, U64_MAX);
+    threadFree(writer);
+    writer = nullptr;
 }

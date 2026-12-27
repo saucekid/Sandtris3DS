@@ -235,7 +235,7 @@ void Session::message(u8 type, const u8* p, size_t n) {
         return;
     case M_READY:
         if (n != 1) return lose(Why::Garbage);
-        theirReady = p[0] != 0;
+        if (phase != Phase::Countdown) theirReady = p[0] != 0;      // sent before they heard the start: it was about this match, not about the next
         return;
     case M_START:
         if (n != 4 || host || (phase != Phase::Lobby && phase != Phase::Result)) return lose(Why::Garbage);
@@ -277,7 +277,7 @@ void Session::message(u8 type, const u8* p, size_t n) {
         return;
     }
     case M_SNAP:
-        if (!wantSnapshot) return lose(Why::Garbage);
+        if (!wantSnapshot) return;                     // asked for in the match before this one
         wantSnapshot = false;
         if (!theirs.load(p, n)) return lose(Why::Garbage);
         opRead = opEnd;
@@ -285,7 +285,7 @@ void Session::message(u8 type, const u8* p, size_t n) {
         nmarks = 0;
         return;
     case M_EMOTE:
-        if (n == 1 && p[0] < 12) theirEmote = p[0];
+        if (n == 1 && p[0] < 20) theirEmote = p[0];
         return;
     case M_BYE:
         return lose(Why::Left);

@@ -47,7 +47,18 @@ void Dangle::turnBy(float a) {                   // it stands still in the room 
     if (along == CAPE) for (auto& r : cloth) for (Dot& d : r) go(d);
     if (along == PLUG) for (Dot& d : bead) go(d);
     if (along == BALLOON) for (Dot& d : link) go(d);
+    if (along == SCARF) for (Dot& d : rope) go(d);
+    if (along == FLAGS) for (Dot& d : line) go(d);
+    if (along == KEY || along == MEDAL) for (Dot& d : hung) go(d);
     if (along == BUBBLES) for (auto& f : foam) f.p = turned_(f.p, a), f.v = turned_(f.v, a);
+}
+void Dangle::ropeAt(const Body& b, int k, V3& p) const {      // the floats that lie round the neck, from its left over the back to its right
+    const float a = PI * (.24f + 1.52f * k / (ROUND - 1)), r = 12.6f + b.girth;
+    p = b.neck + V3{-r * std::sin(a), -4.4f - 1.5f * std::cos(a), r * SIDEWAYS * std::cos(a) + .5f};
+}
+void Dangle::offHead(V3& p, const Body& b, float room) const {
+    const V3 c = b.neck + V3{-std::sin(b.roll) * b.skullY, std::cos(b.roll) * b.skullY, 0}, R = {b.skull.x + room, b.skull.y + room, b.skull.z + room}, q = {(p.x - c.x) / R.x, (p.y - c.y) / R.y, (p.z - c.z) / R.z};
+    if (len(q) < 1) { const V3 e = norm(q + V3{0, q.y < .2f ? -.30f : .25f, .35f}); p = c + V3{e.x * R.x, e.y * R.y, e.z * R.z}; }      // to the front, and below the chin or over the top
 }
 // Where it would hang if nothing moved: how it starts.
 void Dangle::hang(const Body& b) {
@@ -58,6 +69,16 @@ void Dangle::hang(const Body& b) {
     }
     for (int k = 0; k < BEADS; k++) { const float u = k / (BEADS - 1.f), x = (u - .5f) * 2; const V3 p = b.neck + V3{x * 10, -3 - 22 * (1 - x * x), 8 + 8 * (1 - x * x)}; bead[k] = {p, p}; }
     for (int k = 0; k < LINKS; k++) { const V3 p = b.palm[0] + V3{k * -3.5f, k * 8.f, 0}; link[k] = {p, p}; }
+    for (int k = 0; k < FLOATS; k++) {
+        const int side = (FLOATS - ROUND) / 2; V3 p;
+        if (k < side) { ropeAt(b, 0, p); p.y -= 6.3f * (side - k); p.z += 5; } else if (k >= side + ROUND) { ropeAt(b, ROUND - 1, p); p.y -= 6.3f * (k - side - ROUND + 1); p.z += 5; } else ropeAt(b, k - side, p);
+        rope[k] = {p, p};
+    }
+    for (int k = 0; k < LINE; k++) { const float u = k / (LINE - 1.f); const V3 p = mix(b.palm[0], b.palm[1], u) + V3{0, -34 * std::sin(PI * u), 14 * std::sin(PI * u)}; line[k] = {p, p}; }
+    for (int k = 0; k < 3; k++) { const V3 p = b.palm[1] + V3{0, -5.f * k, 0}; hung[k] = {p, p}; }
+    if (along == MEDAL) { const V3 p = b.neck + V3{0, -22, 16}; hung[0] = {p, p}; }
+    for (auto& g : grain) g.t = 0;
+    lastHand = b.palm[0];
     last = b.neck; speed = jolt = {}; yaw = b.yaw; lastTurn = b.turn;
 }
 void Dangle::step(const Body& b) {
@@ -108,6 +129,50 @@ void Dangle::step(const Body& b) {
             V3& p = link[LINKS - 1].p; const V3 q = {(p.x - c.x) / R.x, (p.y - c.y) / R.y, (p.z - c.z) / R.z};
             if (const float l = len(q); l < 1) { const V3 e = norm(q + V3{q.y < .3f ? -.25f * (1 - l) - (q.y < 0 ? .5f : 0) : 0, 0, 0} + V3{-.22f * std::fabs(q.z), 0, -.10f * q.z});      // never caught under the chin
                 p = c + V3{e.x * R.x, e.y * R.y, e.z * R.z}; }
+        }
+    }
+    if (along == SCARF) {
+        constexpr int side = (FLOATS - ROUND) / 2;
+        for (int k = 0; k < FLOATS; k++) if (k < side || k >= side + ROUND) fly(rope[k], .13f, .955f);
+        for (int n = 0; n < 7; n++) {
+            for (int k = 0; k < ROUND; k++) ropeAt(b, k, rope[side + k].p);
+            for (int k = side - 1; k >= 0; k--) tie(rope[k + 1], rope[k], 6.3f, k == side - 1 ? 0 : .4f), tie(rope[FLOATS - 2 - k], rope[FLOATS - 1 - k], 6.3f, k == side - 1 ? 0 : .4f);
+            for (int k = 0; k < FLOATS; k++) if (k < side || k >= side + ROUND) { out(rope[k].p, b, 3.4f); rope[k].p.z = std::max(rope[k].p.z, b.hips.z + 2); rope[k].p.y = std::max(rope[k].p.y, FLOOR + 3); }
+        }
+    }
+    if (along == FLAGS) {
+        for (int k = 1; k < LINE - 1; k++) fly(line[k], .11f, .95f), line[k].p.z += .010f * std::sin(s * 1.6f + k * .8f);
+        for (int n = 0; n < 9; n++) {
+            line[0].p = b.palm[0]; line[LINE - 1].p = b.palm[1];
+            for (int k = 1; k < LINE; k++) tie(line[k - 1], line[k], 6.4f, k == 1 ? 0 : k == LINE - 1 ? 1 : .5f);
+            for (int k = 1; k < LINE - 1; k++) { V3& p = line[k].p; out(p, b, 1.6f); offHead(p, b, 3); p.y = std::max(p.y, FLOOR + 12); }
+        }
+    }
+    if (along == MEDAL) {                                                       // it hangs from both ends of its ribbon, knocks against the chest and swings
+        fly(hung[0], .17f, .962f);
+        V3 l, r; ropeAt(b, 0, l); ropeAt(b, ROUND - 1, r);
+        for (int n = 0; n < 6; n++) {
+            for (V3 e : {l, r}) { const V3 d = hung[0].p - e; const float far = len(d); if (far > 19.5f) hung[0].p = e + d * (19.5f / far); }
+            out(hung[0].p, b, 2.4f); hung[0].p.z = std::max(hung[0].p.z, b.hips.z + 6);
+        }
+    }
+    if (along == KEY) {
+        for (int k = 1; k < 3; k++) fly(hung[k], .16f, .965f);
+        for (int n = 0; n < 6; n++) {
+            hung[0].p = b.palm[1] - b.fore[1] * 6.4f + V3{0, -4.8f, 0};
+            tie(hung[0], hung[1], 3.6f, 0); tie(hung[1], hung[2], 6.5f, .35f);
+            for (int k = 1; k < 3; k++) { out(hung[k].p, b, 2.6f); offHead(hung[k].p, b, 3); hung[k].p.y = std::max(hung[k].p.y, FLOOR + 6); }
+        }
+    }
+    if (along == HANDFUL) {                                                     // it runs through the fingers, and a swing of the arm throws it
+        static constexpr u32 COL[4] = {RED, YELLOW, BLUE, GREEN};
+        const V3 h = b.palm[0], went = h - lastHand; lastHand = h;
+        const float fast = len(went);
+        const int many = fast > 1.6f ? 2 : b.t % 2;
+        for (int k = 0; k < many; k++) grain[poured++ % GRAINS] = {h + b.fore[0] * 2.5f + V3{rnd() * 5 - 2.5f, -3.5f, rnd() * 4 - 1}, went * .75f + V3{rnd() * .24f - .12f, -.05f, .05f + rnd() * .16f}, 1, COL[std::rand() % 4]};
+        for (auto& g : grain) if (g.t) {
+            g.v.y -= .075f; g.p = g.p + g.v; g.t++;
+            if (g.p.y < FLOOR && g.v.y < -.5f) { if (g.t < 200) g.v = {g.v.x * .5f + rnd() * .5f - .25f, .35f + .3f * rnd(), g.v.z * .5f}, g.t = 200; else g.t = 0; }      // one small hop where it lands
         }
     }
     if (along == BUBBLES) for (int k = 0; k < FOAM; k++) {
@@ -170,7 +235,7 @@ void Dangle::step(const Body& b) {
 
 Mesh Dangle::round(const Body& b, u32 fav) const {
     if (along < 0 || was < 0) return {};
-    Builder q; q.m = along == CAPE ? fresh(420, 1800) : along == BUBBLES ? fresh(FOAM * 96, FOAM * 480) : fresh(420, 1900);
+    Builder q; q.m = along == CAPE ? fresh(420, 1800) : along == SCARF ? fresh(460, 2200) : along == BUBBLES ? fresh(FOAM * 96, FOAM * 480) : fresh(420, 1900);
     if (!q.m.v) return {};
     if (along == CAPE) {
         V3 n[NY][NX];
@@ -215,7 +280,62 @@ Mesh Dangle::round(const Body& b, u32 fav) const {
         for (int k = from; k < q.v; k++) { const V3 n = q.m.v[k].n; const float edge = 1 - std::fabs(n.z); q.m.v[k].c = see(n.y > .3f && n.x < 0 ? 0xFFF8D0F0 : n.x > .4f ? 0xFFF0F0B0 : 0xFFFFF0D8, a * (.26f + .62f * edge * edge)); }
         if (a > .4f) { const int k = q.v; q.ball(f.p + V3{-r * .42f, r * .46f, r * .62f}, {0, 0, 1}, r * .20f, .6f, WHITE); for (int e = k; e < q.v; e++) q.m.v[e].c = see(WHITE, a); }
     }
-    if (q.v > (along == CAPE ? 420 : along == BUBBLES ? FOAM * 96 : 420) || q.i > (along == CAPE ? 1800 : along == BUBBLES ? FOAM * 480 : 1900)) test::log("CHECK what comes along %d: %d %d", along, q.v, q.i);
+    if (along == SCARF) {
+        for (int k = 0; k < FLOATS; k++) {                                       // each float along the rope, with grooves you can see at its ends
+            const V3 d = norm(rope[std::min(k + 1, FLOATS - 1)].p - rope[std::max(k - 1, 0)].p), c = rope[k].p; const V3 p[4] = {c - d * 2.9f, c - d * 1.9f, c + d * 1.9f, c + d * 2.9f}; const float r[4] = {1.5f, 3.4f, 3.4f, 1.5f};
+            q.tube(p, r, 4, 6, k / 2 % 2 ? WHITE : RED);
+        }
+        for (int e = 0; e < 2; e++) { const Dot &a = rope[e ? FLOATS - 1 : 0], &z = rope[e ? FLOATS - 2 : 1]; const V3 d = norm(a.p - z.p), p[3] = {a.p + d * 2.4f, a.p + d * 6.5f, a.p + d * 6.8f}; const float r[3] = {.8f, 1.2f, .2f}; q.tube(p, r, 3, 5, STEEL); }
+    }
+    if (along == FLAGS) {
+        V3 p[LINE]; float r[LINE]; for (int k = 0; k < LINE; k++) p[k] = line[k].p, r[k] = .6f;
+        q.tube(p, r, LINE, 4, WHITE);
+        static constexpr u32 COL[6] = {RED, WHITE, BLUE, YELLOW, WHITE, GREEN};
+        for (int k = 0; k < 6; k++) {
+            const V3 a = line[k * 2].p, e = line[k * 2 + 1].p, m = line[k * 2 + 1].p, lag = (line[k * 2 + 1].p - line[k * 2 + 1].q) * -1.6f, a2 = mix(a, e, .12f), e2 = mix(e, line[k * 2 + 2].p, .72f), tip = m + norm(V3{lag.x, -3, lag.z + .5f * std::sin(was * .05f + k)}) * 12.5f;
+            const V3 n = norm(cross(e2 - a2, tip - a2)) * -1.f; const int o = q.v;
+            for (V3 g : {a2, m, e2, tip}) q.m.v[q.v++] = {g, n.z < 0 ? n * -1.f : n, .5f, .5f, COL[k]};
+            for (int g : {0, 3, 1, 1, 3, 2}) q.m.i[q.i++] = (u16)(o + g);
+        }
+    }
+    if (along == KEY) {
+        const V3 f = b.fore[1], c = b.palm[1] - f * 6.4f, side = norm(std::fabs(f.x) > .9f ? cross(f, {0, 0, 1}) : cross(f, {1, 0, 0})), up = cross(f, side);
+        V3 p[13]; float r[13]; for (int k = 0; k < 13; k++) { const float a = 2 * PI * k / 12; p[k] = c + side * (5.6f * std::sin(a)) + up * (5.6f * std::cos(a)); r[k] = 1.7f; }
+        q.tube(p, r, 13, 5, RED);
+        const V3 g = hung[2].p, d = norm(g - hung[1].p), w = norm(V3{1, 0, 0} - d * d.x), n = cross(w, d) * -1.f;
+        { const V3 l[2] = {hung[0].p + V3{0, .8f, 0}, g - d * 4}; const float t[2] = {.7f, .7f}; q.tube(l, t, 2, 4, STEEL); }
+        { const V3 k = g - w * 2.6f; const V3 l[4] = {k - d * 3.2f, k - d * 3, k + d * 7.5f, k + d * 7.7f}; const float t[4] = {.2f, 1.3f, 1.3f, .2f}; q.tube(l, t, 4, 5, STEEL); q.ball(k - d * 2.4f, n, 2.9f, .4f, STEEL); const V3 h[2] = {k + d * 6, k + d * 6 - w * 3.4f}; const float t2[2] = {1, .9f}; q.tube(h, t2, 2, 4, STEEL); }
+        const V3 m = g + w * 3.4f + d * 1.5f;                                    // the tag with its number, 6
+        auto plate = [&](float x0, float y0, float x1, float y1, float z, u32 col) { for (int s : {1, -1}) { const int o = q.v; for (V3 e : {m + w * x0 + d * y0, m + w * x1 + d * y0, m + w * x0 + d * y1, m + w * x1 + d * y1}) q.m.v[q.v++] = {e + n * (z * s), n * (float)s, .5f, .5f, col}; for (int e : {0, 1, 2, 1, 3, 2}) q.m.i[q.i++] = (u16)(o + e); } };
+        plate(-3.4f, -4.4f, 3.4f, 4.6f, .8f, YELLOW);
+        for (auto& e : (const float[6][4]){{-1.5f, -2.6f, 1.5f, -1.8f}, {-1.5f, -2.6f, -.7f, 2.8f}, {-1.5f, 2, 1.5f, 2.8f}, {-1.5f, -.4f, 1.5f, .4f}, {.7f, -.4f, 1.5f, 2.8f}, {-.1f, 0, .1f, .1f}}) plate(e[0], e[1], e[2], e[3], 1.1f, 0xFF342606);
+    }
+    if (along == MEDAL) {
+        const V3 m = hung[0].p, top = m + V3{0, 6.2f, -.6f};
+        V3 l, r; ropeAt(b, 0, l); ropeAt(b, ROUND - 1, r);
+        for (int k = 0; k < 3; k++) {                                            // the ribbon: three stripes of it round the neck and down
+            V3 p[ROUND + 2]; float w[ROUND + 2]; const float off = (k - 1) * 1.7f;
+            for (int e = 0; e < ROUND; e++) { ropeAt(b, e, p[e + 1]); const V3 away = norm(V3{p[e + 1].x - b.neck.x, 0, p[e + 1].z - b.neck.z}); p[e + 1] = p[e + 1] - away * 1.6f + (e == 0 || e == ROUND - 1 ? V3{e ? off : -off, 0, 0} : V3{0, -off, 0}); }
+            p[0] = p[ROUND + 1] = top; p[0].x -= off * .5f; p[ROUND + 1].x += off * .5f;
+            for (float& e : w) e = 1.05f;
+            q.tube(p, w, ROUND + 2, 5, k == 1 ? WHITE : BLUE);
+        }
+        const V3 way = hung[0].p - hung[0].q, n = norm(V3{std::clamp(way.x * .9f, -.6f, .6f), .10f, 1});
+        q.ball(m, n, 6.8f, .26f, 0xFF1696D8); q.ball(m + n * .7f, n, 5.7f, .26f, 0xFF3CD4FF);
+        const V3 a = norm(cross(V3{0, 1, 0}, n)), u = cross(n, a), c = m + n * 1.9f;      // on it: a bucket, and it is empty
+        const V3 rim[2] = {c - a * 2.5f + u * 1.7f, c + a * 2.5f + u * 1.7f}, wall[2][2] = {{rim[0], c - a * 1.7f - u * 2.4f}, {rim[1], c + a * 1.7f - u * 2.4f}}, base[2] = {wall[0][1], wall[1][1]}; const float w[2] = {.62f, .62f};
+        q.tube(rim, w, 2, 4, 0xFF0C5C98); q.tube(wall[0], w, 2, 4, 0xFF0C5C98); q.tube(wall[1], w, 2, 4, 0xFF0C5C98); q.tube(base, w, 2, 4, 0xFF0C5C98);
+    }
+    if (along == HANDFUL) {
+        for (const auto& g : grain) if (g.t) {
+            const int o = q.v; const float r = g.t < 200 ? 1.5f : std::max(.3f, 1.5f - (g.t - 200) * .09f);
+            for (V3 n : {V3{1, 0, 0}, V3{-1, 0, 0}, V3{0, 1.2f, 0}, V3{0, -1.2f, 0}, V3{0, 0, 1}}) q.m.v[q.v++] = {g.p + n * r, norm(n), .5f, .5f, g.c};
+            for (int a : {0, 1}) for (int c : {2, 3}) for (int e : {a, c, 4}) q.m.i[q.i++] = (u16)(o + e);
+        }
+        const V3 h = b.palm[0] + V3{0, 3.6f, 1.5f};                              // what it still holds
+        for (int k = 0; k < 3; k++) q.ball(h + V3{(k - 1) * 3.f, k == 1 ? 1.4f : 0, k * .5f}, {0, 1, 0}, 3.1f, .8f, k == 0 ? RED : k == 1 ? YELLOW : BLUE);
+    }
+    if (q.v > (along == CAPE ? 420 : along == SCARF ? 460 : along == BUBBLES ? FOAM * 96 : 420) || q.i > (along == CAPE ? 1800 : along == SCARF ? 2200 : along == BUBBLES ? FOAM * 480 : 1900)) test::log("CHECK what comes along %d: %d %d", along, q.v, q.i);
     trim(q.m, q.v, q.i);
     return q.m;
 }

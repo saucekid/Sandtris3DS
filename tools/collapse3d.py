@@ -4,7 +4,7 @@ comes down in one heap; then the sand runs backwards and is the name again.
     python tools/collapse3d.py OUT_DIR [every how many frames] [frame,frame,...]
     python tools/collapse3d.py --pycgfx DIR OUT.cgfx        for the HOME Menu; see banner3d.py
 
-The fall is simulated here, grain by grain. The menu can only move rigid parts, so grains that travel together are
+The fall is simulated here, grain by grain. The menu can only move rigid parts, and few meshes, so grains that travel together are
 gathered into clumps, and each clump carries the mean path of its grains.
 """
 import math
@@ -26,7 +26,7 @@ TALL, COLUMN, FLOOR, WALL = 6.3, 6.35, -6.45, 15.2
 ROWS = (FLOOR + 1.5 * TALL + .72, FLOOR + .5 * TALL + .05)
 INK = (('r', 'b', 'g', 'y'), ('g', 'y', 'r', 'b'))
 CODE = 'rybg'
-CLUMPS, LONG, RATE = 86, 2.7, 120              # clumps; seconds simulated; steps a second
+CLUMPS, LONG, RATE = 49, 2.7, 120              # clumps; seconds simulated; steps a second
 CELL = 6                                        # grains along one block of the piece
 AT = (.9, FLOOR + 2 * TALL + .72)               # where the piece lands
 
@@ -138,7 +138,7 @@ def clumps(paths, g):
     f = np.concatenate([paths[int(k)] * w for k, w in zip(look, [2.6] + [1] * 10 + [1.0])], 1)
     own = np.zeros(len(f), int)
     ids = []
-    for piece, many in ((0, CLUMPS - 14), (1, 14)):
+    for piece, many in ((0, CLUMPS - 8), (1, 8)):
         at = np.flatnonzero(g[:, 3] == piece)
         x = f[at]
         c = [x[q.integers(len(x))]]
@@ -203,11 +203,34 @@ def picture():
             im[a:a + 2, b:b + 2] = im[a:a + 2, b:b + 2] * .5 + 125
         elif (int(letter), int(gx), int(gy) + 1) not in cells:
             im[a:a + 2, b:b + 2] *= .80
-    im[160:216] = np.where(((x % 16 < 1) | (y % 14 < 1))[..., None], (206, 232, 228), (96, 190, 186))
+    # the pool's wall: a waterline of small tiles under the ledge, then big ones, each fired a little differently, darker further down
+    r = np.random.default_rng(5)
+    small, big = y < 9, y - 9
+    ink = np.array(((96, 190, 186), (88, 180, 180), (106, 198, 192), (92, 186, 188)), float)[r.choice(4, (5, 16), p=(.5, .2, .2, .1))[np.clip(big, 0, 47) // 12, x // 16]]
+    ink *= (1.04 - .16 * np.clip(big, 0, 47) / 47)[..., None]
+    u, v = x % 16, big % 12
+    ink[(v == 1) | (u == 1)] = ink[(v == 1) | (u == 1)] * .55 + 112               # its edge catches the light, the far edge does not
+    ink[(v == 11) | (u == 15)] *= .84
+    ink[(v > 2) & (v < 6) & (u == 3)] += 34
+    ink[(v == 0) | (u == 0)] = (206, 226, 222)
+    low = np.array(((38, 78, 150), (52, 100, 178), (30, 62, 126), (232, 240, 236)), float)[r.choice(4, (2, 64), p=(.4, .3, .22, .08))[np.clip(y, 0, 7) // 4, x // 4]]
+    low[(y % 4 == 0) & (x % 4 < 3)] += 26
+    low[x % 4 == 3] = low[y % 4 == 3] = (150, 176, 186)
+    ink[small] = low[small]
+    ink[:3] *= np.array((.42, .6, .8))[:, None, None]                              # the ledge's shadow
+    im[160:216] = ink
+    # the ledge: four cast stones with specks in them, and two grooves for wet feet
+    stone = np.array((236, 232, 216), float) * r.choice((.90, .96, 1, 1, 1, 1.03), (40, 128, 1))
+    stone *= np.repeat((1, .965, 1.015, .98), 32)[None, :, None]
+    stone[6:8] *= .80
+    stone[8:9] += 12
+    stone[12:14] *= .80
+    stone[14:15] += 12
+    im[216:256, 128:256] = stone
     return Image.fromarray(np.clip(im, 0, 255).astype('u1'))
 
 
-WIDE, HIGH, STAGES = 148, 58, 11                   # the heap's picture, two texels a grain; how many steps it grows in
+WIDE, HIGH, STAGES = 148, 58, 6                    # the heap's picture, two texels a grain; how many steps it grows in
 
 
 def heights():
@@ -294,8 +317,11 @@ def whole(name, g, mine, at=(0, 0), solid=False):
         quad(((x0, lo, zf), (x1, lo, zf), (x1, hi, zf), (x0, hi, zf)), (0, .55, .85), [(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
         if solid:
             side = ((136 + col * 16) / 256, 144 / 256)
-            quad(((x0, lo, zb), (x0, lo, zf), (x0, hi, zf), (x0, hi, zb)), (-1, .3, .2), side)
-            quad(((x1, lo, zf), (x1, lo, zb), (x1, hi, zb), (x1, hi, zf)), (1, .3, .2), side)
+            open_ = lambda m: any((letter, m, gy + k) not in there for k in range(many))
+            if open_(g0 - 1):
+                quad(((x0, lo, zb), (x0, lo, zf), (x0, hi, zf), (x0, hi, zb)), (-1, .3, .2), side)
+            if open_(g1 + 1):
+                quad(((x1, lo, zf), (x1, lo, zb), (x1, hi, zb), (x1, hi, zf)), (1, .3, .2), side)
     return part
 
 
@@ -307,7 +333,7 @@ def steps(h):
 def heap(k, h):
     part = Part('heap%02d' % k)
     n = len(h)
-    if k >= STAGES - 4:
+    if k >= STAGES - 2:
         t, pts = steps(h), []
         for i in range(n):
             if i in (0, n - 1) or t[i] != t[i - 1]:
@@ -331,7 +357,7 @@ def heap(k, h):
                     keep.add(m)
                     todo += [(a, m), (m, b)]
         pts = pts[sorted(keep)]
-    for back in (1, 0):
+    for back in (1, 0) if k >= STAGES - 2 else (0,):                # the dark edge, once the heap is there to be looked at
         ids = []
         for i, (x, y) in enumerate(pts):
             t = lambda v: ((x + WALL) / (2 * WALL) * (WIDE - 1) / 256, (HIGH - min(HIGH - 1, v * 2 / G)) / 256)
@@ -351,7 +377,7 @@ FLY = ((-5.5, 9.5), (4.5, 11), (-1, 13.5))
 def spray(k):
     """Loose grains thrown up where the piece strikes."""
     part = Part('spray%d' % k)
-    for _ in range(22):
+    for _ in range(13):
         a, r = q.uniform(0, 2 * np.pi), q.uniform(.1, 1) ** .6
         x, y, h = round(2.3 * r * math.cos(a) / G) * G, round(1.7 * r * math.sin(a) / G) * G, G / 2 * q.choice((.7, 1))
         ink = q.choice(('y', 'y', 'b', 'g'))
@@ -362,22 +388,46 @@ def spray(k):
 
 
 def tray():
+    """The edge of the pool: eight rounded stones on a tiled wall, and a padded post at each end to hold the sand."""
     part = Part('tray')
 
-    def box(x0, x1, y0, y1, z0, z1, front, top):
-        for n, pts, col in (((0, .7, 1), ((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)), front),
-                            ((0, 1, .6), ((x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0)), top),
-                            ((-1, .3, .3), ((x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0)), front),
-                            ((1, .3, .3), ((x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1)), front)):
-            a = [part.put(p, n, col(p)) for p in pts]
-            part.i += [(a[0], a[1], a[2]), (a[0], a[2], a[3])]
-    tile = lambda p: ((128 + 7 * p[0]) / 256, (176 - 7 * (p[1] + 8)) / 256)
-    white, cream, red = (lambda p: SPOT['white']), (lambda p: SPOT['cream']), (lambda p: SPOT['red'])
-    w = WALL + .1
-    box(-w - .9, w + .9, -13, FLOOR - .35, -2.2, 2.0, tile, white)
-    box(-w - 1.1, w + 1.1, FLOOR - .62, FLOOR, -2.4, 2.2, white, cream)
+    def sheet(rows):
+        """Rows of (place, normal, spot on the picture), joined up."""
+        ids = [[part.put(*v) for v in row] for row in rows]
+        for a, b in zip(ids, ids[1:]):
+            for k in range(len(a) - 1):
+                part.i += [(a[k], a[k + 1], b[k + 1]), (a[k], b[k + 1], b[k])]
+    w, y0, y1 = WALL + 1.0, -13, FLOOR - .75
+    tile = lambda x, y: ((128 + 7.8 * x) / 256, (161 + 8.2 * (y1 - y)) / 256)
+    sheet([[((x, y, 1.95), (0, .7, .8), tile(x, y)) for x in (-w, w)] for y in (y0, y1)])
     for s in (-1, 1):
-        box(min(s * w, s * (w + .8)), max(s * w, s * (w + .8)), FLOOR, FLOOR + 4.3, -1.4, 1.3, red, white)
+        rows = [[((s * w, y, z), (s, .2, .35), tile(s * (w - (1.95 - z)), y)) for z in ((1.95, -2.2) if s > 0 else (-2.2, 1.95))] for y in (y0, y1)]
+        sheet(rows)
+    # the stones, from the back over the nose and under it: height, depth, normal, how far down the picture
+    nose = [(0, -2.4, (0, 1, .7), 1), (0, 1.8, (0, 1, .7), 19), (-.07, 2.2, (0, .8, .8), 22), (-.27, 2.45, (0, .5, .9), 26),
+            (-.55, 2.47, (0, -.4, .8), 31), (-.80, 2.27, (0, -.8, .6), 36), (-.88, 1.95, (0, -1, .25), 38)]
+    many, end = 8, WALL + 1.5
+    for k in range(many):
+        a, b = -end + 2 * end * k / many, -end + 2 * end * (k + 1) / many
+        u = 128 + 32 * ((k * 3 + 1) % 4)
+        rows = []
+        for y, z, n, v in nose[::-1]:
+            rows.append([((x, FLOOR + y - d, z - d * (z > 0)), (n[0] + sx, n[1], n[2]), ((u + t) / 256, (216 + v) / 256))
+                         for x, sx, t, d in ((a + .04, -.5, 1, .07), (a + .16, 0, 2, 0), (b - .16, 0, 30, 0), (b - .04, .5, 31, .07))])
+        sheet(rows)
+    sheet([[((x, FLOOR + y, z), (0, 1, .4), SPOT['shade']) for x in (-end + .1, end - .1)] for y, z in ((-.5, 2.25), (-.2, 2.15), (-.12, -2.3))])      # the joints
+    for s in (-1, 1):                            # its two outer ends
+        rows = [[((s * (end - .04), FLOOR + y - .07, z), (s, .2, .3), SPOT['cream']) for z in ((2.35, -2.4) if s > 0 else (-2.4, 2.35))] for y in (-.8, 0)]
+        sheet(rows)
+    # the posts: a rounded box, drawn from its foot up. Height, how much wider, how much it faces up, colour
+    side = [(-.5, -1.4, -1, 0), (-.5, .75, -1, .1), (-.42, 1.08, -.75, .6), (-.2, 1.28, -.3, 1), (.2, 1.28, .3, 1), (.42, 1.08, .75, .6), (.5, .75, 1, .1), (.5, -1.4, 1, 0)]
+    post = [(0, .13, .1, 'white'), (.30, .13, .2, 'white'), (.42, .02, 1, 'cream'), (.42, 0, 0, 'dark'), (.62, 0, .1, 'red'), (2.75, 0, .1, 'red'),
+            (2.75, .03, .1, 'white'), (3.25, .03, .1, 'white'), (3.25, 0, .1, 'red'), (3.98, 0, .1, 'red'), (4.0, .12, .0, 'cream'), (4.22, .14, .4, 'white'), (4.42, .02, .9, 'white'), (4.5, -.22, 2, 'white')]
+    for s in (-1, 1):
+        cx = s * (WALL + .62)
+        sheet([[((cx + x + math.copysign(o, x), FLOOR + y, z + o * (z > 0)), (nx, up, nz + .12), SPOT[c]) for x, z, nx, nz in side] for y, o, up, c in post])
+        lid = [part.put((cx + x * .56, FLOOR + 4.5, z - .22 * (z > 0)), (0, 1, .6), SPOT['white']) for x, z in ((-.5, -1.4), (-.5, 1.2), (.5, 1.2), (.5, -1.4))]
+        part.i += [(lid[0], lid[1], lid[2]), (lid[0], lid[2], lid[3])]
     return part
 
 
@@ -429,6 +479,7 @@ def data(show=True):
     sway = np.radians(8) * np.sin(2 * np.pi * T / 10 * 2 + .5)
     a = 2 * np.pi * np.arange(B.FRAMES + 1) / B.FRAMES + sway
     M, C, tex, PARTS[:] = {}, {}, picture(), []
+    o = np.zeros_like(T)
     swap = [int(f_) for k in np.flatnonzero(np.diff((s <= 0).astype(int))) for f_ in (k, k + 1)]
 
     def add(part, x, y, z, eps, yaw=0):
@@ -436,13 +487,13 @@ def data(show=True):
         p = part.arrays()
         M[part.name] = tuple(v.astype(float) for v in p[:3]) + (p[3],)
         gone = y <= B.AWAY + 1
-        t = {'pos_x': x * np.cos(a) + z * np.sin(a), 'pos_y': y, 'pos_z': -x * np.sin(a) + z * np.cos(a), 'rot_x': a * 0, 'rot_y': a + yaw, 'rot_z': a * 0}
-        for c in ('pos_x', 'pos_z'):              # out of sight it need not turn with the menu
+        t = {'pos_x': x + o, 'pos_y': y, 'pos_z': z + o, 'rot_x': o, 'rot_y': yaw + o, 'rot_z': o}
+        for c in ('pos_x', 'pos_z'):              # out of sight it need not move
             f = np.flatnonzero(~gone)
             t[c] = np.interp(np.arange(len(T)), f, t[c][f])
         cuts = [0] + swap * (part.name[0] == 'c') + [B.FRAMES]
         C[part.name] = {c: list(zip(*exact(v, cuts if c[0] == 'p' else (0, B.FRAMES), (eps if c != 'pos_z' else eps * 1.6) if c[0] == 'p' else .008))) for c, v in t.items()}
-    o = np.zeros_like(T)
+    C['turn'] = {'rot_y': list(zip(*exact(a, (0, B.FRAMES), .004)))}
     since = T - HIT
     jolt = np.where(since > 0, -.22 * np.exp(-np.clip(since, 0, 9) * 9) * np.sin(np.clip(since, 0, 9) * 34), 0)
     add(tray(), o, jolt, o, .012)
@@ -491,12 +542,19 @@ def data(show=True):
         x, y = w[:, 0], w[:, 1]
         x, y = np.where(standing, 0, x), np.where(standing, B.AWAY, y)
         err.append(np.abs(paths[-1, mine] - paths[-1, mine].mean(0) - (g[mine, :2] - c)).mean())
-        add(part, x, y, o, .085)
+        add(part, x, y, o, .1)
     points, tris, count = sum(len(m[0]) for m in M.values()), sum(len(m[3]) for m in M.values()), sum(len(v[0]) for c in C.values() for v in c.values())
     if show:
         print('collapse3d: %d grains, %d parts, %d points, %d triangles, %d keys; about %d of %d bytes; in the heap a grain is %.2f off' % (
             len(g), len(M), points, tris, count, points * 32 + tris * 6 + count * 8 + 256 * 256 * 3 + 500 * len(M), B.LIMIT, np.mean(err)))
     return M, C, np.array(tex)
+
+
+def groups():
+    """Seven parts to a mesh: the menu is slow with many meshes. The word has the most corners and stays by itself, which saves their bones."""
+    lone, sand = [p for p in PARTS if p.name[0] != 'c' and p.name != 'word'], [p for p in PARTS if p.name[0] == 'c']
+    lone.sort(key=lambda p: p.name[:4] not in ('tray', 'heap'))
+    return [some[k:k + 7] for some in (lone, sand) for k in range(0, len(some), 7)]
 
 
 if __name__ == '__main__':
@@ -505,7 +563,7 @@ if __name__ == '__main__':
         M, C, tex = data()
         B.tracks, B.keys = (lambda name: C[name]), (lambda v, eps: list(zip(*v)))          # the keys are chosen already
         work = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'obj')
-        cg, raw, count = B.convert(PARTS, Image.fromarray(tex), os.path.abspath(sys.argv[2]), work)
+        cg, raw, count = B.convert(PARTS, Image.fromarray(tex), os.path.abspath(sys.argv[2]), work, groups())
         with open(sys.argv[3], 'wb') as f:
             f.write(raw)
         print('collapse3d: %d keys, %d of %d bytes' % (count, len(raw), B.LIMIT))

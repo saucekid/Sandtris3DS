@@ -9,7 +9,7 @@ R, Y, B, G = (255, 75, 58), (255, 198, 31), (61, 109, 255), (60, 214, 90)
 W, INK, NAVY, TEAL, STEEL = (252, 252, 242), (6, 38, 52), (22, 66, 98), (58, 178, 176), (176, 204, 206)
 PINK, ORANGE, SKY = (255, 138, 168), (255, 140, 40), (130, 206, 246)
 IW, IH = 42, 38
-def dark(c, k): return tuple(int(v * k) for v in c)
+def dark(c, k): return tuple(min(255, int(v * k)) for v in c)
 def light(c, k): return tuple(int(v + (255 - v) * k) for v in c)
 def new(w=IW - 2, h=IH - 2): return np.zeros((h, w, 4))
 def put(a, x, y, c):
@@ -103,13 +103,29 @@ def moves():
     ray = lambda *v: tuple(('l', a, b) for a, b in v)
     return [
         figure(H, n, h, s((-7, 1), (-7, 6)), r((9, -4), (11, -12)), *legs, (('arc', 11, -12, 6, 290, 375), ('arc', 11, -12, 6, 190, 225))),
-        figure((0, -8), (0, 1), (0, 7), [(-3, 0), (-11, -5), (-3, -15)], [(3, 0), (11, -5), (3, -15)], [(-1.6, 7), (-3, 12), (-3, 16)], [(1.6, 7), (3, 12), (3, 16)], ray(((-8, -14), (-12, -16)), ((8, -14), (12, -16)))),
+        figure(H, n, h, s((-10, 1), (-12, -4)), r((10, 1), (12, -4)), *legs, ray(((-15, -8), (-18, -10)), ((15, -8), (18, -10)), ((-17, -3), (-20, -3)), ((17, -3), (20, -3)))),
         figure(H, n, h, s((-8, 2), (-15, -3)), r((8, 2), (15, -3)), *legs, (('arc', -14, -9, 3, 180, 360), ('arc', 14, -9, 3, 180, 360))),
         figure(H, n, h, s((-12, -4), (-10, -13)), r((12, -4), (10, -13)), *legs, ray(((-15, -10), (-18, -12)), ((15, -10), (18, -12)), ((-16, -4), (-19, -4)), ((16, -4), (19, -4)))),
         figure((-2, -12), (-1, -3), (-3, 5), [(-4, -4), (-11, 0), (-6, 5)], [(2, -4), (9, -9), (14, -16)], [(-4, 5), (-9, 10), (-8, 16)], [(-2, 5), (4, 10), (9, 16)], ray(((10, 0), (14, 0)), ((11, 4), (17, 4)))),
         figure((3, -12), (0, -3), (-2, 5), [(-3, -3), (-9, 1), (-5, 6)], [(3, -3), (8, 1), (3, 4)], [(-3, 6), (-5, 11), (-5, 16)], [(-1, 6), (3, 11), (2, 16)], ray(((10, -15), (13, -17)), ((11, -11), (16, -11)), ((10, -7), (13, -5)))),
         figure((12, -3), (4, -7), (-6, -2), [(3, -5), (4, 2), (9, 6)], [(3, -8), (-4, -13), (-9, -10)], [(-7, -1), (-7, 8), (-7, 16)], [(-5, -1), (-3, 8), (-3, 16)], (('arc', 2, 0, 15, 290, 335),)),
         figure((9, -1), (1, 3), (-9, 5), [(1, 2), (4, -9), (13, -10)], [(1, 3), (3, 6), (4, 7)], [(-9, 5), (-14, 4), (-18, 6)], [(-9, 6), (-13, 7), (-17, 8)], tuple(('arc', x, 14, 3.4, 180, 360) for x in (-14, -7, 0, 7, 14)) + ray(((-16, 0), (-18, -3)), ((-12, -1), (-12, -4)))),
+    ]
+def moremoves():
+    H, n, h = (0, -12), (0, -3), (0, 5)
+    legs = ([(-1.6, 5), (-3, 11), (-3, 16)], [(1.6, 5), (3, 11), (3, 16)])
+    s = lambda *p: [(-3, -4), *p]; r = lambda *p: [(3, -4), *p]
+    ray = lambda *v: tuple(('l', a, b) for a, b in v)
+    zig = lambda x, m: tuple(('l', (x + m * (2 if k % 2 else 0), -9 + k * 4), (x + m * (0 if k % 2 else 2), -5 + k * 4)) for k in range(4))
+    return [
+        figure((0, -11), (0, -2), h, s((-7, 1), (3, 2)), r((7, 1), (-3, -1)), [(-1.6, 5), (-1, 11), (-3, 16)], [(1.6, 5), (1, 11), (3, 16)], zig(-14, 1) + zig(14, -1)),
+        figure((-6, -11), (-1, -3), (2, 5), [(-3, -3), (-10, 1), (-14, 4)], [(3, -4), (9, -10), (2, -15)], [(1, 5), (-5, 9), (-2, 14)], [(3, 5), (4, 11), (4, 16)], ray(((-12, -7), (-13, -5)), ((-15, -3), (-16, -1)), ((8, -17), (10, -19)), ((10, -14), (13, -15)))),
+        figure(H, n, h, s((-11, -1), (-4, 5)), r((11, -1), (4, 5)), [(-1.6, 5), (-3, 11), (-3, 16)], [(1.6, 5), (6, 10), (9, 14)], ray(((12, 16), (16, 16)), ((13, 12), (16, 10))) + (('arc', -13, -12, 4.4, 0, 360), ('l', (-13, -12), (-13, -15)), ('l', (-13, -12), (-11, -12)))),
+        figure((3, -11), (-1, -5), (-5, 2), [(-1, -4), (3, 0), (6, 3)], [(1, -4), (5, -1), (6, 3)], [(-4, 3), (4, -1), (4, 6)], [(-4, 3), (5, 1), (5, 7)], ray(((-10, -8), (-10, -14)), ((-6, -11), (-6, -16))) + (('arc', -9, 18, 6, 200, 300), ('arc', 9, 18, 6, 240, 340), ('l', (0, 11), (0, 15)))),
+        figure(H, n, h, s((-10, 1), (-7, -8)), r((10, 1), (7, -8)), *legs, ray(((-10, -16), (-13, -18)), ((10, -16), (13, -18)), ((0, -18), (0, -17)), ((-12, -11), (-16, -11)), ((12, -11), (16, -11)))),
+        figure((4, -8), (0, -2), (-2, 5), [(-1, -2), (1, 4), (2, 9)], [(1, -2), (5, 3), (6, 8)], [(-3, 6), (-4, 11), (-4, 16)], [(-1, 6), (1, 11), (3, 16)], (('arc', 13, -5, 2.4, 0, 360), ('arc', 16, -11, 1.6, 0, 360), ('l', (10, 0), (11, -1)))),
+        figure((0, -7), (0, 2), (0, 8), [(-3, 1), (-9, -1), (-3, -5)], [(3, 1), (9, -6), (9, -15)], [(-1.6, 8), (-6, 12), (-4, 16)], [(1.6, 8), (6, 12), (4, 16)], tuple(('arc', x, 14, 4, 180, 360) for x in (-15, 15)) + (('l', (13, -17), (15, -19)), ('l', (5, -17), (4, -19)))),
+        figure((2, -12), (0, -3), h, s((-8, 1), (-5, 6)), r((7, 0), (-4, -5)), *legs, tuple(('l', p, (p[0] - 1, p[1] + 1)) for p in ((-9, -6), (-12, -4), (-10, -1), (-14, 0), (-12, 4), (-15, 6), (-11, 8)))),
     ]
 # ---- towels: the cloth the name hangs on
 def cloth(k, x, y, w, h):
@@ -164,6 +180,12 @@ def cloth(k, x, y, w, h):
         c = B if y > h * .80 + f(1.6, 0, .11) else G if y > h * .58 + f(2.4, .4, .085) else R if y > h * .36 + f(2.2, .8, .10) else Y if y > h * .12 + f(1.8, .3, .13) else (250, 240, 214)
         n = noise(x + 9, y + 5)
         return light(c, .28) if n > .86 else dark(c, .86) if n < .13 else c
+    if k == 16:                                                           # seven of them, and the seventh is the tall one
+        TONE = ((16, 48, 96), (22, 72, 128), (28, 100, 156), (42, 134, 182), (70, 166, 200), (110, 196, 214), (160, 222, 228))
+        for q in range(6, -1, -1):                                        # the nearest lies lowest and covers the others
+            z = 6 - q; top = h * (.10 + .125 * q) - (h * .05 if z == 6 else 0) + (1.2 + (z == 6) * 1.6) * math.sin(x * (.19 + .012 * q) + q * 1.9)
+            if y >= top: return W if y < top + 1.3 + (z == 6) or y < top + 3 and (x + q * 7) % 11 < 3 else TONE[q]
+        return (252, 214, 120)
     # a plug on its chain of beads
     m = h * .42 + h * .17 * math.sin(x * .10); i = x % 5 - 2
     if w * .80 < x < w * .80 + 13:
@@ -388,6 +410,56 @@ def cape(x, y):
         if 8 < y < 10.6: c = W
         if y >= 10.6: c = R
         return dark(c, .80) if f % 1 > .74 else c
+def scarf(x, y):
+    """A piece of lane rope, worn like a boa: round the neck, both ends down."""
+    P = [(7.6 * math.cos(a), -10 + 3.6 * math.sin(a)) for a in (math.pi * (1 + k / 6) for k in range(7))]
+    P = [(-9 - .5 * math.sin(k), 13 - k * 4.4) for k in range(5)] + P + [(9 + .5 * math.sin(k * 2), -5 + k * 4.4) for k in range(4)]
+    for k, (cx, cy) in reversed(list(enumerate(P))):
+        up = 5 <= k < 11; a, b = (2.5, 3.3) if up else (3.5, 2.5)
+        if (abs(x - cx) / a) ** 2.6 + (abs(y - cy) / b) ** 2.6 < 1: c = R if k // 2 % 2 else W; return light(c, .4) if x - cx < -1 and y - cy < 0 else dark(c, .78) if x - cx > 1.4 or y - cy > 1.5 else c
+    if any(abs(x - s) < 1 and 12 < y < 17 for s in (-9, 9)): return STEEL
+def flagline(x, y):
+    """The flags from over the pool, on their line."""
+    m = lambda u: -9 + 6 * math.cos(u / 19 * math.pi / 2)
+    if abs(y - m(x)) < .9: return W
+    k = int((x + 19) // 7.6); cx = -19 + 7.6 * (k + .5); t = (y - m(cx)) / 11.5
+    if 0 <= k < 5 and 0 < t < 1 and abs(x - cx - t * (1 if k % 2 else -1)) < 3.4 * (1 - t): c = (R, W, B, Y, G)[k]; return dark(c, .80) if x - cx > 1 - t else light(c, .3) if t < .16 else c
+def handful(x, y):
+    """Sand of every colour that runs out of somebody's fist."""
+    q = lambda v: int((v + 50) // 2); c = (R, Y, B, G)[int(noise(q(x) + 60, q(y)) * 97) % 4]
+    if (x / 8.4) ** 2 + ((y + 9.5) / 6) ** 2 < 1 or -9 < y < -3 and abs(x) < 8.4:      # the fist, four fingers and a thumb over them
+        if y > -9 and abs((x + 8.4) % 4.2 - 4.2) < .9 and y < -3.6: return (178, 196, 198)
+        return light(STEEL, .5) if y > -4.4 else W
+    if y < -9 and 6 < x < 11 and y > -14: return W
+    if -13 < x < -8 and -12 < y < -5: return (92, 122, 200) if x > -11.6 else (70, 98, 172)      # a cuff
+    if y >= -3:
+        for k, cx in enumerate((-4, 3)):
+            if abs(x - cx - 1.2 * math.sin(y * .35 + k * 2)) < 2.4 and noise(q(x), q(y) + 70) > .06 + max(0, y) * .022: return c
+    if y > 13 + abs(x) * .22 + noise(q(x), 99) * 1.5 and abs(x) < 15: return c
+def lockerkey(x, y):
+    """The key to a locker, on its band."""
+    d = math.hypot(x / 12.5, (y + 6) / 7.4)
+    if .74 < d < 1: return light(R, .35) if y < -11 else dark(R, .74) if y > -1 and d > .9 else R
+    if math.hypot(x - 1, y - 1.6) < 3 and math.hypot(x - 1, y - 1.6) > 1.3: return STEEL
+    u, v = x - 5, y - 9
+    if abs(u) < 5 and abs(v) < 6 and abs(u) + abs(v) < 9.4:
+        SIX = ["###", "#..", "###", "#.#", "###"]; i, j = math.floor(u + 1.5), math.floor(v + 2.5)
+        return INK if 0 <= i < 3 and 0 <= j < 5 and SIX[j][i] == '#' else dark(Y, .8) if u > 3.6 or v > 4.6 else light(Y, .45) if v < -4.4 else Y
+    u, v = x + 4, y - 4
+    if math.hypot(u, v) < 3.2: return light(STEEL, .5) if u + v < -1.5 else STEEL
+    if abs(u) < 1.3 and 0 < v < 12.5: return light(STEEL, .5) if u < -.3 else STEEL
+    if -3.8 < u < 0 and v < 12.5 and (8 < v or 5 < v < 6.8): return dark(STEEL, .82)
+def medal(x, y):
+    """For somebody nobody could tip a bucket on: there is one on it, and it is empty."""
+    d = math.hypot(x, y - 7)
+    if d < 9.4:
+        if d > 7.8: return (216, 150, 22) if x + y > 6 else (255, 236, 150)
+        if abs(y - 4) < .8 and abs(x) < 4.4 or 4 <= y < 11 and abs(abs(x) - 4.2 + (y - 4) * .22) < .8 or abs(y - 11) < .8 and abs(x) < 3: return (152, 92, 12)
+        return light(Y, .4) if x + y < 2 else Y
+    if abs(math.hypot(x, y + 3.4) - 2) < .8: return STEEL
+    if y < -3:
+        s = abs(x) - (-3 - y) * .62
+        if abs(s) < 3.2: return W if abs(s) < 1 else dark(B, .82) if x > 0 else B
 # ---- suits: as they hang, front out
 NIGHT, RUBBER, POOL = (20, 34, 66), (52, 58, 66), (60, 160, 184)
 def suit(k):
@@ -454,11 +526,12 @@ def sleeve(k, x, t, arm):
     if k == 7: return PURPLE_ if t > arm - 2 else (244, 238, 248)
     return NIGHT
 ITEMS = [("RED CAP", cap(R)), ("BLUE CAP", cap(B)), ("STRIPE", cap(Y, W)), ("SPOTS", cap(G, None, dots(G, W))), ("RACER", cap((78, 82, 112), ORANGE)), ("SHARK", cap((120, 150, 172), None, fin)), ("FLOWERS", cap(W, None, petals)), ("CHAMPION", cap(Y, R)),
-         ("BLUE LENS", goggles(SKY)), ("AMBER LENS", goggles(ORANGE)), ("PINK LENS", goggles(PINK, (120, 40, 80))), ("SMOKE LENS", goggles((60, 72, 88), W)), ("MASK", goggles(SKY, R, True))]
+         ("BLUE LENS", goggles(SKY)), ("AMBER LENS", goggles(ORANGE)), ("PINK LENS", goggles(PINK, (120, 40, 80))), ("SMOKE LENS", goggles((60, 72, 88), W)), ("MASK", goggles(SKY, R, True)), ("GOLD LENS", goggles((54, 60, 104), (246, 190, 44)))]
 ITEMS += list(zip(("WAVE", "CLAP", "SHRUG", "FLEX", "DISCO", "LAUGH", "BOW", "SWIM"), moves()))
-ITEMS += [(n, None) for n in ("NICE!", "OOPS!", "SORRY", "LUCKY", "AGAIN", "HA HA")]
-ITEMS += [(n, towelicon(k)) for k, n in enumerate(("DECKCHAIR", "CHECKS", "BUBBLES", "WAVES", "SUNSET", "CHEVRON", "LANE", "FINISH LINE", "HOT AND COLD", "FRESH PAINT", "LEFT FEET", "PLASTERS", "TENTACLE", "NIGHT POOL", "LAYERS", "PLUG CHAIN"))]
-TOWELS = 16
+ITEMS += list(zip(("SHIVER", "WET EAR", "WAITING", "CANNONBALL", "NO WAY", "SIGH", "GO UNDER", "DUST OFF"), moremoves()))
+ITEMS += [(n, None) for n in ("NICE!", "OOPS!", "SORRY", "LUCKY", "AGAIN", "HA HA", "SPLOSH")]
+ITEMS += [(n, towelicon(k)) for k, n in enumerate(("DECKCHAIR", "CHECKS", "BUBBLES", "WAVES", "SUNSET", "CHEVRON", "LANE", "FINISH LINE", "HOT AND COLD", "FRESH PAINT", "LEFT FEET", "PLASTERS", "TENTACLE", "NIGHT POOL", "LAYERS", "PLUG CHAIN", "SEVEN WAVES"))]
+TOWELS = 17
 ITEMS += [(n, ropeicon(k)) for k, n in enumerate(("RED ROPE", "BLUE ROPE", "GREEN ROPE", "CANDY ROPE", "DUSK ROPE", "GRAPE ROPE"))]
 ITEMS += [(n, blot(new(), f)) for n, f in (("BUCKET", bucket), ("VISOR", visor), ("PAPER BOAT", boat), ("PARASOL", parasol), ("CONE", cone), ("JELLYFISH", jelly), ("SANDCASTLE", castle), ("DIVER", diver), ("NOODLES", noodles), ("FISHBOWL", bowl), ("SPRINKLER", sprinkler), ("SPRINGBOARD", board))]
 def porthole(k):
@@ -495,6 +568,25 @@ def porthole(k):
                 if 14 <= x <= 19 and 9 <= y <= 10: c = (200, 72, 62)
                 if 15 <= x <= 18 and 11 <= y <= 12: c = (255, 224, 156)
                 o[y, x] = tuple(v / 255 for v in c) + (1,)
+    if k == 4:                                                              # a machine door, washing going round behind it
+        for y in range(h):
+            for x in range(w):
+                d, g = math.hypot(x - 16.5, y - 16), math.atan2(y - 16, x - 16.5); c = (110, 128, 130) if x % 34 not in (0, 33) and y % 30 else (60, 76, 84)
+                if y < 3: c = (134, 150, 148)
+                if d < 13.4: c = (196, 206, 200) if x + y < 30 else (138, 152, 150)
+                if d < 11: c = (24, 40, 52)
+                if d < 9.6: c = [(150, 92, 112), (66, 120, 140), (196, 182, 150), (150, 92, 112), (92, 88, 128)][int((g / math.pi + 1) * 2.49 + d * .06) % 5]; c = c if d > 3.4 + 1.6 * math.sin(g * 3) else (24, 40, 52)
+                if d < 9.6 and abs(x - 16.5 + (y - 16) * .7 + 5) < 1.4: c = light(c, .4)
+                o[y, x] = tuple(v / 255 for v in c) + (1,)
+    if k == 5:                                                              # two rings of a paddling pool with air in them
+        STAR = ["...o...", "...o...", "ooooooo", ".ooooo.", "..ooo..", ".oo.oo."]
+        for y in range(h):
+            for x in range(w):
+                v = (y + 4) % 15; q = math.sin((v + .5) / 15 * math.pi); c = [int(z * (.42 + .62 * q ** .7)) for z in ((170, 112, 150) if (y + 4) // 15 % 2 else (92, 116, 170))]
+                if v == 4 and x % 23 < 12: c = light(c, .5)
+                j, i = v - 5, (x + (y + 4) // 15 * 9) % 17 - 3
+                if 0 <= j < 6 and 0 <= i < 7 and STAR[j][i] == 'o': c = light(c, .42)
+                o[y, x] = tuple(z / 255 for z in c) + (1,)
     if k == 1: lay(0, 20, 0, 30); lay(24, 230, 0, 30); lay(78, 350, 0, 30); lay(30, 474, 12, 5, 6, 9)
     a[4:4 + h, 4:4 + w] = o
     for y in range(38):
@@ -540,15 +632,41 @@ def foamicon():
                 if d < r_: put(a, x, y, (176, 204, 228) if d > r_ - 1 and x + y > px_ + py_ else W if math.hypot(x - px_ + r_ * .3, y - py_ + r_ * .3) < r_ * .52 else (228, 240, 248) if x + y < px_ + py_ + r_ * .6 else (204, 224, 240))
     return a
 ITEMS += [(n, suit(k)) for k, n in enumerate(("BATHER", "LANE SIX", "KOI", "SANDGLASS", "NIGHT SWIM", "FROGMAN", "LESSON ONE", "BATHROBE"))]
+def whole(paint_, legs_, extra=None):
+    """A suit that covers all of whoever is in it."""
+    def f(x, y):
+        if extra and (e := extra(x, y)) is not None: return e
+        u = abs(x); y += 17; half = 9.2 + .9 * math.cos((y - 4) / 14 * math.pi); c = None
+        if 0 <= y < 18 and u < half and not neck(x, y, 2.4): c = paint_(x, y)
+        elif 18 <= y < 33 and .9 < u < half + .2: c = legs_(x, y)
+        elif u > 6:
+            t = (u - 7.5) * .5 + y * .866; s = (u - 8.2) * .866 - (y - 1) * .5
+            if -1 < t < 16 and abs(s - .4) < 3.4: c = paint_(x, y)
+        if c is None: return None
+        return light(c, .22) if -half + 1.4 < x < -half + 3 else dark(c, .82) if x > half - 2.6 else c
+    return blot(new(), f)
+def sandcloth(x, y):
+    c = (240, 205, 140)
+    if u_ := next((q for q in (6, 11, 16) if math.hypot(x, y - q) < 1.9), 0): return (232, 120, 124) if u_ != 11 else (255, 232, 216)
+    if (y + .7 * math.sin(x * .9)) % 5 < 1: c = dark(c, .8)
+    n = noise(int(x + 40), int(y + 9)); return light(c, .4) if n > .87 else dark(c, .8) if n < .14 else c
+def lampcloth(x, y):
+    for q in range(5):
+        for s in (-1, 1):
+            d = math.hypot(x - s * (6.4 - q % 2 * .8), y - 3 - q * 3.4)
+            if d < 1.1: return (226, 255, 226)
+            if d < 1.9: return (70, 206, 214) if q % 2 else (214, 130, 214)
+    return (92, 104, 140) if abs(x) < 3.6 and y % 2.4 < 1.5 else (62, 78, 116) if abs(x) < 3.6 else (28, 40, 82) if (int(x) + int(y)) % 4 else (44, 60, 108)
 ITEMS += [("JUST A TOWEL", wrapicon()), ("BUBBLE BATH", foamicon())]
-ITEMS += [(n, porthole(k)) for k, n in enumerate(("TILES", "KELP", "SLIDE", "CISTERN"))]
-ITEMS += [(n, blot(new(), f)) for n, f in (("BATH PLUG", plug), ("SUDS", bubbles), ("BALLOON", balloon), ("TOWEL CAPE", cape))]
+ITEMS += [("SAND SUIT", whole(sandcloth, lambda x, y: dark((198, 150, 96), .84) if noise(int(x + 40), int(y)) < .16 else (198, 150, 96))), ("LANTERN FISH", whole(lampcloth, lambda x, y: (70, 206, 214) if 24 < y < 26 and 4 < abs(x) < 6 else (28, 40, 82)))]
+ITEMS += [(n, porthole(k)) for k, n in enumerate(("TILES", "KELP", "SLIDE", "CISTERN", "LAUNDRY", "PADDLING POOL"))]
+ITEMS += [(n, blot(new(), f)) for n, f in (("BATH PLUG", plug), ("SUDS", bubbles), ("BALLOON", balloon), ("TOWEL CAPE", cape), ("LANE SCARF", scarf), ("FLAG LINE", flagline), ("HANDFUL", handful), ("LOCKER KEY", lockerkey), ("GOLD MEDAL", medal))]
 def word(s, c):
     """In a balloon cut from enamel, in letters of loose sand."""
     import font
-    for px in (16, 14, 12, 11, 10, 9, 8):
+    for px in (16, 14, 12, 11, 10, 9, 8, 7):
         gs = [font.glyph(ch, px, False, .24) > .45 if ch != ' ' else np.zeros((px, 3), bool) for ch in s]
-        if sum(g.shape[1] + 1 for g in gs) <= 33: break
+        if sum(g.shape[1] + 1 for g in gs) <= (33 if px > 7 else 37): break
     lines = [gs]
     a = new(40, 36); H = px + 10; y0 = 16 - H // 2
     for y in range(y0, y0 + H):
@@ -564,7 +682,7 @@ def word(s, c):
             for yy, xx in zip(*np.nonzero(g)): put(a, x + xx, y0 + 4 + yy, dark(c, (.9, 1, 1)[rng.integers(3)]))
             x += g.shape[1] + 1
     return outline(a, INK)[1:-1, 1:-1]
-WORDC = [B, R, G, (230, 160, 10), B, R]
+WORDC = [B, R, G, (230, 160, 10), B, R, B]
 def main():
     at, x, y, row, sheet, rects = 0, 1, 1, 0, np.zeros((512, 512, 4)), {}
     def add(name, a):

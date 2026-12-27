@@ -252,9 +252,10 @@ void pumpWeb(u64 t) {
         break;
     }
     for (int k = 0; k < 8; k++) {
-        const int n = nraw < (int)sizeof raw ? webRecv(raw + nraw, sizeof raw - nraw) : -1;
+        const bool room_ = nraw < (int)sizeof raw;              // full: what is there has to be read first, and nothing is wrong
+        const int n = room_ ? webRecv(raw + nraw, sizeof raw - nraw) : -1;
         if (n > 0) nraw += n, heard = t;
-        else if (n == 0 || errno != EAGAIN) gone = true;
+        else if (n == 0 || (room_ && errno != EAGAIN)) gone = true;
         int at = 0, used;
         websocket::Frame f;
         while ((used = websocket::unwrap(raw + at, nraw - at, sizeof in - 8, f)) > 0) {

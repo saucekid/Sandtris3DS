@@ -6,6 +6,19 @@
 #include <cstring>
 
 namespace sand {
+void Turns::start(u32 seed) { *this = Turns(); rng.s = seed * 2654435761u ^ 0x5bd1e995u; if (!rng.s) rng.s = 1; for (int k = 0; k < 4; k++) rng.next(); }
+BossKind Turns::next() {
+    constexpr int SETTLED = 8;
+    //                                 HOSE NECKS TUBES COIL LANE PIPES ROLLER CHILL CLOCK
+    static constexpr u8 FIRST[BOSSES] = {4,   2,    9,    4,   9,   1,    12,    4,    10}, LATER[BOSSES] = {7, 8, 5, 7, 5, 9, 4, 7, 5};
+    const int n = std::min(visits++, SETTLED);
+    int w[BOSSES], all = 0, k = 0;
+    for (int b = 0; b < BOSSES; b++) { w[b] = b == last[0] || b == last[1] || b == last[2] ? 0 : FIRST[b] * (SETTLED - n) + LATER[b] * n; all += w[b]; }
+    for (int at = rng.below(all); at >= w[k]; k++) at -= w[k];
+    last[2] = last[1]; last[1] = last[0]; last[0] = (u8)k;
+    return (BossKind)k;
+}
+
 namespace {
 using u64 = unsigned long long;
 constexpr u8 THING_CELL = FIXED;
@@ -887,6 +900,7 @@ void Boss::roller(Board& b) {
     auto lay = [&](int c) {
         if (c < 0 || c >= W || bare(c)) return;
         const int top = RIM + surface(b, c), thick = SWATH - 1 + ((c * 5 + hits * 9) % 31 < 14);
+        if (top >= H) return;                                             // nothing there to paint
         for (int r = top; r < top + thick && r < H; r++) if (u8& g = b.g[r * W + c]; loose(g)) g = (u8)((g & SHADE) | WET | coat);
         b.wake(c, top);
         b.changed = true;
@@ -1019,11 +1033,9 @@ void Boss::melt(Board& b, int id) {
 // A row lower, if what is under it lets it. What little is in the way comes out on top of it.
 bool Boss::sink(Board& b, Floe& f) {
     int lies = 0, wide_ = 0;
-    static s16 foot[W];
     for (int c = f.x0; c <= f.x1; c++) {
         int r = f.y1;
         while (r >= f.y0 && floeOf[r * W + c] != f.id) r--;
-        foot[c] = (s16)(r < f.y0 ? -1 : r);
         if (r < f.y0) continue;
         wide_++;
         lies += r + 1 >= H || b.g[(r + 1) * W + c] != 0;

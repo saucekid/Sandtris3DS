@@ -1034,7 +1034,7 @@ void Fight::lane(const Boss& q, const Board& b) {
     const bool held_ = stage == FIGHT && (drives || pulls);
     wound.go(wind, .05f, .74f);
     twirl += .02f + (drives ? .34f : .10f * wind);
-    plumb.go(stage == FIGHT && (held_ || (q.phase == Boss::WARN && q.plant)) || (stage == INTRO && s > 176 && s < 246) ? 1 : 0, .05f, .72f);
+    plumb.go((stage == FIGHT && (held_ || (q.phase == Boss::WARN && q.plant))) || (stage == INTRO && s > 176 && s < 246) ? 1 : 0, .05f, .72f);
     // down over the rim on one side, across, and a crook at the end that the thing hangs from
     const float arm = carried ? thingH(carried - 1, HANGS[carried - 1]) * .5f : 8, ey = y - arm + 1, up_ = 60 * leave.x, f_ = from;
     auto in_ = [](float v) { return std::clamp(v, TX + 3.f, TX + W - 3.f); };      // it never lies over the plates beside the tank

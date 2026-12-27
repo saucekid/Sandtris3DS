@@ -22,7 +22,7 @@ C2D_TextBuf words;
 bool init() {
     gfxInitDefault();
     gfxSet3D(true);
-    if (!C3D_Init(2 * C3D_DEFAULT_CMDBUF_SIZE) || !C2D_Init(3000)) return false;
+    if (!C3D_Init(2 * C3D_DEFAULT_CMDBUF_SIZE) || !C2D_Init(4096)) return false;
     C2D_Prepare();
     topT[0] = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     topT[1] = C2D_CreateScreenTarget(GFX_TOP, GFX_RIGHT);

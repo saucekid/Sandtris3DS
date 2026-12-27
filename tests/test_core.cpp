@@ -495,6 +495,17 @@ static void endings() {
     CHECK(a->repairs == 1 && a->phase != Phase::Lost);
     run(200);
     CHECK(a->repairs == 1);
+    // a READY that is still on its way when the match starts says nothing about the next one
+    la.in.clear(); lb.in.clear();
+    a->online(&la, true, {}, 1, now); b->online(&lb, false, {}, 2, now);
+    run(20); a->setReady(true); b->setReady(true); run(1); b->setReady(false); run(1); b->setReady(true); run(6);
+    CHECK(a->phase == Phase::Countdown && b->phase == Phase::Countdown);
+    run(300);
+    CHECK(a->phase == Phase::Playing && !a->theirReady);
+    // and a board (message 10) that was asked for before a rematch does no harm when it comes after it
+    static u8 snap[MSG_MAX];
+    b->stream.put(10, snap, b->mine.save(snap, sizeof snap)); run(20);
+    CHECK(a->phase == Phase::Playing && b->phase == Phase::Playing);
     // random bytes from the other side
     for (int k = 0; k < 400; k++) {
         a->online(&la, k & 1, {}, 1, now);
@@ -1290,26 +1301,29 @@ static void purse() {
     for (int c = 0; c < 256; c++) for (int h = 0; h < 256; h++) CHECK(crown((u8)c, (u8)h) == (h < 12 + ODD ? 8 + h : c < 8 ? c : -1));      // whatever another console says it wears
     s32 by[5] = {7, 0x7fffffff, -5, 3, 0}; k.first(0); k.earn(by); k.earn(by);
     CHECK(k.on(ALONG) == -1 && k.sand[1] == FULL && k.sand[2] == 0 && k.sand[3] == 6);
-    // from before there were twelve hats: every single thing is still there, and still worn
-    for (int from = 1; from < 3; from++) for (int i = 0; i < (from == 1 ? 61 : 69); i++) {
+    // from before there were twelve hats, sixteen towels or sixteen moves: every single thing is still there, and still worn
+    for (int from = 1; from < 4; from++) for (int i = 0; i < (from == 1 ? 61 : from == 2 ? 69 : 79); i++) {
         // where things stood in each older kind of save, and where they stand now
-        const int was = from == 1 && i >= 49 ? i + 4 : i, now = was + (was < 35 ? 0 : was < 61 ? 8 : 10);
-        static const int OLD[ROWS + 1] = {0, 8, 13, 21, 27, 35, 41, 53, 61, 65, 69};
-        int row = 0; while (was >= OLD[row + 1]) row++;
-        k.first(0); k.ready = (uint8_t)from; k.on(LINES) = 35; k.on(VIEWS) = from == 1 ? 57 : 61; k.on(ALONG) = from == 1 ? 0 : -1;
+        const int hats = from == 1 && i >= 49 ? i + 4 : i, towels = from == 3 ? i : hats + (hats < 35 ? 0 : hats < 61 ? 8 : 10);
+        static const int OLD[ROWS + 1] = {0, 8, 13, 21, 27, 43, 49, 61, 71, 75, 79};
+        int row = 0; while (towels >= OLD[row + 1]) row++;
+        const int now = towels - OLD[row] + FIRST[row];
+        k.first(0); k.ready = (uint8_t)from; k.on(LINES) = from == 3 ? 43 : 35; k.on(VIEWS) = from == 1 ? 57 : from == 2 ? 61 : 71; k.on(ALONG) = from == 1 ? 0 : -1;
         if (i < 64) k.have[i >> 3] |= (u8)(1 << (i & 7)); else k.seen[0] = 1 << (i - 64);
         if (row != MOVES) k.on(row) = (s8)i;
+        k.key[0] = 14; k.key[1] = 13; k.key[2] = 15; k.key[3] = 18;      // two of them the other way round: that is kept as well
         k.tidy();
-        CHECK(k.ready == 3 && k.has(now) && now >= FIRST[row] && now < FIRST[row + 1]);
+        CHECK(k.key[0] == FIRST[MOVES] + 1 && k.key[1] == FIRST[MOVES] && k.key[3] == FIRST[MOVES] + 5);
+        CHECK(k.ready == 4 && k.has(now) && now >= FIRST[row] && now < FIRST[row + 1]);
         for (int q = 0; q < ROWS; q++) if (q != MOVES) CHECK(k.on(q) == (q == row ? now : q == LINES || q == VIEWS ? FIRST[q] : -1));
         for (int j = 0; j < THINGS; j++) CHECK(k.bit(j) == (j == now));
         Kept same = k; k.tidy(); CHECK(!std::memcmp(&same, &k, sizeof k));
     }
-    for (int from = 1; from < 3; from++) {            // and all of them at once
-        const int n = from == 1 ? 61 : 69; k.first(0); k.ready = (uint8_t)from;
-        for (int i = 0; i < n; i++) if (i < 64) k.have[i >> 3] |= (u8)(1 << (i & 7)); else k.seen[0] |= 1 << (i - 64);
+    for (int from = 1; from < 4; from++) {            // and all of them at once
+        const int n = from == 1 ? 61 : from == 2 ? 69 : 79; k.first(0); k.ready = (uint8_t)from;
+        for (int i = 0; i < n; i++) if (i < 64) k.have[i >> 3] |= (u8)(1 << (i & 7)); else k.seen[0] = (s32)((u32)k.seen[0] | 1u << (i - 64));
         k.tidy(); int got = 0; for (int j = 0; j < THINGS; j++) got += k.bit(j);
-        CHECK(got == n); for (int j = 35; j < 43; j++) CHECK(!k.bit(j)); CHECK(!k.bit(69) && !k.bit(70));
+        CHECK(got == n); for (int j = 22; j < 30; j++) CHECK(!k.bit(j)); for (int j : {13, 36, 53, 82, 83, 88, 89, 94, 97, 98}) CHECK(!k.bit(j));
     }
     Rng r; r.s = 77;
     for (int n = 0; n < 20000; n++) {                  // any rubbish comes out usable
@@ -1451,11 +1465,21 @@ static void clubs() {
     for (int b = 0; b < BADGES; b++) {
         Kept k = empty(); locker::Kept purse; purse.first(0);
         Game g; g.start(ENDLESS); Known w = none;
-        u32 also = 0;                                  // what comes along with it
+        uint64_t also = 0;                                  // what comes along with it
         switch (b) {
         case DROP: g.clears = 1; break;
         case BATHTUB: w.drained = 100000; also = 1 << DROP; break;
         case WHOLEPOOL: w.drained = 1000000; also = 1 << DROP | 1 << BATHTUB; break;
+        case SEABED: w.drained = 5000000; also = 1 << DROP | 1 << BATHTUB | 1 << WHOLEPOOL; break;
+        case SPLOSH: g.biggest = 6000; also = 1 << FLUSH; break;
+        case TRENCH: g.level = 25; g.holds = 1; also = 1 << DEEPEND | 1 << NIGHT; break;
+        case BAREHANDS: g.level = 12; also = 1 << DEEPEND | 1 << NIGHT | 1 << POCKETS; break;
+        case TIDE: g.chain = 7; also = 1 << RIPPLE | 1 << WAVE; break;
+        case UNTOUCHED: g.kind = VERSUS; g.won = true; g.skill = 2; also = 1 << BONEDRY | 1 << BEAT2; break;
+        case HANDY: g.fixed = 0x111; g.holds = 1; break;
+        case REGULAR: k.days = 10; break;
+        case EGGTIMER: g.kind = TIMED; g.by[2] = 30000; g.by[4] = 10000; also = 1 << DROP; break;
+        case FIX6: case FIX7: case FIX8: w.fixed = 1 << (b - FIX6 + 6); break;
         case FLUSH: g.biggest = 3000; break;
         case DEEPEND: g.level = 5; g.holds = 1; break;
         case NIGHT: g.level = 10; g.holds = 1; also = 1 << DEEPEND; break;
@@ -1471,12 +1495,33 @@ static void clubs() {
         default: if (b >= BEAT0) { g.kind = VERSUS; g.won = true; g.skill = b - BEAT0; g.tipped = 1; } else w.fixed = 1 << (b - FIX0);
         }
         Report r = settle(k, purse, g, w);
-        CHECK(k.badges == ((1u << b) | also) && k.fresh == k.badges && r.count == k.count());
+        const uint64_t all = k.badges | (uint64_t)k.more << OLD; const int prize = prizeOf(b);
+        CHECK(all == ((1ull << b) | also) && k.fresh == k.badges && k.moreFresh == k.more && r.count == k.count() + (prize >= 0));
+        for (const Prize& p : PRIZE) CHECK(purse.has(p.thing) == (p.thing == prize));
         r = settle(k, purse, g, w); CHECK(r.count == 0);
         for (int c = 1; c < 5; c++) CHECK(purse.sand[c] == 0);
     }
-    { Kept k = empty(); locker::Kept purse; purse.first(0); Game g; g.start(ENDLESS); g.level = 2; g.tools = 6; g.biggest = 2999; g.chain = 2; Report r = settle(k, purse, g, {99999 * 0, 2, 2999, 9, 0}); CHECK(!k.badges && !r.count && !purse.has(WINCAP)); }
+    { Kept k = empty(); locker::Kept purse; purse.first(0); Game g; g.start(ENDLESS); g.level = 2; g.tools = 6; g.biggest = 2999; g.chain = 2; Report r = settle(k, purse, g, {99999 * 0, 2, 2999, 9, 0}); CHECK(!k.badges && !k.more && !r.count && !purse.has(WINCAP)); }
     { Kept k = empty(); locker::Kept purse; purse.first(0); Game g; Report r = settle(k, purse, g, {1000000, 5, 5000, 10, 63}); CHECK(purse.has(WINCAP) && purse.has(FIXTOWEL) && k.count() == 12 && r.count == 14); }
+    // the hard ones, missed by one
+    for (int q = 0; q < 10; q++) {
+        Kept k = empty(); locker::Kept purse; purse.first(0); Game g; g.start(ENDLESS); g.holds = 1; Known w = none;
+        switch (q) {
+        case 0: g.level = 24; break;
+        case 1: g.level = 11; g.holds = 0; break;
+        case 2: g.level = 12; break;
+        case 3: g.chain = 6; break;
+        case 4: g.biggest = 5999; break;
+        case 5: g.kind = VERSUS; g.won = true; g.skill = 2; g.tipped = 1; break;
+        case 6: g.kind = VERSUS; g.won = true; g.skill = 1; break;
+        case 7: w.drained = 4999999; break;
+        case 8: g.fixed = 3; k.days = 9; break;
+        case 9: g.kind = TIMED; g.by[1] = 39999; break;
+        }
+        settle(k, purse, g, w);
+        CHECK(!k.more);
+        for (const Prize& p : PRIZE) CHECK(!purse.has(p.thing));
+    }
     // three weeks of plans: each part pays once, the tenth finished day fills the card
     {
         Kept k = empty(); locker::Kept purse; purse.first(0);
@@ -1512,7 +1557,7 @@ static void clubs() {
     }
     CHECK(cleared > 50 && refused > 0 && tipped > 0); (void)held;
     Rng r; r.s = 5;
-    for (int n = 0; n < 20000; n++) { Kept k; for (size_t i = 0; i < sizeof k; i++) ((u8*)&k)[i] = (u8)r.next(); k.tidy(); CHECK(k.badges < 1u << (BADGES + SECRETS) && !(k.fresh & ~k.badges) && k.holes < HOLES && k.count() <= BADGES); for (int p = 0; p < PARTS; p++) CHECK(k.done[p] >= 0 && k.done[p] <= k.goal(p) && (!(k.paid >> p & 1) || k.done[p] == k.goal(p))); }
+    for (int n = 0; n < 20000; n++) { Kept k; for (size_t i = 0; i < sizeof k; i++) ((u8*)&k)[i] = (u8)r.next(); k.tidy(); CHECK(k.badges < 1u << (OLD + SECRETS) && !(k.fresh & ~k.badges) && k.more < 1u << (BADGES - OLD) && !(k.moreFresh & ~k.more) && k.holes < HOLES && k.count() <= BADGES); for (int p = 0; p < PARTS; p++) CHECK(k.done[p] >= 0 && k.done[p] <= k.goal(p) && (!(k.paid >> p & 1) || k.done[p] == k.goal(p))); }
 }
 
 static void bench() {
@@ -1528,11 +1573,39 @@ static void bench() {
     std::printf("  %d ticks, average %.1f us, worst %.0f us on this PC\n", n, sum / n, worst);
 }
 
+// Who comes in an endless swim: the kind ones first, the hard ones seldom, everybody in the end, nobody twice in four visits.
+static void turns() {
+    static const char* const name[BOSSES] = {"hose", "necks", "tubes", "coil", "lane", "pipes", "roller", "chill", "clock"};
+    constexpr int GAMES = 20000, VISITS = 14;
+    static int met[VISITS][BOSSES];
+    int again = 0, all = 0;
+    for (u32 s = 0; s < GAMES; s++) {
+        Turns a, b; a.start(s); b.start(s);
+        int was[VISITS]; u32 seen = 0;
+        for (int v = 0; v < VISITS; v++) {
+            const int k = was[v] = a.next();
+            CHECK(k >= 0 && k < BOSSES); CHECK(k == b.next());
+            met[v][k]++; seen |= 1u << k;
+            for (int o = 1; o < 4 && o <= v; o++) again += was[v - o] == k;
+        }
+        all += seen == (1u << BOSSES) - 1;
+    }
+    CHECK(!again);
+    std::printf("  %% of visits  "); for (auto n : name) std::printf("%7s", n); std::printf("\n");
+    for (int v = 0; v < VISITS; v++) { std::printf("  depth %-7d ", (v + 1) * 5); for (int k = 0; k < BOSSES; k++) std::printf("%7.1f", met[v][k] * 100. / GAMES); std::printf("\n"); }
+    std::printf("  all nine met by depth %d: %.0f%%\n", VISITS * 5, all * 100. / GAMES);
+    auto hard = [&](int v) { return met[v][PIPES] + met[v][NECKS]; };
+    auto kind = [&](int v) { return met[v][ROLLER] + met[v][CLOCK] + met[v][TUBES] + met[v][LANE]; };
+    CHECK(kind(0) > GAMES * 65 / 100); CHECK(hard(0) < GAMES * 8 / 100 && hard(0) > 0);
+    CHECK(hard(3) > hard(0)); CHECK(hard(12) > 2 * hard(0)); CHECK(kind(12) < kind(0));
+    for (int k = 0; k < BOSSES; k++) CHECK(met[12][k] > GAMES * 5 / 100);
+}
+
 int main(int argc, char** argv) {
     g_self = argv[0];
     if (argc > 4 && !std::strcmp(argv[1], "some")) { g_real = argc > 5; g_knows = argc > 6; some(std::atoi(argv[2]), (u32)std::atoi(argv[3]), (u32)std::atoi(argv[4])); return 0; }
     struct { const char* n; void (*f)(); } all[] = {{"falls", falls}, {"bridges", bridges}, {"wet", wet}, {"buckets", buckets}, {"fine", fine}, {"toys", toys}, {"toyEdges", toyEdges}, {"sameSeed", sameSeed},
-        {"saves", saves}, {"clean", clean}, {"lossy", lossy}, {"awful", awful}, {"endings", endings}, {"sinks", sinks}, {"depthOfTools", depthOfTools}, {"hanging", hanging}, {"liar", liar}, {"bots", bots}, {"middle", middle}, {"peak", peak}, {"visits", visits}, {"swim", swim}, {"helps", [] { helpers(HOSE, 60); }}, {"favour", [] { helpers(ROLLER, 900); }}, {"plugger", plugger}, {"bulge", bulge}, {"walls", walls}, {"squeezer", squeezer}, {"boss1", [] { bosses(0); }}, {"boss2", [] { bosses(1); }}, {"boss3", [] { bosses(2); }}, {"boss4", [] { bosses(3); }}, {"boss5", [] { bosses(4); }}, {"boss6", [] { bosses(5); }}, {"boss7", [] { bosses(6); }}, {"ice", [] { aimed(CHILL); }}, {"jam", [] { aimed(CLOCK); }}, {"boss8", [] { bosses(7); }}, {"boss9", [] { bosses(8); }}, {"waits", waits}, {"painter", painter}, {"unstuck", unstuck}, {"brimful", brimful}, {"levels", levels}, {"chains", chains}, {"bare", bare}, {"buries", buries}, {"purse", purse}, {"clubs", clubs}, {"notes", notes}, {"frames", frames}, {"grows", grows}, {"bench", bench}};
+        {"saves", saves}, {"clean", clean}, {"lossy", lossy}, {"awful", awful}, {"endings", endings}, {"sinks", sinks}, {"depthOfTools", depthOfTools}, {"hanging", hanging}, {"liar", liar}, {"bots", bots}, {"middle", middle}, {"peak", peak}, {"visits", visits}, {"swim", swim}, {"turns", turns}, {"helps", [] { helpers(HOSE, 60); }}, {"favour", [] { helpers(ROLLER, 900); }}, {"plugger", plugger}, {"bulge", bulge}, {"walls", walls}, {"squeezer", squeezer}, {"boss1", [] { bosses(0); }}, {"boss2", [] { bosses(1); }}, {"boss3", [] { bosses(2); }}, {"boss4", [] { bosses(3); }}, {"boss5", [] { bosses(4); }}, {"boss6", [] { bosses(5); }}, {"boss7", [] { bosses(6); }}, {"ice", [] { aimed(CHILL); }}, {"jam", [] { aimed(CLOCK); }}, {"boss8", [] { bosses(7); }}, {"boss9", [] { bosses(8); }}, {"waits", waits}, {"painter", painter}, {"unstuck", unstuck}, {"brimful", brimful}, {"levels", levels}, {"chains", chains}, {"bare", bare}, {"buries", buries}, {"purse", purse}, {"clubs", clubs}, {"notes", notes}, {"frames", frames}, {"grows", grows}, {"bench", bench}};
     for (auto& t : all) {
         if (argc > 1 && std::strcmp(argv[1], t.n)) continue;
         std::printf("%s\n", t.n);

@@ -129,6 +129,7 @@ void Play::start(u32 seed, Mode m) {
     fighting = mode == REPAIR;
     if (mode == ENDLESS) Fight::load();
     due = std::max(5, (b.level + 4) / 5 * 5);
+    turns.start(seed); coming = test::value("meet", 0) ? test::value("meet", 0) - 1 : turns.next();
     if (fighting) { foe.start((BossKind)which, seed); foe.prepare(b); }
     else if (m == ENDLESS) b.base = START, b.ramp = SWIM;
     else b.ramp = 62;                                         // a long swim gets faster gently; three minutes do not have the time
@@ -136,6 +137,7 @@ void Play::start(u32 seed, Mode m) {
     if (const int k = test::value("gift", 0)) b.next[0].toy = (u8)k;     // the first piece carries one
     if (const int n = test::value("layers", 0)) for (int x = 0; x < W; x++) for (int y = H - n; y < H; y++) b.put(x, y, (u8)(1 + ((H - 1 - y) / 16 + (x < 8 ? 2 : 0)) % 4));      // from wall to wall, not quite joined
     if (test::value("bare", 0)) for (int x = 0; x < W; x++) for (int y = H - 40; y < H; y++) b.put(x, y, y == H - 40 && x > 8 ? 2 + x / 40 : 1);       // about to be emptied to the last grain
+    b.score = test::value("score", 0);
     b.grains = test::value("gone", 0);                                 // this much has already been drained
     if (const int k = m == LESSON ? 0 : test::value("toy", 0)) {       // 1-3: two lie in a heap; 4: a net and a plug about to be won together; 11-13: one alone
         const int low = k > 3 ? 20 : 0;
@@ -165,7 +167,7 @@ void Play::start(u32 seed, Mode m) {
     clock = 0;
 }
 
-void Play::leave() { if (mode != LESSON) bank(b), settle(); }               // before the board is wiped: what was drained counts, finished or not
+void Play::leave() { if (mode != LESSON) deepest(), bank(b), settle(); }               // before the board is wiped: what was drained counts, finished or not
 
 void Play::host() {
     below->guest = &fight;
@@ -175,7 +177,8 @@ void Play::host() {
 void Play::meet() {
     met = b.level;
     due = (b.level / 5 + 1) * 5;
-    which = (b.level / 5 + BOSSES - 1) % BOSSES;
+    which = coming;
+    coming = turns.next();
     fighting = true;
     for (int i = 0; i < b.ntoys; i++) tank.carryOff(b.toys[i].kind, b.toys[i].color, b.toys[i].x, b.toys[i].y - RIM);      // it takes the toys with it
     for (int i = 0; i < 3; i++) if (b.next[i].toy) tank.carryOff(b.next[i].toy, b.next[i].color, 174, 38 + i * 37);
@@ -198,8 +201,11 @@ void Play::part() {
     tank.hush();
 }
 
+void Play::deepest() { if (mode == ENDLESS && b.ticks) save.deepest = std::max<s32>(save.deepest, b.level); }
+
 void Play::end() {
     ended = 1;
+    deepest();
     if (!fixed()) snd::play(mode == TIMED && !b.over ? SFX_WHISTLE : SFX_OVER);
     snd::song(SONG_NONE);
     if (fighting) { foe.upright(b); tank.upside = false; }
@@ -336,7 +342,7 @@ void Play::update(u32 down, u32 held) {
             fight.update(foe, b, (b.over && foe.phase < Boss::LAST) || foe.going);
             if (mode == ENDLESS && foe.phase == Boss::BEATEN && !b.over) {
                 if (!foe.going && !paid) {                            // repaired: that is worth something, too
-                    paid = true;
+                    paid = true; game.fixed |= 1 << which;
                     b.score += 5000;
                     if (!(save.fixed & 1 << which)) { save.fixed |= (u16)(1 << which); storeSave(); }
                 }
@@ -402,7 +408,7 @@ void Play::update(u32 down, u32 held) {
     tally.update(foe, fighting && !foe.going && !b.over && (fight.ready() || foe.hits), mode == ENDLESS, b.level, b.brim ? .93f + .02f * std::sin(clock * .12f) : (b.depth() % 3600) / 3600.f);
     {
         const bool here = fighting && mode == ENDLESS && !foe.going, near_ = mode == ENDLESS && !fighting && b.level >= due - 1;
-        const int who = b.over || ended || !(here || near_) ? -1 : here ? which : (due / 5 + BOSSES - 1) % BOSSES;
+        const int who = b.over || ended || !(here || near_) ? -1 : here ? which : coming;
         below->omen.update(who, who < 0 ? 0 : here ? met : due, here || b.level >= due ? 1 : .56f + .40f * (b.depth() % 3600) / 3600.f, here);
     }
     below->needle += ((b.depth() % 3600) / 3600.f - below->needle) * .12f;
@@ -453,14 +459,17 @@ void Play::drawTop(int eye, bool paused) {
     const bool big = b.score < 10000;
     static char last[8];
     static u8 hop[8];
-    float dx = 119;
+    float need = 0;                                                         // a million and more: smaller, so that it stays on its plate
+    for (const char* q = s; *q; q++) need += *q == ',' ? 3 : 9.5f;
+    const float small = big ? 1 : std::min(1.f, 67 / need);
+    float dx = small < 1 ? 120 : 119;
     for (int i = (int)std::strlen(s) - 1, k = 0; i >= 0; i--) {
         const char one[2] = {s[i], 0};
-        if (s[i] == ',') { dx -= big ? 4 : 3; if (!big) gfx::text(FONT_NUMBER, one, dx, 104, NAVY); continue; }
-        const float cell = big ? 15 : 9.5f;
-        if (k < 8) { if (last[k] != s[i]) { last[k] = s[i]; if (!hop[k]) hop[k] = 7; } if (hop[k]) hop[k]--; }
+        if (s[i] == ',') { dx -= big ? 4 : 3 * small; if (!big) gfx::text(FONT_NUMBER, one, dx, 104 + 6 * (1 - small), NAVY, 0, small); continue; }
+        const float cell = big ? 15 : 9.5f * small;
+        if (k < 8) { if (last[k] != s[i]) { last[k] = s[i]; if (!hop[k]) hop[k] = 7; } if (hop[k] && !eye) hop[k]--; }
         dx -= cell;
-        gfx::text(big ? FONT_HEAD : FONT_NUMBER, one, std::floor(dx + (cell - gfx::width(big ? FONT_HEAD : FONT_NUMBER, one)) / 2 + .5f), (big ? 99 : 104) - (k < 8 ? hop[k] / 3 : 0), NAVY);
+        gfx::text(big ? FONT_HEAD : FONT_NUMBER, one, std::floor(dx + (cell - gfx::width(big ? FONT_HEAD : FONT_NUMBER, one, small)) / 2 + .5f), (big ? 99 : 104 + 6 * (1 - small)) - (k < 8 ? hop[k] / 3 : 0), NAVY, 0, small);
         k++;
     }
     char* n = s;
@@ -481,7 +490,7 @@ void Play::drawTop(int eye, bool paused) {
         // the depth plate drops and swings back when it changes
         static int shown = 1, turn = 0;
         if (shown != b.level) { if (b.level > shown) turn = 40; shown = b.level; }
-        if (turn) turn--;
+        if (turn && !eye) turn--;                                         // once a frame, however many eyes look
         const float u = turn / 40.f, k = turn ? std::fabs(std::cos(u * u * (float)M_PI * 2.5f)) : 1;
         const Omen& o = below->omen;                                      // a skull while somebody is here
         const float room = 1 - std::clamp(o.board * 3, 0.f, 1.f);
@@ -491,7 +500,8 @@ void Play::drawTop(int eye, bool paused) {
         if (room > .02f) gfx::text(FONT_HEAD, n, 86, 161 - 11 * std::max(.15f, k * room), NAVY, .5f, std::max(.15f, k * room));
         o.skull(74, 149);
     }
-    commas(s, b.grains); gfx::text(FONT_NUMBER, s, 347, 171, NAVY, 1);
+    commas(s, b.grains);
+    { const float k = std::min(1.f, 66 / gfx::width(FONT_NUMBER, s)); gfx::text(FONT_NUMBER, s, 347, 171 + 6 * (1 - k), NAVY, 1, k); }
     gfx::shake(0);
     wall->flags(clock, fighting ? fight.gravity() : 0);                                                     // strung between the walls: a slam does not shake them
     gfx::shake(tank.jolt);

@@ -3,6 +3,7 @@
 #include "board.h"
 #include "purse.h"
 #include <algorithm>
+#include <bit>
 #include <cstring>
 
 namespace club {
@@ -13,6 +14,8 @@ enum Badge : u8 {
     RIPPLE, WAVE, GASP, SPOTLESS, POCKETS, TOOLBOX,           // hands
     FIX0, FIX1, FIX2, FIX3, FIX4, FIX5,                       // repairs, in the order of the bosses
     BEAT0, BEAT1, BEAT2, BONEDRY, NOTHANKS, SHARED,           // versus
+    FIX6, FIX7, FIX8, HANDY, REGULAR, EGGTIMER,               // odd jobs
+    TRENCH, BAREHANDS, TIDE, SPLOSH, UNTOUCHED, SEABED,       // the hard ones: each wins you something to wear or to shout
     BADGES
 };
 struct Text { const char *name, *how; };
@@ -20,14 +23,27 @@ constexpr Text BADGE[BADGES] = {
     {"FIRST DROP", "DRAIN SAND ONCE."}, {"BATHTUB", "DRAIN 100,000 IN ALL."}, {"WHOLE POOL", "DRAIN 1,000,000 IN ALL."}, {"BIG FLUSH", "DRAIN 3,000 AT ONCE."}, {"DEEP END", "REACH DEPTH 5 IN ENDLESS."}, {"NIGHT SHIFT", "REACH DEPTH 10 IN ENDLESS."},
     {"RIPPLE", "MAKE A CHAIN OF 3."}, {"WAVE", "MAKE A CHAIN OF 5."}, {"LAST GASP", "DRAIN WITH SAND AT THE VERY TOP."}, {"SPOTLESS", "EMPTY THE WHOLE TANK."}, {"NO POCKETS", "REACH DEPTH 3 WITHOUT HOLD."}, {"TOOLBOX", "PLUG, NET AND DYE IN ONE GAME."},
     {"HOSE", "REPAIR THE VACUUM."}, {"SHOWER", "REPAIR THE SHOWER."}, {"TUBES", "REPAIR THE TUBES."}, {"ARM", "REPAIR THE ARM."}, {"ROPE", "REPAIR THE ROPE."}, {"PIPES", "REPAIR THE PIPES."},
-    {"PADDLER", "BEAT THE PADDLER."}, {"SWIMMER", "BEAT THE SWIMMER."}, {"CHAMPION", "BEAT THE CHAMPION."}, {"BONE DRY", "WIN WITH NO BUCKET ON YOU."}, {"NO THANKS", "DRAIN A BUCKET AWAY."}, {"SHARED POOL", "FINISH A MATCH WITH A PERSON."}};
+    {"PADDLER", "BEAT THE PADDLER."}, {"SWIMMER", "BEAT THE SWIMMER."}, {"CHAMPION", "BEAT THE CHAMPION."}, {"BONE DRY", "WIN WITH NO BUCKET ON YOU."}, {"NO THANKS", "DRAIN A BUCKET AWAY."}, {"SHARED POOL", "FINISH A MATCH WITH A PERSON."},
+    {"ROLLER", "REPAIR THE ROLLER."}, {"HEATER", "REPAIR THE HEATER."}, {"HANDS", "REPAIR THE HANDS."}, {"HANDYMAN", "REPAIR 3 PARTS IN ONE ENDLESS."}, {"REGULAR", "FINISH THE PLAN ON 10 DAYS."}, {"EGG TIMER", "DRAIN 40,000 IN 3 MIN."},
+    {"THE TRENCH", "REACH DEPTH 25 IN ENDLESS."}, {"BARE HANDS", "REACH DEPTH 12 WITHOUT HOLD."}, {"SEVENTH WAVE", "MAKE A CHAIN OF 7."}, {"SPLOSH", "DRAIN 6,000 AT ONCE."}, {"UNTOUCHED", "BEAT THE CHAMPION, NO BUCKETS."}, {"SEA BED", "DRAIN 5,000,000 IN ALL."}};
+// What only a badge gets you, or something that has none. The kiosk shows it all the same, and says how.
+struct Prize { int thing; int badge; const char* how; };
+constexpr Prize PRIZE[] = {
+    {locker::FIRST[locker::HEAD] + 7, -1, "WIN 10 MATCHES"}, {locker::FIRST[locker::TOWELS] + 7, -1, "FINISH ALL REPAIRS"},
+    {locker::FIRST[locker::SUITS] + 11, TRENCH, "REACH DEPTH 25"}, {locker::FIRST[locker::EYES] + 5, BAREHANDS, "DEPTH 12 WITHOUT HOLD"}, {locker::FIRST[locker::TOWELS] + 16, TIDE, "MAKE A CHAIN OF 7"},
+    {locker::FIRST[locker::SHOUTS] + 6, SPLOSH, "DRAIN 6,000 AT ONCE"}, {locker::FIRST[locker::ALONG] + 8, UNTOUCHED, "BEAT CHAMPION, NO BUCKETS"}, {locker::FIRST[locker::SUITS] + 10, SEABED, "DRAIN 5,000,000 IN ALL"}};
+constexpr int prizeOf(int badge) { for (const Prize& p : PRIZE) if (p.badge == badge) return p.thing; return -1; }
+constexpr const char* howTo(int thing) { for (const Prize& p : PRIZE) if (p.thing == thing) return p.how; return ""; }
+constexpr bool allWon() { for (int i = 0; i < locker::THINGS; i++) if (!locker::COST[i].a != (howTo(i)[0] != 0)) return false; return true; }
+static_assert(allWon(), "whatever has no price has to say how to get it");
 
 // Six more that nobody is told about. Each comes from doing something odd, and with each goes a hat that is not for sale.
 enum Secret : u8 { SULK, STILL, SPILT, DRYRUN, ONECOLOR, THREE, SECRETS };
 constexpr Text SECRET[SECRETS] = {{"SULK", "POKED UNTIL IT TURNED ITS BACK."}, {"STILL WATER", "LEFT ALONE FOR TWO MINUTES."}, {"SPILT", "HELD ON ITS SIDE."},
     {"DRY RUN", "25 PIECES AND NOT ONE DRAIN."}, {"ONE COLOUR", "THREE DRAINS, ALL ONE COLOUR."}, {"THREE BUCKETS", "HIT BY THREE AND STILL WON."}};
 constexpr const char* ODDHAT[SECRETS] = {"RAIN CLOUD", "SNAIL", "HOURGLASS", "HAIR TOWEL", "PAINT TIN", "BUCKET STACK"};
-static_assert((int)SECRETS == locker::ODD && BADGES + (int)SECRETS <= 32);
+static_assert((int)SECRETS == locker::ODD);
+constexpr int OLD = 24;                            // so many badges there were at first: theirs are the low bits, the secrets lie over them, and what came later has a word of its own
 
 enum Kind : u8 { ENDLESS, TIMED, REPAIR, VERSUS };
 
@@ -89,22 +105,30 @@ inline int taskOf(u32 day, int part) {
 constexpr int colorOf(u32 day) { return 1 + (int)(mix(day * 31 + 5) % 4); }      // what it pays in
 
 struct News { enum What : u8 { BADGE, TASK, CARD, THING, SECRET } what; u8 which; };
-struct Report { News n[BADGES + (int)SECRETS + 8]; int count = 0; void add(News::What w, int k) { if (count < (int)(sizeof n / sizeof *n)) n[count++] = {w, (u8)k}; } };
+struct Report { News n[BADGES + (int)SECRETS + 16]; int count = 0; void add(News::What w, int k) { if (count < (int)(sizeof n / sizeof *n)) n[count++] = {w, (u8)k}; } };
 
 struct Kept {                                          // lies in the save as it is
-    u32 badges, fresh;                                 // a bit for each; fresh: not yet looked at on the towel
+    u32 badges, fresh;                                 // a bit for each, see OLD; fresh: not yet looked at on the towel
     u32 day;                                           // the day the plan below is for
     s32 done[PARTS];
     u8 paid, holes, cards, spare;                      // a bit for each part that is paid; holes in the card; cards filled so far, 255 at most
     u16 days, unused;                                  // days finished in all
-    u32 later[8];
+    u32 more, moreFresh;                               // the badges from OLD on
+    u32 later[6];
 
-    bool has(int b) const { return badges >> b & 1; }
+    // b: a badge, or BADGES and a secret
+    static u32 bitOf(int b) { return 1u << (b < OLD ? b : b < BADGES ? b - OLD : b - BADGES + OLD); }
+    static bool newer(int b) { return b >= OLD && b < BADGES; }
+    bool has(int b) const { return (newer(b) ? more : badges) & bitOf(b); }
+    bool isFresh(int b) const { return (newer(b) ? moreFresh : fresh) & bitOf(b); }
+    bool anyFresh() const { return fresh || moreFresh; }
+    void looked() { fresh = moreFresh = 0; }
+    void set(int b) { (newer(b) ? more : badges) |= bitOf(b); (newer(b) ? moreFresh : fresh) |= bitOf(b); }
     int count() const { int n = 0; for (int i = 0; i < BADGES; i++) n += has(i); return n; }
     int goal(int part) const { return TASK[taskOf(day, part)].goal; }
     bool finished() const { return (paid & 7) == 7; }
     void tidy() {
-        badges &= (1u << (BADGES + (int)SECRETS)) - 1; fresh &= badges;
+        badges &= (1u << (OLD + (int)SECRETS)) - 1; fresh &= badges; more &= (1u << (BADGES - OLD)) - 1; moreFresh &= more;
         for (int p = 0; p < PARTS; p++) done[p] = std::clamp<s32>(done[p], 0, goal(p));
         paid &= 7; holes = (u8)std::min<int>(holes, HOLES - 1);
         for (int p = 0; p < PARTS; p++) if (paid >> p & 1) done[p] = goal(p);
@@ -115,11 +139,11 @@ struct Kept {                                          // lies in the save as it
         for (s32& x : done) x = 0;
         return true;
     }
-    void sew(int b, Report& r) { if (!has(b)) { badges |= 1u << b; fresh |= 1u << b; r.add(News::BADGE, b); } }
-    u32 secrets() const { return badges >> BADGES; }
+    void sew(int b, Report& r) { if (!has(b)) { set(b); r.add(News::BADGE, b); } }
+    u32 secrets() const { return badges >> OLD; }
     bool find(int s, locker::Kept& purse, Report& r) {      // and it puts the hat on at once
         if (s < 0 || s >= SECRETS || has(BADGES + s)) return false;
-        badges |= 1u << (BADGES + s); fresh |= 1u << (BADGES + s);
+        set(BADGES + s);
         purse.found |= (u8)(1 << s); purse.odd = 0; purse.put(s);
         r.add(News::SECRET, s);
         return true;
@@ -158,6 +182,10 @@ inline Report settle(Kept& k, locker::Kept& purse, Game& g, const Known& w) {
         if (g.clears || g.sand()) k.sew(DROP, r);
         if (g.kind == ENDLESS && g.level >= 5) k.sew(DEEPEND, r);
         if (g.kind == ENDLESS && g.level >= 10) k.sew(NIGHT, r);
+        if (g.kind == ENDLESS && g.level >= 25) k.sew(TRENCH, r);
+        if (g.kind == ENDLESS && g.level >= 12 && !g.holds) k.sew(BAREHANDS, r);
+        if (g.kind == ENDLESS && std::popcount((unsigned)g.fixed) >= 3) k.sew(HANDY, r);
+        if (g.kind == TIMED && g.sand() >= 40000) k.sew(EGGTIMER, r);
         if (g.gasp) k.sew(GASP, r);
         if (g.bare) k.sew(SPOTLESS, r);
         if (g.kind == ENDLESS && g.level >= 3 && !g.holds) k.sew(POCKETS, r);
@@ -165,6 +193,7 @@ inline Report settle(Kept& k, locker::Kept& purse, Game& g, const Known& w) {
         if (g.kind == VERSUS) {
             if (g.won && g.skill >= 0 && g.skill < 3) k.sew(BEAT0 + g.skill, r);
             if (g.won && !g.tipped) k.sew(BONEDRY, r);
+            if (g.won && !g.tipped && g.skill == 2) k.sew(UNTOUCHED, r);
             if (g.refused) k.sew(NOTHANKS, r);
             if (g.ended && g.person) k.sew(SHARED, r);
             if (g.won && g.tipped >= 3) k.find(THREE, purse, r);
@@ -196,17 +225,22 @@ inline Report settle(Kept& k, locker::Kept& purse, Game& g, const Known& w) {
     if (w.drained > 0) k.sew(DROP, r);
     if (w.drained >= 100000) k.sew(BATHTUB, r);
     if (w.drained >= 1000000) k.sew(WHOLEPOOL, r);
+    if (w.drained >= 5000000) k.sew(SEABED, r);
+    if (k.days >= 10) k.sew(REGULAR, r);
     if (std::max<int>(w.biggest, g.biggest) >= 3000) k.sew(FLUSH, r);
+    if (std::max<int>(w.biggest, g.biggest) >= 6000) k.sew(SPLOSH, r);
     if (std::max<int>(w.chain, g.chain) >= 3) k.sew(RIPPLE, r);
     if (std::max<int>(w.chain, g.chain) >= 5) k.sew(WAVE, r);
-    for (int i = 0; i < 6; i++) if (w.fixed >> i & 1) k.sew(FIX0 + i, r);
+    if (std::max<int>(w.chain, g.chain) >= 7) k.sew(TIDE, r);
+    for (int i = 0; i < 9; i++) if (w.fixed >> i & 1) k.sew(i < 6 ? FIX0 + i : FIX6 + i - 6, r);
     auto give = [&](int thing) { if (!purse.has(thing)) purse.get(thing), r.add(News::THING, thing); };
     if (w.wins >= 10) give(WINCAP);
     if ((w.fixed & 63) == 63) give(FIXTOWEL);
+    for (const Prize& p : PRIZE) if (p.badge >= 0 && k.has(p.badge)) give(p.thing);
     return r;
 }
 // How far a badge is, for those that count something: 0 to `of`; of is 0 for the rest.
-inline void toward(int b, const Known& w, int& now, int& of) {
+inline void toward(int b, const Known& w, int days, int& now, int& of) {
     now = of = 0;
     switch (b) {
     case BATHTUB: now = w.drained; of = 100000; break;
@@ -214,6 +248,10 @@ inline void toward(int b, const Known& w, int& now, int& of) {
     case FLUSH: now = w.biggest; of = 3000; break;
     case RIPPLE: now = w.chain; of = 3; break;
     case WAVE: now = w.chain; of = 5; break;
+    case TIDE: now = w.chain; of = 7; break;
+    case SPLOSH: now = w.biggest; of = 6000; break;
+    case SEABED: now = w.drained; of = 5000000; break;
+    case REGULAR: now = days; of = 10; break;
     default: break;
     }
     now = std::min(now, of);

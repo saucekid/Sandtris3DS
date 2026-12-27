@@ -12,8 +12,15 @@ normal build needs none of this.
 
 What the HOME Menu asks for, from ports that were tried on a console:
 - at most 512 KB, model and animation both called COMMON;
-- top-level rigid meshes, each with its own track. Skinned meshes and parents without a mesh have hung the menu;
-- the menu turns a banner once every 10 s about the vertical through the origin, so every track turns the other way.
+- every mesh names its bone, and every name is found through its table's tree. pycgfx leaves the first out, and that alone has crashed
+  the menu (ankushKun/3dsDL, daaaaavia/CBC-for-YANBF);
+- rigid meshes, each on a bone with tracks for place, turn and size. Nothing shrinks to nearly nothing. Few of them: logos that are known
+  to work have up to about 16, while up to 8,500 triangles in one mesh are fine (Ryan3DSMods/Sims3DS). Where more has to move, up to seven
+  bones share a mesh and every corner belongs to one of them (pokeplatinum-3ds);
+- pictures on a multiple of 128 bytes;
+- the menu turns a banner once every 10 s about the vertical through the origin. One bone without a mesh, "turn", goes the other way and
+  carries everything else (as in GabeSud0/pokeplatinum-3ds, seen on a New 3DS XL).
+checked() refuses a file that breaks one of these.
 Only movement and rotation are animated. A part that should be gone waits below the picture.
 """
 import argparse
@@ -426,11 +433,11 @@ GLINTS = [(across(0) - 1.9, 7.4), (across(0) + 1.8, 1.2), (across(1) + .2, 7.6),
 
 
 def tracks(name):
-    """The same against the menu's own turn, ready for the bones."""
+    """The same for the bones. "turn" carries them all against the menu's own turn."""
+    if name == 'turn':
+        return {'rot_y': 2 * np.pi * np.arange(FRAMES + 1) / FRAMES}
     x, y, z, tilt, yaw = motion(name)
-    a = 2 * np.pi * np.arange(FRAMES + 1) / FRAMES
-    return {'pos_x': x * np.cos(a) + z * np.sin(a), 'pos_y': y, 'pos_z': -x * np.sin(a) + z * np.cos(a),
-            'rot_x': tilt, 'rot_y': yaw + a, 'rot_z': np.zeros_like(a)}
+    return {'pos_x': x, 'pos_y': y, 'pos_z': z, 'rot_x': tilt, 'rot_y': yaw, 'rot_z': np.zeros(FRAMES + 1)}
 
 
 def keys(v, eps):
@@ -468,7 +475,8 @@ def build():
 
 
 # ---- out through pycgfx
-def gltf(parts, tex):
+def gltf(parts, tex, groups=None):
+    """groups: lists of up to seven parts that share a mesh. Without them each part is a mesh."""
     buf, views, accs = bytearray(), [], []
 
     def acc(a, kind, ctype=5126, target=None):
@@ -480,26 +488,43 @@ def gltf(parts, tex):
                      'min': np.atleast_1d(a.min(0)).tolist(), 'max': np.atleast_1d(a.max(0)).tolist()})
         return len(accs) - 1
     ti = acc(np.array([0, FRAMES / 60], 'f4'), 'SCALAR')
+    size = acc(np.ones((2, 3), 'f4'), 'VEC3')
     still, level = acc(np.zeros((2, 3), 'f4'), 'VEC3'), acc(np.array([[0, 0, 0, 1]] * 2, 'f4'), 'VEC4')
-    meshes, nodes, channels = [], [], []
-    for k, part in enumerate(parts):
-        p, n, t, i = part.arrays()
+    meshes, channels = [], [{'sampler': 1, 'target': {'node': 0, 'path': 'rotation'}}]
+    nodes = [{'name': 'turn', 'rotation': [0, .02, 0, .9998], 'children': list(range(1, len(parts) + 1))}]
+    skins = []
+
+    def mesh(name, p, n, t, i, more={}):
         assert len(p) < 65536
-        meshes.append({'name': part.name, 'primitives': [{'attributes': {
-            'POSITION': acc(p, 'VEC3', target=34962), 'NORMAL': acc(n, 'VEC3', target=34962), 'TEXCOORD_0': acc(t, 'VEC2', target=34962)},
+        meshes.append({'name': name, 'primitives': [{'attributes': {
+            'POSITION': acc(p, 'VEC3', target=34962), 'NORMAL': acc(n, 'VEC3', target=34962), 'TEXCOORD_0': acc(t, 'VEC2', target=34962), **more},
             'indices': acc(i.astype('u2').ravel(), 'SCALAR', 5123, 34963), 'material': 0}]})
+        return len(meshes) - 1
+    for k, part in enumerate(parts):
         # a place that is not zero: pycgfx marks a zero as fixed. The tracks below replace it
-        nodes.append({'name': part.name, 'mesh': k, 'translation': [.01, .01, .01], 'rotation': [0, .02, 0, .9998]})
-        channels += [{'sampler': 0, 'target': {'node': k, 'path': 'translation'}}, {'sampler': 1, 'target': {'node': k, 'path': 'rotation'}}]
+        nodes.append({'name': part.name, **({} if groups and any(part in g for g in groups) else {'mesh': mesh(part.name, *part.arrays())}), 'translation': [.01, .01, .01], 'rotation': [0, .02, 0, .9998]})
+        channels += [{'sampler': i, 'target': {'node': k + 1, 'path': c}} for i, c in enumerate(('translation', 'rotation', 'scale'))]
+    for g, group in enumerate(groups or []):
+        assert len(group) <= 7
+        a = [part.arrays() for part in group]
+        at = np.cumsum([0] + [len(v[0]) for v in a])
+        joint = np.zeros((at[-1], 4), 'u1')
+        for k in range(len(group)):
+            joint[at[k]:at[k + 1], 0] = k
+        more = {'JOINTS_0': acc(joint, 'VEC4', 5121), 'WEIGHTS_0': acc(np.tile(np.array([1, 0, 0, 0], 'f4'), (at[-1], 1)), 'VEC4')}
+        skins.append({'joints': [1 + parts.index(part) for part in group], 'inverseBindMatrices': acc(np.tile(np.eye(4, dtype='f4').ravel(), (len(group), 1)), 'MAT4')})
+        nodes.append({'name': 'group%d' % g, 'skin': g, 'mesh': mesh('group%d' % g, *(np.concatenate([v[c] for v in a]) for c in range(3)),
+                      np.concatenate([v[3] + at[k] for k, v in enumerate(a)]), more)})
+        nodes[0]['children'].append(len(nodes) - 1)
     png = io.BytesIO()
     tex.save(png, 'PNG')
     data = lambda b: 'data:application/octet-stream;base64,' + base64.b64encode(bytes(b)).decode()
-    return {'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}], 'nodes': nodes, 'meshes': meshes,
+    return {'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': nodes, 'meshes': meshes, **({'skins': skins} if skins else {}),
             'materials': [{'name': 'tank', 'doubleSided': False, 'pbrMetallicRoughness': {
                 'baseColorTexture': {'index': 0}, 'metallicFactor': 0, 'roughnessFactor': .5}}],
             'textures': [{'source': 0}], 'images': [{'name': 'tank', 'uri': data(png.getvalue())}], 'samplers': [], 'accessors': accs,
             'bufferViews': views, 'buffers': [{'byteLength': len(buf), 'uri': data(buf)}],
-            'animations': [{'name': 'move', 'samplers': [{'input': ti, 'output': o, 'interpolation': 'LINEAR'} for o in (still, level)],
+            'animations': [{'name': 'move', 'samplers': [{'input': ti, 'output': o, 'interpolation': 'LINEAR'} for o in (still, level, size)],
                             'channels': channels}]}
 
 
@@ -531,7 +556,64 @@ def pictures(raw):
     return out
 
 
-def convert(parts, tex, pycgfx, work):
+def lost(table):
+    """Names the console would not find: it goes down the table's tree by the bits of the name."""
+    nodes, out = table.dict.nodes, []
+
+    def bit(name, k):
+        name = name.encode()
+        return k // 8 < len(name) and name[k // 8] >> (k & 7) & 1
+    ref = lambda k: float('inf') if k == 0 else nodes[k].refbit
+    for n in nodes[1:]:
+        a, b = 0, nodes[0].left_index
+        while ref(a) > ref(b):
+            a, b = b, nodes[b].right_index if bit(n.name, nodes[b].refbit) else nodes[b].left_index
+        if nodes[b] is not n:
+            out.append(n.name)
+    return out
+
+
+def checked(cg, raw):
+    """What logos that froze a real HOME Menu had wrong."""
+    model, anim = cg.data.models['COMMON'], cg.data.skeletal_animations['COMMON'].member_animations_data
+    bones = list(model.skeleton.bones)
+    meshes = model.meshes.data.contents
+    for table in (cg.data.models, cg.data.textures, cg.data.lookup_tables, cg.data.lights, cg.data.scenes, cg.data.skeletal_animations, model.skeleton.bones,
+                  model.materials, model.animation_group_descriptions, anim, *(model.animation_group_descriptions[k].members for k in model.animation_group_descriptions)):
+        assert not lost(table), ('not found by name', lost(table))
+    assert len({m.name for m in meshes}) == len(meshes) and all(m.mesh_node_name in bones for m in meshes), 'a mesh without its bone'
+    for m in meshes:
+        s = model.shapes.data.contents[m.shape_index]
+        p = s.primitive_sets.data.contents[0]
+        uses = p.related_bones.data.contents
+        assert bones[uses[0]] == m.mesh_node_name
+        streams = s.vertex_attributes.data.contents
+        n = {len(v.vertex_stream_data) // (4 if v.format_type == 5126 else 1) // v.components_count for v in streams}
+        if len(streams) == 3:
+            assert p.skinning_mode == 0 and len(uses) == 1
+        else:
+            of = np.frombuffer(bytes(streams[3].vertex_stream_data), 'u1').reshape(-1, 4)
+            assert p.skinning_mode == 2 and len(uses) <= 8 and of[:, 0].min() == 1 and of[:, 0].max() == len(uses) - 1, (m.name, 'a corner without its bone')
+            assert (np.frombuffer(bytes(streams[4].vertex_stream_data), 'f4').reshape(-1, 4) == (1, 0, 0, 0)).all()
+        faces = np.frombuffer(bytes(p.primitives.data.contents[0].index_streams.data.contents[0].face_data), 'u2')
+        assert len(n) == 1 and faces.max() < min(n) and len(faces) % 3 == 0, (m.name, 'a corner that is not there')
+        assert all(np.isfinite(np.frombuffer(bytes(v.vertex_stream_data), 'f4')).all() for v in streams if v.format_type == 5126)
+    for name in anim:
+        for c in ('pos_x', 'pos_y', 'pos_z', 'rot_x', 'rot_y', 'rot_z', 'scale_x', 'scale_y', 'scale_z'):
+            curve = getattr(anim[name], c)
+            if name == 'turn' and c[:3] != 'rot':
+                continue
+            f = [k.frame for k in curve.segments[0].keys]
+            assert f[0] == 0 and f[-1] == FRAMES and all(b - a >= 1 for a, b in zip(f, f[1:])), (name, c, f[:3], f[-3:])
+            assert c[0] != 's' or min(k.value for k in curve.segments[0].keys) > .3
+    where = pictures(raw)
+    assert where and not any(w % 128 for w in where), where
+    if len(raw) > LIMIT:
+        raise SystemExit('banner3d: %d bytes, the HOME Menu takes %d' % (len(raw), LIMIT))
+    print('checked: %d bones, %d meshes, every name found' % (len(bones), len(meshes)))
+
+
+def convert(parts, tex, pycgfx, work, groups=None):
     sys.path.insert(0, pycgfx)
     sys.dont_write_bytecode = True
     import gltflib
@@ -541,10 +623,17 @@ def convert(parts, tex, pycgfx, work):
     straight(StringTable)
     path = os.path.join(work, 'banner.gltf')
     with open(path, 'w') as f:
-        json.dump(gltf(parts, tex), f)
+        json.dump(gltf(parts, tex, groups), f)
     cg = conv.convert_gltf(gltflib.GLTF.load(path, load_file_resources=True))
     colour = cg.data.models['COMMON'].materials['tank'].material_color
     colour.ambient, colour.diffuse = ColorFloat(AMBIENT, AMBIENT, AMBIENT, 1), ColorFloat(1 - AMBIENT, 1 - AMBIENT, 1 - AMBIENT, 1)
+    model = cg.data.models['COMMON']
+    model.skeleton.bones.dict.regenerate()
+    bones = list(model.skeleton.bones)
+    for m in model.meshes.data.contents:
+        shape = model.shapes.data.contents[m.shape_index]
+        m.mesh_node_name = bones[shape.primitive_sets.data.contents[0].related_bones.data.contents[0]]
+        m.name = shape.name = m.mesh_node_name + '_tank'
     anim = cg.data.skeletal_animations['COMMON']
     count = 0
     for name in anim.member_animations_data:
@@ -557,10 +646,7 @@ def convert(parts, tex, pycgfx, work):
             curve.segments[0].keys = [StepLinear64Key(*p) for p in k]
             count += len(k)
     raw = conv.write(cg)
-    where = pictures(raw)
-    assert where and not any(w % 128 for w in where), where
-    if len(raw) > LIMIT:
-        raise SystemExit('banner3d: %d bytes, the HOME Menu takes %d' % (len(raw), LIMIT))
+    checked(cg, raw)
     return cg, raw, count
 
 
@@ -570,7 +656,7 @@ def shot(args):
     W, H = 400 * scale, 240 * scale
     im = np.ones((H, W, 3)) * np.linspace(238, 214, H)[:, None, None]
     depth = np.full((H, W), 1e9)
-    a = -2 * np.pi * frame / FRAMES
+    a = np.interp(frame, *curves['turn']['rot_y']) - 2 * np.pi * frame / FRAMES
     ry = lambda t: np.array([[math.cos(t), 0, math.sin(t)], [0, 1, 0], [-math.sin(t), 0, math.cos(t)]])
     rx = lambda t: np.array([[1, 0, 0], [0, math.cos(t), -math.sin(t)], [0, math.sin(t), math.cos(t)]])
     f = 1 / math.tan(math.radians(15)) * H / 2
@@ -611,17 +697,24 @@ def shot(args):
 def converted(cg):
     """Meshes and tracks read back out of what was converted."""
     model = cg.data.models['COMMON']
+    bones = list(model.skeleton.bones)
     meshes, curves = {}, {}
     for m in model.meshes.data.contents:
         shape = model.shapes.data.contents[m.shape_index]
-        a = [np.frombuffer(bytes(v.vertex_stream_data), 'f4').reshape(-1, v.components_count) for v in shape.vertex_attributes.data.contents]
+        a = [np.frombuffer(bytes(v.vertex_stream_data), 'f4' if v.format_type == 5126 else 'u1').reshape(-1, v.components_count)
+             for v in shape.vertex_attributes.data.contents]
+        uses = shape.primitive_sets.data.contents[0].related_bones.data.contents
         s = shape.primitive_sets.data.contents[0].primitives.data.contents[0].index_streams.data.contents[0]
-        by = {k.shape[1]: k for k in a}
-        meshes[m.name.split('_')[0]] = (a[0], a[1], by[2], np.frombuffer(bytes(s.face_data), 'u2').reshape(-1, 3))
+        tri = np.frombuffer(bytes(s.face_data), 'u2').reshape(-1, 3)
+        if len(a) == 3:
+            meshes[m.mesh_node_name] = (a[0], a[1], a[2], tri)
+        else:
+            for k in range(1, len(uses)):
+                meshes[bones[uses[k]]] = (a[0], a[1], a[2], tri[a[3][tri[:, 0], 0] == k])
     anim = cg.data.skeletal_animations['COMMON'].member_animations_data
     for name in anim:
         curves[name] = {c: list(zip(*((k.frame, k.value) for k in getattr(anim[name], c).segments[0].keys)))
-                        for c in ('pos_x', 'pos_y', 'pos_z', 'rot_x', 'rot_y', 'rot_z')}
+                        for c in (('rot_y',) if name == 'turn' else ('pos_x', 'pos_y', 'pos_z', 'rot_x', 'rot_y', 'rot_z'))}
     return meshes, curves
 
 

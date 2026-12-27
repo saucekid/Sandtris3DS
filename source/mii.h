@@ -37,7 +37,8 @@ public:
     enum Mood { IDLE, LOOK, CHEER, BRACE, POINT, SMUG, SET };        // SET: on the block's edge, waiting for the start
     bool make(const MiiParts& p, const MiiLook& l);
     void mood(Mood m) { want = m; }
-    enum Act { WAVE, CLAP, SHRUG, FLEX, DISCO, LAUGH, BOW, SWIM };
+    enum Act { WAVE, CLAP, SHRUG, FLEX, DISCO, LAUGH, BOW, SWIM, SHIVER, EAR, WAIT, BOMB, NOWAY, SIGH, UNDER, DUST, ACTS };
+    static int answer(int a);                     // what somebody who sees it does back
     void act(int a) { if (a != acting) { acting = a; acted = 0; } }          // a move, over and over; -1: back to its mood
     static constexpr int CAPS = 8;                // the caps come first, then the hats
     void wear(int cap, int eyes, int suit = -1, int along = -1, int towel = -1);  // from the kiosk; -1 for nothing
@@ -65,7 +66,9 @@ private:
     void clothed();
     struct Part { scene::Mesh m; C3D_Tex* tex = nullptr; V3 at; V3 size = {1, 1, 1}; bool lit = true, shell = false, locks = false, glass = false; };
     static constexpr int NA = 24, NT = 12;
-    float out_[NT + 1][NA] = {}; bool netted = false;      // how far what it wears has to stretch, all round the head
+    static constexpr float LOW = 2;                // how far round from the top anything it wears reaches
+    void net(int spots);
+    float out_[NT + 1][NA] = {}, raw[NT + 1][NA] = {}; bool netted = false; int nets = 0;      // how far what it wears has to stretch, all round the head
     std::vector<Part> head;
     scene::Mesh hat, specs, tuck;                // tuck: what hair still shows under a cap
     std::vector<scene::Vert> hairV; std::vector<u16> hairI;          // the hair as it stands on this head: the cap presses it down
@@ -84,7 +87,15 @@ private:
     int towel = -1; u32 rolled = 0;               // the name towel, for who goes about in it, and the colour of its edge
     int suit = -1, cap = -1, eyes = -1, acting = -1, acted = 0;
     float pop = 0;                               // what was just put on settles
-    C3D_Tex masks[3] = {}, extra[6] = {};
+    enum Face { OWN, SHUT, GLAD, SMILE, WORRY, FIERCE, WOW, DOUBT, SLY, FACES };
+    Face face() const;                           // that goes with what it does just now
+    static constexpr int ROUND = 128;            // frames: how long a move takes that has a beginning and an end
+    struct Fleck { V3 p, v; int t = 0; u32 c = 0; } fleck[18];      // water and sand that a move throws about
+    int nextFleck = 0;
+    void toss(V3 p, V3 v, u32 c) { fleck[nextFleck++ % 18] = {p, v, 1, c}; }
+    scene::Mesh flecks;
+    V3 elbow[2] = {{-.8f, -.7f, -.35f}, {.8f, -.7f, -.35f}}, bent[2], fore[2];      // which way they point, and as they were drawn
+    C3D_Tex masks[FACES] = {}, extra[6] = {};
     int nextra = 0;
     bool made = false;
 #ifdef SELFTEST
@@ -93,7 +104,7 @@ public:
 private:
 #endif
     const MiiParts* from = nullptr;
-    int todo = 0;                                // faces still to be painted: shut eyes and delight come a frame each later
+    int todo = 0;                                // faces still to be painted: shut eyes and delight come a frame each later, the others when they are first made
     MiiLook look;
     Mood want = IDLE;
     float gx = 0, gy = 0;
@@ -111,8 +122,11 @@ private:
     float sx = 1, sy = 1;                        // build and height; the head stays the same
     V3 skull = {30, 34, 30};
     float skullY = 30;
+    V3 locks;                                    // the hair: how far it stands off at the sides, and how far down from the middle it hangs
+    V3 toHead(V3 p, V3 neck) const, fromHead(V3 p, V3 neck) const;      // from the body's units into the head's, as it is turned
+    V3 offHead(V3 p, V3 neck, float room) const, offBody(V3 p, V3 hips, V3 neck, float room) const;
     void clear(V3& h, V3 hips, V3 neck) const;
-    void mask(const MiiParts& p, C3D_Tex& out, int eye, int mouth, bool browsUp);
+    void mask(const MiiParts& p, Face f);
 };
 
 u32 shirtColor(int shirt);
