@@ -17,9 +17,6 @@
 
 </div>
 
-> [!WARNING]
-> This 3DS version was made with AI. Expect bugs.
-
 Pieces land in the tank and crumble. Join one colour from the left wall to the right and it drains out of the top screen into the pump room on the bottom one, where your own Mii is waiting.
 
 - **Endless** gets faster the deeper you go. **Three Minutes** is a race for score.
@@ -79,4 +76,5 @@ The art, music and sound are all made by the scripts in `tools/`. Mii faces use 
 ---
 
 Based on [Sandtris](https://github.com/thep1ckaxe91/Sandtris) by Nam Dao (MIT). Built with devkitPro, citro3d, citro2d, curl, mbedTLS, makerom and bannertool; the HOME Menu logo is converted with [pycgfx](https://github.com/skyfloogle/pycgfx).
+AI tools were used to create this game.
 Unofficial fan project; not affiliated with Nintendo or The Tetris Company.
