@@ -361,8 +361,9 @@ void step(u32 down, u32 held) {
             const updater::State u = updater::state();
             if (tag.page() < 0) {                                       // the download
                 const updater::Job j = updater::job();
-                if (j == updater::BROKE && down & KEY_A) snd::play(SFX_YES), tag.get();
-                else if (down & (KEY_B | (j == updater::GOING ? 0u : (u32)KEY_TOUCH))) tag.quit();      // a stray touch does not stop one
+                if (j == updater::GOT) { if (updater::restarts() ? tag.seen() : tag.seen() && down & (KEY_A | KEY_B | KEY_START | KEY_TOUCH)) snd::play(SFX_YES), updater::close(); }
+                else if (j == updater::BROKE && down & KEY_A) snd::play(SFX_YES), tag.get();
+                else if (down & (KEY_B | (j == updater::BROKE ? (u32)KEY_TOUCH : 0u))) tag.quit();      // a stray touch does not stop one
                 break;
             }
             if (!tag.page() && u == updater::NEWER && updater::canGet() && down & (KEY_A | KEY_START)) snd::play(SFX_YES), tag.get();
@@ -628,7 +629,7 @@ void drawBottom() {
         below.hung = now == TITLE && !tag.near() ? &tag : nullptr;
         play.drawBottom();
         if (now == TITLE && tag.near()) tag.draw(), gfx::over();
-        if (now == TITLE && tag.isOpen()) { const updater::State u = updater::state(); if (!tag.page() && (u == updater::SAME || u == updater::FAILED)) bar("\1CHECK AGAIN", "\2BACK"); else if (!tag.page() && u == updater::NEWER && updater::canGet()) bar("\1DOWNLOAD", "\2BACK"); else if (tag.page() < 0 && updater::job() == updater::BROKE) bar("\1TRY AGAIN", "\2BACK"); else if (tag.page() < 0 && updater::job() == updater::GOING) bar("\2STOP"); else bar("\2BACK"); }
+        if (now == TITLE && tag.isOpen()) { const updater::State u = updater::state(); if (!tag.page() && (u == updater::SAME || u == updater::FAILED)) bar("\1CHECK AGAIN", "\2BACK"); else if (!tag.page() && u == updater::NEWER && updater::canGet()) bar("\1DOWNLOAD", "\2BACK"); else if (tag.page() < 0 && updater::job() == updater::BROKE) bar("\1TRY AGAIN", "\2BACK"); else if (tag.page() >= 0) bar("\2BACK"); else if (const updater::Job j = updater::job(); j == updater::GOING || j == updater::CHECKING) bar("\2STOP"); else if (j == updater::GOT && !updater::restarts() && tag.seen()) bar("\1CLOSE"); else if (j == updater::IDLE) bar("\2BACK"); }
         else if (now == TITLE) { if (since > 20 || hall.settled() > .001f) bar("\1JUMP IN"); }
         else if (play.finished()) bar("\1AGAIN", "\2MENU");
     }
@@ -644,7 +645,7 @@ const u16* yourName() {
     return save.hasMii == 1 && n[0] ? n : you;
 }
 
-int main() {
+int main(int argc, char** argv) {
 #ifdef SELFTEST
     osSetSpeedupEnable(false);                     // measured as on an Old 3DS
 #else
@@ -686,6 +687,7 @@ int main() {
         next = (Screen)s;
         arrive();
     } else snd::song(SONG_MENU);
+    updater::init(argc > 0 ? argv[0] : nullptr);
     updater::start();
     test::log("free after start: %lu K linear, %lu K vram", (unsigned long)linearSpaceFree() / 1024, (unsigned long)vramSpaceFree() / 1024);
     int dressed = 0;
@@ -694,6 +696,7 @@ int main() {
     while (aptMainLoop()) {
         hidScanInput();
         test::frame();
+        updater::tend();
         const u32 down = test::down(), held = test::held();
         const u64 t0 = svcGetSystemTick();
         watch::scene(now, now == DUEL ? versus.clearing(0) : 0, now == DUEL ? versus.clearing(1) : 0);
@@ -753,7 +756,7 @@ int main() {
             gfx::save(path);
             test::tookShot();
         }
-        if (test::finished()) break;
+        if (test::finished() || updater::closing()) break;
     }
     if (now == DUEL) versus.leave(); else if (now == SOLO) play.leave();
     storeSave();
@@ -766,4 +769,5 @@ int main() {
     hall.sense(false);
     gfx::quit();
     romfsExit();
+    updater::settle();
 }

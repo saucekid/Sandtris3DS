@@ -1,49 +1,57 @@
 # Updates
 
-The game can ask a server whether there is a newer version and show the answer on the tag that hangs on the title's lower screen. There is
-no server yet, so `UPDATE` in the Makefile is empty and the game never touches the network for this.
+The game looks for a newer version once at the start and shows the answer on the tag that hangs on the title's lower screen. Nothing is
+downloaded until the player presses DOWNLOAD.
 
-## What works
+## In the game
 
-- The tag: an enamel plate on a ball chain with the version on it (`source/tag.cpp`). It can be pulled, flicked and tilted. When there is
-  a newer version a yellow plate slides down the chain onto it.
-- Tap the tag, or press X, for the menu on its back: the installed version, and UP TO DATE, CHECKING, CANNOT CONNECT, NO UPDATE SERVER or
-  UPDATE AVAILABLE with its version, size and up to two lines of notes.
-- The change log: one plate for each version on the same ring. Left, right, L, R or a tap flips them. The text is `source/changes.h`. Plain facts only.
-- The look at the server (`source/updater.cpp`): in the background, once at the start, https only, at most three redirects, six seconds
-  for each step. Tried in the emulator against a server on the same PC with a good note, the same version, a redirect, a note cut short, one
-  that is too long, a 404 and no server.
-- The download screen (`source/spell.cpp`), as a rehearsal in test builds only. Sand fills a tank and the grains inside the number turn
-  yellow, so a full tank spells the version. When it fails or is stopped the sand runs out. In every other build `canGet()` is false and there is no DOWNLOAD button.
+- When there is a newer version, a yellow plate slides down the chain onto the tag (`source/tag.cpp`).
+- Tap the tag, or press X: the installed version, then UP TO DATE, CHECKING, CANNOT CONNECT or UPDATE AVAILABLE with its version, size and
+  up to two notes. DOWNLOAD fills the tank with sand until it spells the version (`source/spell.cpp`), and STOP ends it.
+- An installed game (.cia) installs the update over itself and restarts. A .3dsx is replaced on the card and has to be opened again.
+- The change log hangs on the same ring, one plate for each version (`source/changes.h`).
 
-## What does not exist yet
+## How it works (`source/updater.cpp`)
 
-Downloading and installing. Before that is written:
+1. The game fetches `sandtris.txt` from the newest GitHub release. It is one small file with a fixed address, so the GitHub API and its
+   limits are not involved.
+2. The last line of that note is a signature. The game has the public key (`core/release_key.h`) and ignores a note that does not match.
+   This is why the server's certificate is not checked: the console's list of authorities is old and its clock is often wrong, and a
+   false server cannot sign anything.
+3. The file is fetched with curl and mbedTLS, as the console's own web service can no longer talk to GitHub. After a break it goes on where
+   it stopped, five attempts in all. More bytes than announced are refused.
+4. Its SHA-256 has to be the one in the note. A .3dsx is then read back from the card and checked again. A .cia is checked again while it
+   is installed, and the installation is cancelled if it differs. Its title has to be the one that is running.
+5. The installed copy is never deleted first. A .3dsx is written beside the old one and swapped when the game closes. The old one comes back if
+   that fails.
 
-1. **The note must be signed**, with the public key in the game. It has a checksum of the file, but whoever can change the note can change
-   the checksum too. https alone is not enough, because the console's list of trusted certificates is old.
-2. The file is written beside the old one, its size and checksum are compared, and only then does it take the old one's place.
-3. A .cia is installed through the `am` service, which the .rsf does not ask for yet. A .3dsx only has to be replaced on the card.
+HOME and sleep are blocked while it installs. What a broken download left behind is removed at the next start.
 
 ## The note
 
-A text file at any https address, GitHub Releases included. `core/release.h` reads it and refuses anything that is not exactly this:
+`core/release.h` refuses anything that is not exactly this:
 
 ```
-sandtris release 1
+sandtris release 2
 version 1.2.0
-size 36400000
-sha256 <64 lowercase hexadecimal digits>
-cia https://example.com/sandtris.cia
-3dsx https://example.com/sandtris.3dsx
+cia 37106624 <64 digits of the SHA-256> https://...
+3dsx 36946908 <64 digits> https://...
 note 2 new rooms
-note bug fixes
+sign <512 digits: RSA, 2048 bits, SHA-256>
 ```
 
-At most 2,048 bytes, three notes of 28 characters each, and a line break at the end. Build with
-`make UPDATE=https://example.com/sandtris.txt`. `VERSION` in the Makefile is what it is compared to.
+At most three notes of 28 characters.
 
-## Looking at it without a server
+## Making a release
 
-In a test build: `set update 0` to `4` for no server, checking, up to date, available and failed; `set fetch 4` for a download of 4
-thousandths a frame; `set breaks 500` for one that fails half way.
+1. Set `VERSION` in the Makefile, add a plate to `source/changes.h`, then `make cia`.
+2. `python tools/release.py --key release-key.pem "2 new rooms" "Bug fixes"` checks both builds and writes the three files to `build/release`.
+3. Upload all three to a GitHub release with the tag `v1.2.0`. The note's addresses depend on that tag.
+
+The private key is not in the repository. Without it no console will accept another update, so it needs a backup.
+`make UPDATE=` builds a game that never looks. A fork needs its own key (`--public`) and its own `UPDATE` address.
+
+## Trying it
+
+`python tools/updates.py FOLDER [fault]` serves a release on the same PC and can break it in eight ways. A test build looks there with
+`set local 1`, with the key in `sdmc:/sandtris/test-key.bin`. Without a server: `set update 0` to `4`, `set fetch 4` and `set breaks 500`.

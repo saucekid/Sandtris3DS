@@ -9,7 +9,7 @@
 namespace test {
 namespace {
 constexpr const char* DIR = "sdmc:/sandtris/";
-struct Cmd { char op[12], a[24]; int x, y; } cmds[420];
+struct Cmd { char op[12], a[24]; int x, y; } cmds[1800];
 struct { char key[24]; int v; } vals[24];
 int ncmds = 0, pc = 0, waiting = 0, nvals = 0, botSkill = -1;
 u32 kDown = 0, kHeld = 0;
@@ -29,7 +29,7 @@ void init() {
     FILE* f = open("test.txt", "r");
     if (!f) return;
     char line[96];
-    while (ncmds < 420 && std::fgets(line, sizeof line, f)) {
+    while (ncmds < 1800 && std::fgets(line, sizeof line, f)) {
         Cmd c{};
         int n = std::sscanf(line, "%11s %23s %d %d", c.op, c.a, &c.x, &c.y);
         if (n > 0 && !ncmds && !std::strcmp(c.op, "set") && nvals < 24) { std::strcpy(vals[nvals].key, c.a); vals[nvals++].v = c.x; continue; }

@@ -17,6 +17,7 @@ public:
     int side(float x, float y) const;             // where a finger is on it: -1 left, 1 right, 0 beside it
     void get();                                   // the plate of the download comes down, and it starts
     void quit();                                  // stop it: the sand runs out, and the plate goes up again
+    bool seen() const { return done >= 1 && rest > 80; }      // the stamp is on it, and there was time to read it
     int page() const { return at_ - 1; }          // -1 is the download, 0 the state of things
     bool isOpen() const { return up; }
     bool near() const { return big > .001f; }     // it is in front of everything else
@@ -43,6 +44,7 @@ private:
     int at_ = 1, wrote = -1, said = -1, shown = -1;                      // the plate on top; and what the first one says, which is written once for each state
     void put(Page& p, const char* s, int font, float x, float y, float most, u32 color, float side);
     bool leaving = false;
+    int rest = 0, was = 0;
     float done = 0, vdone = 0;                    // the same stamp, for a download
     void stampDown(float& a, float& v);
     void write();

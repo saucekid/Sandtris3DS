@@ -10,6 +10,8 @@
 
 #include "../core/purse.h"
 #include "../core/release.h"
+#include "../core/release_key.h"
+#include "note_sample.h"
 #include "../core/club.h"
 #include "../core/session.h"
 #include "../core/boss.h"
@@ -1353,18 +1355,30 @@ static void grows() {
 // The note about the newest version comes from a server: whatever it says, it is taken as a whole or not at all.
 static void notes() {
     using namespace release;
-    const std::string sha(64, 'a'), good = "sandtris release 1\nversion 1.2.10\nsize 35853248\nsha256 " + sha + "\ncia https://example.com/a.cia\n3dsx https://example.com/a.3dsx\n";
+    const std::string sha(64, 'a'), good = "sandtris release 2\nversion 1.2.10\ncia 35853248 " + sha + " https://example.com/a.cia\n3dsx 1234 " + std::string(64, 'b') + " https://example.com/a.3dsx\n";
     auto ok = [](const std::string& s) { Release r; return read(s.data(), s.size(), r); };
     auto with = [&](const char* a, const char* b) { std::string s = good; const size_t at = s.find(a); CHECK(at != std::string::npos); return s.replace(at, std::strlen(a), b); };
-    Release r; CHECK(read(good.data(), good.size(), r) && r.v.a == 1 && r.v.b == 2 && r.v.c == 10 && r.size == 35853248 && r.sha[31] == 0xaa && !std::strcmp(r.cia, "https://example.com/a.cia"));
-    CHECK(ok(with("sandtris release 1\n", "sandtris release 1\nlater something new\n\n")));
+    Release r; CHECK(read(good.data(), good.size(), r) && r.v.a == 1 && r.v.b == 2 && r.v.c == 10 && r.cia.size == 35853248 && r.dsx.size == 1234 && r.cia.sha[31] == 0xaa && r.dsx.sha[0] == 0xbb && !std::strcmp(r.cia.url, "https://example.com/a.cia") && !std::strcmp(r.dsx.url, "https://example.com/a.3dsx"));
+    CHECK(ok(with("sandtris release 2\n", "sandtris release 2\nlater something new\n\n")));
     { Release q; const std::string s = good + "note two new rooms\nnote B\n"; CHECK(read(s.data(), s.size(), q) && q.notes == 2 && !std::strcmp(q.note[0], "TWO NEW ROOMS") && !std::strcmp(q.note[1], "B")); CHECK(!ok(s + "note c\nnote d\n") && !ok(good + "note \n") && !ok(good + "note \x7f\n") && !ok(good + "note " + std::string(29, 'a') + "\n") && ok(good + "note " + std::string(28, 'a') + "\n")); }
     { std::string s; for (char c : good) { if (c == '\n') s += '\r'; s += c; } CHECK(ok(s)); }
-    for (auto [a, b] : {std::pair{"release 1", "release 2"}, {"1.2.10", "1.2"}, {"1.2.10", "1.2.10x"}, {"1.2.10", "01.2.1"}, {"1.2.10", "1.2.100"}, {"1.2.10", "-1.2.1"}, {"35853248", "0"}, {"35853248", "999999999999"}, {"35853248", "12 "},
-        {"aaaa", "aaa"}, {"aaaa", "AAAA"}, {"cia https", "cia http"}, {"example.com/a.cia", "me@example.com"}, {"cia https://example.com/a.cia\n", ""}, {"size", "version"}}) CHECK(!ok(with(a, b)));
+    for (auto [a, b] : {std::pair{"release 2", "release 1"}, {"1.2.10", "1.2"}, {"1.2.10", "1.2.10x"}, {"1.2.10", "01.2.1"}, {"1.2.10", "1.2.100"}, {"1.2.10", "-1.2.1"}, {"35853248", "0"}, {"35853248", "999999999999"}, {"35853248", "12 "}, {"35853248 ", ""},
+        {"aaaa", "aaa"}, {"aaaa", "AAAA"}, {"aaaa", "aaaaa"}, {"https", "http"}, {"example.com/a.cia", "me@example.com"}, {" https://example.com/a.cia\n", "\n"}, {"3dsx", "cia"}, {"3dsx", "4dsx"}}) CHECK(!ok(with(a, b)));
     CHECK(!ok(with("example.com/a.cia", ("e.com/" + std::string(230, 'a')).c_str())) && !ok(with("example.com/a.cia", ("e.com/" + std::string(400, 'a')).c_str())));
-    for (size_t n = 0; n < good.size(); n++) { Release q; q.size = 7; const bool y = read(good.data(), n, q); CHECK(!y && q.size == 7); }      // cut off anywhere
-    u32 seed = 5; for (int n = 0; n < 200000; n++) { std::string s = good; for (int k = 0; k < 3; k++) { seed = seed * 1664525 + 1013904223; s[seed % s.size()] = (char)(seed >> 24); } Release q; if (read(s.data(), s.size(), q)) CHECK(q.size && q.size <= MOST && std::strlen(q.cia) < 200 && !std::strncmp(q.cia, "https://", 8)); }
+    for (size_t n = 0; n < good.size(); n++) { Release q; q.cia.size = 7; const bool y = read(good.data(), n, q); CHECK(!y && q.cia.size == 7); }      // cut off anywhere
+    u32 seed = 5; for (int n = 0; n < 200000; n++) { std::string s = good; for (int k = 0; k < 3; k++) { seed = seed * 1664525 + 1013904223; s[seed % s.size()] = (char)(seed >> 24); } Release q; if (read(s.data(), s.size(), q)) CHECK(q.cia.size && q.cia.size <= MOST && std::strlen(q.cia.url) < 200 && !std::strncmp(q.cia.url, "https://", 8)); }
+    // the checksum against known ones, whole and in pieces
+    auto hash = [](const std::string& s, size_t piece) { Sha256 h; for (size_t k = 0; k < s.size(); k += piece) h.add(s.data() + k, std::min(piece, s.size() - k)); uint8_t o[32]; h.end(o); std::string t; char c[3]; for (uint8_t b : o) { std::snprintf(c, sizeof c, "%02x", b); t += c; } return t; };
+    CHECK(hash("", 1) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" && hash("abc", 3) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    for (size_t k : {1u, 7u, 63u, 64u, 65u, 1000000u}) CHECK(hash(std::string(1000000, 'a'), k) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    // the signature: this note is good, and with anything changed, moved, cut off or added it is not
+    const std::string note(SAMPLE_NOTE);
+    auto mine = [](const std::string& s) { size_t n = s.size(); return genuine(s.data(), n, SAMPLE_KEY); };
+    { size_t n = note.size(); Release q; CHECK(genuine(note.data(), n, SAMPLE_KEY) && n == note.rfind("sign ") && read(note.data(), n, q) && q.v.c == 10 && q.cia.size == 1000 && q.notes == 2); }
+    { size_t n = note.size(); CHECK(!genuine(note.data(), n, OURS) && n == note.size()); }
+    for (size_t k = 0; k < note.size() - 1; k += k < note.rfind("sign ") ? 1 : 5) { std::string s = note; s[k] ^= 1; CHECK(!mine(s)); }
+    for (size_t k = 0; k < note.size(); k += 3) CHECK(!mine(note.substr(0, k)) && !mine(note.substr(k + 1)));
+    CHECK(!mine(note + "note more\n") && !mine(note + note) && !mine("note x\n" + note) && !mine(std::string(5000, '\n')) && !mine(note.substr(0, note.rfind("sign ")) + "sign " + std::string(512, '0') + "\n") && !mine(note.substr(0, note.rfind("sign ")) + "sign " + std::string(512, 'f') + "\n"));
     auto v = [](const char* s) { Version q; CHECK(version(s, q)); return q; };
     CHECK(order(v("1.0.1"), v("1.0.0")) > 0 && order(v("1.0.10"), v("1.0.9")) > 0 && order(v("2.0.0"), v("1.99.99")) > 0 && order(v("1.0.0"), v("1.0.0")) == 0 && order(v("0.9.9"), v("1.0.0")) < 0);
 }

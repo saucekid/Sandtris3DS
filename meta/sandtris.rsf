@@ -178,7 +178,9 @@ AccessControlInfo:
     - gsp::Gpu
     - gsp::Lcd
     - hid:USER
-    - http:C
+    - ssl:C
+    # installing an update of the game
+    - am:net
     - ir:rst
     - ndm:u
     - nwm::UDS

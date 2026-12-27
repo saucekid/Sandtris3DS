@@ -209,7 +209,7 @@ bool Hall::init() {
     for (int k = 0; k < 8; k++) {
         const Letter& l = kLetters[k];
         const float w = l.w * UNIT * (1 + k % 2 * .04f), h = l.h * UNIT * (1 + k % 2 * .04f);   // every other one hangs a little further back
-        sign[k] = {x + (l.w - 5) * UNIT / 2, 6, 6 - 3.80f - lift[k], w, h, 0, 0, 0, 0, hang[k] * (float)M_PI / 180};
+        sign[k] = {x + (l.w - 5) * UNIT / 2 + (k == 7 ? .09f : k ? -.04f : .02f), 6, 6 - 3.80f - lift[k], w, h, 0, 0, 0, 0, hang[k] * (float)M_PI / 180};
         x += (l.w - 5) * UNIT;
     }
     knock(.008f);
@@ -289,7 +289,7 @@ void Hall::update() {
     up = raised * 3.2f;
     if (diving) dived = std::min(1.f, dived + .018f);
     feel();
-    const float s = t / 60.f, wind = .00022f * std::sin(s * .8f) * (1.3f + std::sin(s * .31f)), down = lean / (1 + .7f * std::fabs(lean));      // the further, the less it still gives
+    const float s = t / 60.f, wind = test::value("logo", 0) ? 0 : .00022f * std::sin(s * .8f) * (1.3f + std::sin(s * .31f)), down = lean / (1 + .7f * std::fabs(lean));      // the further, the less it still gives
     for (int k = 0; k < 8; k++) {
         Sign& g = sign[k];
         const float own = 1 + .13f * ((k * 3 + 1) % 4 - 1.5f), had = g.vswing;                            // each has its own weight, so the word ripples
@@ -379,7 +379,7 @@ void Hall::build() {
     // two lines of flags
     static const u32 cloth[6] = {0xFF3A4BFF, 0xFFF2FCFC, 0xFFFF6D3D, 0xFF1FC6FF, 0xFFF2FCFC, 0xFF5AD63C};
     int q = 0;
-    for (int line = 0; line < 2; line++) {
+    for (int line = 0; line < (test::value("logo", 0) ? 0 : 2); line++) {
         const float z = line ? 11 : 6.2f, y = line ? 4.95f : 5.2f;
         V3 last;
         for (int k = 0; k <= 14; k++) {
@@ -405,7 +405,8 @@ void Hall::build() {
 }
 
 void Hall::draw(int eye) {
-    const float s = t / 60.f, d = dived * dived * (3 - 2 * dived);
+    const bool alone = test::value("logo", 0);    // the letters on nothing, for a picture of them (tools/logo.py)
+    const float s = alone ? 0 : t / 60.f, d = dived * dived * (3 - 2 * dived);
     C3D_Mtx view, one;
     // the camera drifts as if somebody were standing there
     const float r = raised;
@@ -429,9 +430,9 @@ void Hall::draw(int eye) {
             scene::draw(rope, m, l);
         }
     };
-    ropes(true);
+    if (!alone) ropes(true);
     const float cloud = .5f + .5f * std::sin(s * .21f) * std::sin(s * .13f + 1), bright = .96f + .06f * cloud;
-    for (int k = 0; k < 6; k++) {
+    for (int k = 0; k < (alone ? 0 : 6); k++) {
         const float a[4] = {1 / 128.f, -1 / 64.f, PATCH[k][0] / 128.f, 1 - PATCH[k][1] / 64.f};
         const float w[4] = {.16f, .16f, std::floor(s * 7) / 128 + .04f * std::sin(s * .6f), std::floor(s * 4) / 128};
         scene::tiles(side[k], one, &joint.tex, &tiles.tex, &ripple.tex, a, w, bright, k ? 1.f : .86f, (k == 0 ? .05f : k > 3 ? .03f : .08f) * (.6f + .5f * cloud));
@@ -440,14 +441,13 @@ void Hall::draw(int eye) {
     flat.lit = 0; flat.rim = 0;
     Look shell = flat;
     shell.tex = &plaster.tex;
-    scene::draw(windows, one, shell);
+    if (!alone) scene::draw(windows, one, shell);
     Look heap;
     heap.tex = &strata.tex; heap.rim = 0; heap.lit = .85f;
-    scene::draw(dune, one, heap);
-    ropes(false);
+    if (!alone) scene::draw(dune, one, heap), ropes(false);
     Look cloth;
     cloth.rim = 0;
-    scene::draw(flags, one, cloth);
+    if (!alone) scene::draw(flags, one, cloth);
     scene::draw(cables, one, flat);
     Look back = flat;
     back.tex = &sheet.tex; back.flat = true;

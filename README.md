@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/sandtris-logo.gif" alt="The Sandtris logo from the HOME Menu, letter tanks filling with coloured sand" width="400">
+<img src="docs/sandtris-logo.gif" alt="Sandtris: glass letters full of coloured sand, swinging on their strings" width="640">
 
 **A falling-block puzzle where the blocks turn to sand, on Nintendo 3DS**
 
@@ -8,7 +8,10 @@
 ![3D](https://img.shields.io/badge/3D%20slider-supported-7b1fa2)
 ![Toolchain](https://img.shields.io/badge/toolchain-devkitARM%20%2B%20citro3d-00897b)
 
-<img src="docs/screenshots/gameplay.gif" alt="A repair job: sand on the top screen, the pump room and its gears below" width="260">
+<img src="docs/screenshots/endless.gif" alt="Endless: a colour joins from wall to wall and drains into the pump room" width="260">
+<img src="docs/screenshots/versus.gif" alt="Versus: a bucket of sand is tipped into the other tank" width="260">
+<img src="docs/screenshots/lost-property.gif" alt="Boss: the lost property box drops things into the tank" width="260">
+<img src="docs/screenshots/heating-off.gif" alt="Boss: the broken heating freezes the falling blocks" width="260">
 <img src="docs/screenshots/results.gif" alt="After a game the tank fills with layers of everything you drained" width="260">
 <img src="docs/screenshots/shop.gif" alt="Trying on goggles and gestures at the kiosk" width="260">
 
@@ -23,10 +26,12 @@ Pieces land in the tank and crumble. Join one colour from the left wall to the r
 
 ## Install
 
-1. Build `sandtris.cia` (below).
+1. Download `sandtris.cia` from the [latest release](https://github.com/saucekid/Sandtris3DS/releases/latest).
 2. Put it on the SD card and install it with FBI. The console needs custom firmware.
 
 Or copy `sandtris.3dsx` to `/3ds/` and start it from the Homebrew Launcher.
+
+After that the game finds new versions itself: tap the tag on the title screen, or press X. [How updates work](docs/updates.md).
 
 Sound needs the console's DSP firmware at `/3ds/dspfirm.cdc`. If Options says it is missing, run [DSP1](https://github.com/zoogie/DSP1) once.
 
@@ -51,7 +56,7 @@ Nearby play needs nothing but a second 3DS with the game. Online play needs a sm
 
 ## Build
 
-Needs devkitPro with `3ds-dev`, makerom, [bannertool](https://github.com/carstene1ns/3ds-bannertool), ffmpeg, and Python 3 with numpy (and Pillow to redraw the art).
+Needs devkitPro with `3ds-dev` and `3ds-curl`, makerom, [bannertool](https://github.com/carstene1ns/3ds-bannertool), ffmpeg, and Python 3 with numpy (and Pillow to redraw the art).
 
 ```
 make cia
@@ -63,5 +68,5 @@ The art, music and sound are all made by the scripts in `tools/`. Mii faces use 
 
 ---
 
-Based on [Sandtris](https://github.com/thep1ckaxe91/Sandtris) by Nam Dao (MIT). Built with devkitPro, citro3d, citro2d, makerom and bannertool; the HOME Menu logo is converted with [pycgfx](https://github.com/skyfloogle/pycgfx).
+Based on [Sandtris](https://github.com/thep1ckaxe91/Sandtris) by Nam Dao (MIT). Built with devkitPro, citro3d, citro2d, curl, mbedTLS, makerom and bannertool; the HOME Menu logo is converted with [pycgfx](https://github.com/skyfloogle/pycgfx).
 Unofficial fan project; not affiliated with Nintendo or The Tetris Company.

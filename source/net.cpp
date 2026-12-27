@@ -1,4 +1,5 @@
 #include "net.h"
+#include "sockets.h"
 #include "selftest.h"
 #include <algorithm>
 #include <arpa/inet.h>
@@ -25,7 +26,7 @@ struct Beacon { char magic[4]; u8 version, pad; u16 wins; u16 name[11]; u8 mii[9
 State now = IDLE;
 const char* why = "";
 char room[8] = "";
-bool first = false, wireless = false, radio = false, sockets = false;
+bool first = false, wireless = false, radio = false, up = false;
 int tries = 0;
 
 // ---- one slow thing at a time, off the main thread ----
@@ -118,7 +119,6 @@ struct Air : sand::Link {
 
 // ---- through the server: 2 bytes length, then a letter and what goes with it ----
 int sock = -1;
-u32* soc = nullptr;
 char address[64], request[16];
 int portNo = 0;
 u8 in[8192];
@@ -136,11 +136,7 @@ void put(char kind, const void* p, size_t n) {
     std::memcpy(out + nout, p, n); nout += n;
 }
 void doConnect() {
-    if (!sockets) {
-        soc = (u32*)memalign(0x1000, 0x40000);
-        if (!soc || R_FAILED(socInit(soc, 0x40000))) { std::free(soc); soc = nullptr; why = "COULD NOT START THE NETWORK."; result = -1; return; }
-        sockets = true;
-    }
+    if (!up && !(up = sockets::take())) { why = "COULD NOT START THE NETWORK."; result = -1; return; }
     addrinfo hints = {}, *res = nullptr;
     hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
     char port[8];
@@ -297,5 +293,5 @@ void close() {
     now = IDLE;
     if (radio) { doing = DROP; if (!start(doDrop)) dropRadio(); }
 }
-void quit() { close(); settle(); if (sockets) { socExit(); std::free(soc); sockets = false; } }
+void quit() { close(); settle(); if (up) { sockets::give(); up = false; } }
 }

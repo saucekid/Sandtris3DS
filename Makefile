@@ -17,9 +17,9 @@ include $(DEVKITARM)/3ds_rules
 dev		?=	0
 # make dev=1 san=1: sandtris-san.3dsx, which writes every index out of range and every bad cast to log.txt (source/check.cpp)
 san		?=	0
-VERSION		:=	1.1.0
-# where the note about the newest version lies (docs/updates.md). Empty: the game never asks
-UPDATE		?=
+VERSION		:=	1.2.0
+# where the note about the newest version lies (docs/updates.md). UPDATE= leaves it empty: the game never asks
+UPDATE		?=	$(if $(filter 1,$(dev)),,https://github.com/saucekid/Sandtris3DS/releases/latest/download/sandtris.txt)
 TARGET		:=	$(if $(filter 1,$(san)),sandtris-san,$(if $(filter 1,$(dev)),sandtris-dev,sandtris))
 BUILD		:=	obj/$(if $(filter 1,$(san)),san,$(if $(filter 1,$(dev)),dev,release))
 SOURCES		:=	source core
@@ -43,7 +43,7 @@ CFLAGS	:=	-g -Wall -Wextra -Wno-unused-parameter -O2 -ffast-math -mword-relocati
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++20 -Wno-psabi
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) -Wl,--gc-sections
-LIBS	:= -lcitro2d -lcitro3d -lctru -lm
+LIBS	:= -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lcitro2d -lcitro3d -lctru -lm
 LIBDIRS	:= $(CTRULIB) $(PORTLIBS)
 
 ifneq ($(INNER),1)

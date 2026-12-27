@@ -103,13 +103,14 @@ void Tag::get() {
     updater::get();
     if (updater::job() == updater::IDLE) return;
     spell.begin(updater::newest());
-    leaving = false; done = vdone = 0;
+    leaving = false; done = vdone = 0; rest = 0; said = -1;
     if (at_) { at_ = 0; vyaw -= .030f; snd::play(SFX_STEP, 1, .9f); }
 }
 void Tag::quit() {
-    if (at_ || leaving) return;
+    const updater::Job j = updater::job();
+    if (at_ || leaving || j == updater::PLACING || j == updater::GOT) return;
     leaving = true;
-    if (updater::job() == updater::GOING) snd::play(SFX_VALVE, .7f, 1.2f);
+    if (j == updater::GOING || j == updater::CHECKING) snd::play(SFX_VALVE, .7f, 1.2f);
     updater::drop();
 }
 void Tag::stampDown(float& a, float& v) {
@@ -121,18 +122,23 @@ void Tag::stampDown(float& a, float& v) {
 void Tag::tell() {
     constexpr float L = -BX + 15;
     const updater::Job j = updater::job();
-    const u64 all = updater::found().size;
-    const int mb = (int)(all * spell.part() / 1000 / 1'000'000), key = leaving ? -20 : j == updater::BROKE ? -1 - j : spell.full() ? -10 : mb;      // as the sand shows it, which may be a moment behind
+    const u64 all = updater::file().size;
+    const bool down = spell.full();                                       // as the sand shows it, which may be a moment behind
+    const int mb = (int)(all * spell.part() / 1000 / 1'000'000), key = leaving ? -20 : j == updater::BROKE ? -2 : !down ? mb : j == updater::PLACING ? 1000 + updater::placed() : j == updater::GOT ? -10 : -100 - updater::placed();
     if (key == said) return;
     said = key;
     Page& p = page_[0];
     for (int k = 0; k < p.n; k++) scene::drop(p.line[k].m);
     p.n = 0;
     char q[40];
-    put(p, leaving ? "DOWNLOAD STOPPED" : key == -10 ? "DOWNLOADED" : j == updater::BROKE ? "DOWNLOAD FAILED" : "DOWNLOADING", FONT_TEXT, L, BY - 17, 2 * BX - 30, gfx::WHITE, 0);
-    if (leaving || j == updater::BROKE) std::snprintf(q, sizeof q, "NOTHING WAS INSTALLED");
-    else std::snprintf(q, sizeof q, "%d OF %d MB", key == -10 ? (int)((all + 999'999) / 1'000'000) : mb, (int)((all + 999'999) / 1'000'000));
-    put(p, q, FONT_TEXT, L, -56, 2 * BX - 30, INK, 0);
+    put(p, leaving ? "DOWNLOAD STOPPED" : key == -2 ? "UPDATE FAILED" : key == -10 ? "UPDATED" : key <= -100 ? "CHECKING" : key >= 1000 ? "INSTALLING" : "DOWNLOADING", FONT_TEXT, L, BY - 17, 2 * BX - 30, gfx::WHITE, 0);
+    if (leaving) std::snprintf(q, sizeof q, "NOTHING WAS INSTALLED");
+    else if (key == -2) std::snprintf(q, sizeof q, "%s", updater::why());
+    else if (key == -10) std::snprintf(q, sizeof q, "%s", updater::restarts() ? "RESTARTING..." : "OPEN IT AGAIN");
+    else if (key >= 1000) std::snprintf(q, sizeof q, "%d%%  DO NOT SWITCH OFF", key - 1000);
+    else if (key <= -100) std::snprintf(q, sizeof q, "%d%%", -100 - key);
+    else std::snprintf(q, sizeof q, "%d OF %d MB", mb, (int)((all + 999'999) / 1'000'000));
+    put(p, q, FONT_TEXT, L, -56, 2 * BX - 30 - (key == -10 ? 34 : 0), INK, 0);
 }
 void Tag::put(Page& p, const char* w, int font, float x, float y, float most, u32 c, float side) {      // side: 0 from the left, 1 up to the right
     if (p.n == LINES || !*w) return;
@@ -167,7 +173,7 @@ void Tag::write() {
     put(p, "CHANGE LOG", FONT_TEXT, R - 15, -62, 100, CORAL, 1);
     if (s == updater::NEWER) {
         put(p, updater::newest(), FONT_HEAD, L, -2, 80, INK, 0);
-        std::snprintf(q, sizeof q, "%d MB", (int)((r.size + 999'999) / 1'000'000)); put(p, q, FONT_TEXT, R, -2, 90, INK, 1);
+        std::snprintf(q, sizeof q, "%d MB", (int)((updater::file().size + 999'999) / 1'000'000)); put(p, q, FONT_TEXT, R, -2, 90, INK, 1);
         const int n = std::min(r.notes, 2);
         for (int k = 0; k < n; k++) put(p, r.note[k], FONT_TEXT, L, -29 - 16 * k, 2 * BX - 30, INK, 0);
         if (!n) put(p, "SEE THE DOWNLOAD PAGE", FONT_TEXT, L, -36, 2 * BX - 30, INK, 0);
@@ -189,7 +195,11 @@ void Tag::step(float lean) {
         const bool leak = done < 1 && (leaving || j == updater::BROKE);
         spell.step(j == updater::IDLE ? 0 : updater::part(), leak);
         if (spell.busy() && t % 7 == 0) snd::play(SFX_POUR, .16f, leak ? .9f : 1.3f);
-        if (j == updater::GOT && spell.full()) stampDown(done, vdone);
+        if (j == updater::GOT && spell.full()) stampDown(done, vdone), rest++;
+        if (j != was) {                                                   // the music is read from the version that is being replaced
+            if (j == updater::PLACING) snd::song(SONG_NONE); else if (was == updater::PLACING && j == updater::BROKE) snd::song(SONG_MENU);
+            was = j;
+        }
         if (leaving && !at_ && (spell.empty() || done >= 1)) { at_ = 1; vyaw += .030f; snd::play(SFX_STEP, 1, 1.2f); }      // a full one goes up as it is
     }
     const float side = lean * .10f + .006f * std::sin(t * .021f) + .004f * std::sin(t * .057f + 1), before = d[N - 1].x - d[N - 1].px;

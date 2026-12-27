@@ -42,7 +42,7 @@ bool init() {
 
 void quit() { C2D_Fini(); C3D_Fini(); gfxExit(); }
 
-void beginFrame() { C2D_TextBufClear(words); C3D_FrameBegin(C3D_FRAME_SYNCDRAW); C2D_TargetClear(topT[0], INK); C2D_TargetClear(botT, INK); }
+void beginFrame() { C2D_TextBufClear(words); C3D_FrameBegin(C3D_FRAME_SYNCDRAW); C2D_TargetClear(topT[0], test::value("logo", 0) == 1 ? 0xFF000000 : test::value("logo", 0) == 2 ? 0xFFFFFFFF : INK); C2D_TargetClear(botT, INK); }
 void endFrame() { C3D_FrameEnd(0); }
 float slider() { const int t = test::value("depth", -1); return t < 0 ? osGet3DSliderState() : t / 100.f; }
 int eyes() { return slider() > 0.02f ? 2 : 1; }

@@ -1,19 +1,27 @@
 #pragma once
-// Asks once, behind the scenes, whether there is a newer version. Without an address (UPDATE in the Makefile) it never touches the
-// network. It only looks: fetching and installing are not written yet, and must not be before the note is signed (docs/updates.md).
+// Looks once, behind the scenes, whether there is a newer version, and fetches and installs it when asked to (docs/updates.md).
+// Without an address (UPDATE in the Makefile) it never touches the network.
 #include "release.h"
 namespace updater {
 enum State { OFF, LOOKING, SAME, NEWER, FAILED };
-void start();                                    // again, if the last time is over
-void stop();
+void init(const char* self);                      // argv[0]: where a .3dsx lies on the card
+void start();                                     // look again, if the last time is over
+void stop();                                      // at the end of the game, before the romfs is closed...
+void settle();                                    // ...and after: a new .3dsx can only take the place of the old one when nothing is open
 State state();
 const release::Release& found();
-// Fetching it. There is nothing behind this yet but a rehearsal for test builds: canGet() is false in every other, so nobody is offered it.
-enum Job { IDLE, GOING, GOT, BROKE };
+const release::File& file();                      // the one of the two this console needs
+const char* newest();                             // "1.2.0", once it is NEWER
+enum Job { IDLE, GOING, CHECKING, PLACING, GOT, BROKE };
 bool canGet();
 void get();
-void drop();                                      // stop, or put away what became of it
+void drop();                                      // stop, or put away what became of it; not while it is PLACING, or after
 Job job();
-int part();                                       // of a thousand
-const char* newest();                             // "1.1.0", once it is NEWER
+int part();                                       // how much has been fetched, of a thousand
+int placed();                                     // how much has been installed or checked, of a hundred
+const char* why();                                // what went wrong, for the plate
+bool restarts();                                  // the new version starts by itself; a .3dsx has to be opened again
+void tend();                                      // once a frame: keeps the console awake, and the HOME button away from an installation
+void close();                                     // GOT, and it has been seen: the game ends
+bool closing();
 }
