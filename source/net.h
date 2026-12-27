@@ -12,7 +12,8 @@ void scan();                                               // nearby: look aroun
 int found();
 const Found& at(int i);
 void join(int i);
-void online(const char* server, int port, const char* want);    // want: "ANY", "MAKE" or "JOIN ABCD"
+bool everybodys();                                         // there is a server for everybody (SERVER in the Makefile)
+void online(const char* server, int port, const char* want);    // no server: that one. want: "ANY", "MAKE" or "JOIN ABCD"
 
 void update();                                             // once a frame
 State state();

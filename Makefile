@@ -18,6 +18,8 @@ dev		?=	0
 # make dev=1 san=1: sandtris-san.3dsx, which writes every index out of range and every bad cast to log.txt (source/check.cpp)
 san		?=	0
 VERSION		:=	1.2.0
+# the online server for everybody, a host name (server/cloudflare). Empty: each player has to set one in Options
+SERVER		?=
 # where the note about the newest version lies (docs/updates.md). UPDATE= leaves it empty: the game never asks
 UPDATE		?=	$(if $(filter 1,$(dev)),,https://github.com/saucekid/Sandtris3DS/releases/latest/download/sandtris.txt)
 TARGET		:=	$(if $(filter 1,$(san)),sandtris-san,$(if $(filter 1,$(dev)),sandtris-dev,sandtris))
@@ -38,7 +40,7 @@ BANNERTOOL	?=	$(or $(wildcard /c/Users/*/AppData/Local/Programs/bannertool/banne
 comma	:=	,
 ARCH	:=	-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 CFLAGS	:=	-g -Wall -Wextra -Wno-unused-parameter -O2 -ffast-math -mword-relocations -ffunction-sections -fdata-sections $(ARCH) \
-		$(INCLUDE) -D__3DS__ -DVERSION='"$(VERSION)"' -DUPDATE_URL='"$(UPDATE)"' $(if $(filter 1,$(dev)),-DSELFTEST,) \
+		$(INCLUDE) -D__3DS__ -DVERSION='"$(VERSION)"' -DUPDATE_URL='"$(UPDATE)"' -DSERVER_HOST='"$(SERVER)"' $(if $(filter 1,$(dev)),-DSELFTEST,) \
 		$(if $(filter 1,$(san)),-DCHECKED -D_GLIBCXX_ASSERTIONS -fsanitize=bounds$(comma)alignment$(comma)null$(comma)integer-divide-by-zero$(comma)float-cast-overflow$(comma)shift-exponent,)
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++20 -Wno-psabi
 ASFLAGS	:=	-g $(ARCH)

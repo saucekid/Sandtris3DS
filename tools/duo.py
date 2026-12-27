@@ -1,7 +1,8 @@
-"""Plays two consoles against each other in two emulators of their own: duo.py [--relay | --room] outdir "script a" "script b" [seconds]
+"""Plays two consoles against each other in two emulators of their own: duo.py [--relay | --web | --room] outdir "script a" "script b" [seconds]
 
 Each script is as for tools/try.sh; its shots land in outdir as a-name.png and b-name.png. The emulators are copies with
-their own SD cards under build/duo, so your own Azahar is left alone. --relay starts server/relay.py for them; --room
+their own SD cards under build/duo, so your own Azahar is left alone. --relay starts server/relay.py for them, --web the
+one in server/cloudflare ("set web 1" in the scripts); --room
 joins both to an emulated wireless room (azahar-room.exe), which takes them about ten seconds.
 """
 import glob
@@ -43,6 +44,9 @@ def main():
     relay = '--relay' in a
     if relay:
         a.remove('--relay')
+    web = '--web' in a
+    if web:
+        a.remove('--web')
     room = '--room' in a
     if room:
         a.remove('--room')
@@ -53,6 +57,13 @@ def main():
         if relay:
             log = open(ROOT + '/build/duo-relay.log', 'w')
             started.append(subprocess.Popen([sys.executable, '-u', ROOT + '/server/relay.py', '--host', '127.0.0.1', '--code', '3467'], stdout=log, stderr=log))
+        if web:
+            pem = [ROOT + '/build/duo-key.pem', ROOT + '/build/duo-cert.pem']
+            if not os.path.exists(pem[1]):
+                subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '3650', '-subj', '/CN=localhost', '-keyout', pem[0], '-out', pem[1]], check=True, capture_output=True)
+            log = open(ROOT + '/build/duo-relay.log', 'w')
+            started.append(subprocess.Popen(['node', ROOT + '/server/cloudflare/local.mjs', *pem, '3467'], stdout=log, stderr=log))
+            time.sleep(1)
         if room:
             log = open(ROOT + '/build/duo-room.log', 'w')
             home('a')
@@ -63,7 +74,7 @@ def main():
         for k, s in zip('ab', scripts):
             d, sd = home(k)
             open(sd + '/test.txt', 'w', newline='\n').write(s.replace(';', '\n'))
-            started.append(subprocess.Popen([d + '/azahar.exe', ROOT + '/sandtris-dev.3dsx'], startupinfo=look, **quiet))
+            started.append(subprocess.Popen([d + '/azahar.exe', ROOT + '/' + os.environ.get('ROM', 'sandtris-dev.3dsx')], startupinfo=look, **quiet))
             sds.append(sd)
         t = time.time()
         if room:                                              # one after the other: both talk to the desktop
@@ -91,7 +102,7 @@ def main():
             print(''.join(l for l in open(sd + '/log.txt') if not l.startswith(('music', 'head', 'mii parts', 'free'))))
     if room:
         print('--- room\n' + ''.join(l[l.rindex(':') - 12:] for l in open(ROOT + '/build/duo-room.log') if 'joined' in l or 'left' in l))
-    if relay:
+    if relay or web:
         print('--- relay\n' + open(ROOT + '/build/duo-relay.log').read())
 
 

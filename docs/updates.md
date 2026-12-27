@@ -45,8 +45,8 @@ At most three notes of 28 characters.
 ## Making a release
 
 1. Set `VERSION` in the Makefile, add a plate to `source/changes.h`, then `make cia`.
-2. `python tools/release.py --key release-key.pem "2 new rooms" "Bug fixes"` checks both builds and writes the three files to `build/release`.
-3. Upload all three to a GitHub release with the tag `v1.2.0`. The note's addresses depend on that tag.
+2. `python tools/release.py --key release-key.pem "2 new rooms" "Bug fixes"` checks both builds and writes the files to `build/release`.
+3. Upload `sandtris.cia`, `sandtris.3dsx`, `sandtris.txt` and `scan-to-download.png` to a GitHub release, and put `scan.md` under its change log. The tag is `v1.2.0`. The note's addresses depend on that tag.
 
 The private key is not in the repository. Without it no console will accept another update, so it needs a backup.
 `make UPDATE=` builds a game that never looks. A fork needs its own key (`--public`) and its own `UPDATE` address.

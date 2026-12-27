@@ -1,0 +1,7 @@
+{
+	"name": "sandtris",
+	"main": "worker.js",
+	"compatibility_date": "2026-12-01",
+	"durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "SandtrisRelay" }] },
+	"exports": { "SandtrisRelay": { "type": "durable-object", "storage": "sqlite" } }
+}

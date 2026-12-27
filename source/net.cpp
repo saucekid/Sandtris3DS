@@ -1,12 +1,15 @@
 #include "net.h"
 #include "sockets.h"
 #include "selftest.h"
+#include "updater.h"
+#include "websocket.h"
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <curl/curl.h>
 #include <fcntl.h>
 #include <malloc.h>
 #include <netdb.h>
@@ -15,6 +18,9 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#ifndef SERVER_HOST
+#define SERVER_HOST ""
+#endif
 namespace net {
 namespace {
 constexpr u32 GAME = 0x53414E44;                           // our own number on the air
@@ -42,7 +48,7 @@ bool start(void (*f)()) {
     job = f; finished = false; result = 0; giveUp = false;
     s32 p = 0x30;
     svcGetThreadPriority(&p, CUR_THREAD_HANDLE);
-    thread = threadCreate(run, nullptr, 0x8000, p + 1, -2, false);
+    thread = threadCreate(run, nullptr, 0x20000, p + 1, -2, false);
     if (!thread) finished = true;
     return thread;
 }
@@ -129,6 +135,12 @@ struct Packet { u16 n; u8 d[sand::MTU]; } queue[24];
 int qr = 0, qw = 0;
 bool gone = false;
 u64 heard = 0, spoke = 0;
+// The server for everybody speaks the same through a WebSocket: what is in out goes into frames, and what comes out of frames goes into in.
+CURL* web = nullptr;
+u8 framed[sizeof out + 64], raw[sizeof in + 64];
+int nframed = 0, nraw = 0;
+u64 packed = 0;
+constexpr u64 PACK = 120;                                  // at most one frame in so many ms: a free server counts them
 
 void put(char kind, const void* p, size_t n) {
     if (nout + n + 3 > sizeof out) return;                 // the stream above sends it again
@@ -165,19 +177,110 @@ void doConnect() {
     sock = s;
     result = 0;
 }
-void hangUp() { if (sock >= 0) { closesocket(sock); sock = -1; } }
+const char* everybody() { return test::value("web", 0) ? "127.0.0.1:29471" : SERVER_HOST; }
+int webSend(const u8* p, int n) {                          // like send() and recv(): -1 with nothing wrong is EAGAIN
+    size_t k = 0;
+    const CURLcode r = curl_easy_send(web, p, n, &k);
+    errno = r == CURLE_AGAIN ? EAGAIN : EIO;
+    return r == CURLE_OK && k ? (int)k : -1;
+}
+int webRecv(u8* p, int n) {
+    size_t k = 0;
+    const CURLcode r = curl_easy_recv(web, p, n, &k);
+    errno = r == CURLE_AGAIN ? EAGAIN : EIO;
+    return r == CURLE_OK ? (int)k : -1;
+}
+void doWeb() {
+    if (!up && !(up = sockets::take())) { why = "COULD NOT START THE NETWORK."; result = -1; return; }
+    for (int k = 0; k < 300 && updater::state() == updater::LOOKING && !giveUp; k++) svcSleepThread(50'000'000);      // two greetings at once would share one source of random numbers
+    result = -1; why = "THE SERVER DID NOT ANSWER.";
+    if (giveUp || !(web = curl_easy_init())) return;
+    char s[256];
+    std::snprintf(s, sizeof s, "https://%s/", everybody());
+    curl_easy_setopt(web, CURLOPT_URL, s);
+    curl_easy_setopt(web, CURLOPT_PROTOCOLS_STR, "https");
+    curl_easy_setopt(web, CURLOPT_CONNECT_ONLY, 1L);
+    curl_easy_setopt(web, CURLOPT_SSL_VERIFYPEER, 0L);     // no list of authorities on the console, see updater.cpp. Nothing secret goes this way
+    curl_easy_setopt(web, CURLOPT_SSL_VERIFYHOST, 0L);
+    curl_easy_setopt(web, CURLOPT_SSL_ENABLE_ALPN, 0L);
+    curl_easy_setopt(web, CURLOPT_CONNECTTIMEOUT, 12L);
+    curl_easy_setopt(web, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(web, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(web, CURLOPT_XFERINFOFUNCTION, +[](void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) { return (int)giveUp; });
+    static char told[CURL_ERROR_SIZE];
+    told[0] = 0;
+    curl_easy_setopt(web, CURLOPT_ERRORBUFFER, told);
+    const CURLcode k = curl_easy_perform(web);
+    test::log("net: curl %d %s", (int)k, told);
+    if (k != CURLE_OK) { if (k == CURLE_COULDNT_RESOLVE_HOST) why = "NO INTERNET CONNECTION."; return; }
+    const int n = std::snprintf(s, sizeof s, "GET /play HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: c2FuZHRyaXMgb24gYSAzZA==\r\n\r\n", everybody());
+    for (int at = 0, i = 0; at < n; i++) {
+        const int w = webSend((const u8*)s + at, n - at);
+        if (w > 0) { at += w; continue; }
+        if (errno != EAGAIN || i > 100 || giveUp) return;
+        svcSleepThread(20'000'000);
+    }
+    for (int i = 0; i < 200 && !giveUp; i++) {             // the answer is lines of text and an empty one; frames may follow at once
+        const int r = nraw < (int)sizeof raw - 1 ? webRecv(raw + nraw, sizeof raw - 1 - nraw) : 0;
+        if (r > 0) nraw += r;
+        else if (r == 0 || errno != EAGAIN) return;
+        raw[nraw] = 0;
+        if (char* end = std::strstr((char*)raw, "\r\n\r\n")) {
+            if (std::strncmp((char*)raw, "HTTP/1.1 101", 12)) { why = "THE SERVER IS FULL. TRY AGAIN SOON."; return; }
+            const int h = (int)((u8*)end + 4 - raw);
+            std::memmove(raw, raw + h, nraw - h); nraw -= h;
+            result = 0;
+            return;
+        }
+        svcSleepThread(50'000'000);
+    }
+}
+void hangUp() {
+    if (web) {
+        if (now == READY || now == WAITING) { u8 bye[websocket::EXTRA]; webSend(bye, (int)websocket::wrap(bye, websocket::CLOSE, nullptr, 0, 1)); }
+        curl_easy_cleanup(web); web = nullptr;
+    }
+    if (sock >= 0) { closesocket(sock); sock = -1; }
+}
+void frame(websocket::Op op, const u8* p, int n) { nframed += (int)websocket::wrap(framed + nframed, op, p, n, (u32)svcGetSystemTick() * 2654435761u); }
+void pumpWeb(u64 t) {
+    if (nout && !nframed && t - packed >= PACK) { frame(websocket::BYTES, out, nout); nout = 0; packed = t; }
+    while (nframed) {
+        const int n = webSend(framed, nframed);
+        if (n > 0) { std::memmove(framed, framed + n, nframed - n); nframed -= n; spoke = t; continue; }
+        if (errno != EAGAIN) gone = true;
+        break;
+    }
+    for (int k = 0; k < 8; k++) {
+        const int n = nraw < (int)sizeof raw ? webRecv(raw + nraw, sizeof raw - nraw) : -1;
+        if (n > 0) nraw += n, heard = t;
+        else if (n == 0 || errno != EAGAIN) gone = true;
+        int at = 0, used;
+        websocket::Frame f;
+        while ((used = websocket::unwrap(raw + at, nraw - at, sizeof in - 8, f)) > 0) {
+            if (f.op == websocket::BYTES || f.op == websocket::MORE) { if (nin + f.size > sizeof in) break; std::memcpy(in + nin, f.data, f.size); nin += (int)f.size; }
+            else if (f.op == websocket::PING) { if (!nframed && f.size < 126) frame(websocket::PONG, f.data, (int)f.size); }
+            else if (f.op == websocket::CLOSE) gone = true;
+            at += used;
+        }
+        if (used < 0) gone = true;
+        std::memmove(raw, raw + at, nraw - at); nraw -= at;
+        if (n <= 0) break;
+    }
+}
 
 void pump() {
-    if (sock < 0) return;
+    if (sock < 0 && !web) return;
     const u64 t = osGetTime();
     if (t - spoke > 4000) { put('K', "", 0); spoke = t; }
-    while (nout) {
+    if (web) pumpWeb(t);
+    while (sock >= 0 && nout) {
         const int n = ::send(sock, out, nout, 0);
         if (n > 0) { std::memmove(out, out + n, nout - n); nout -= n; spoke = t; continue; }
         if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) gone = true;
         break;
     }
-    for (int k = 0; k < 8 && nin < (int)sizeof in; k++) {
+    for (int k = 0; sock >= 0 && k < 8 && nin < (int)sizeof in; k++) {
         const int n = ::recv(sock, in + nin, sizeof in - nin, 0);
         if (n > 0) { nin += n; heard = t; continue; }
         if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) gone = true;
@@ -244,16 +347,17 @@ void join(int i) {
     now = WORKING; doing = JOIN;
     if (!start(doJoin)) fail("COULD NOT JOIN.");
 }
+bool everybodys() { return everybody()[0]; }
 void online(const char* server, int port, const char* want) {
     close(); settle();
     std::snprintf(address, sizeof address, "%s", server);
     std::snprintf(request, sizeof request, "%s", want);
     portNo = port;
-    nin = nout = qr = qw = 0;
+    nin = nout = qr = qw = nraw = nframed = 0;
     gone = wireless = first = false;
     room[0] = 0;
     now = WORKING; doing = CONNECT;
-    if (!start(doConnect)) fail("COULD NOT START THE NETWORK.");
+    if (!start(address[0] ? doConnect : doWeb)) fail("COULD NOT START THE NETWORK.");
 }
 void update() {
     if (finished && doing != NOTHING) {

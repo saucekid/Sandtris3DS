@@ -240,15 +240,11 @@ void work(void* p) {
     if (stale(t.turn)) return;
     static bool tidy = false;                     // what an earlier start left behind when the battery ran out
     if (!tidy) { tidy = true; std::remove(TEMP); if (homebrew && beside[0]) std::remove(beside); }
-    // the random numbers of a safe connection come from the ssl service
-    const bool ssl = R_SUCCEEDED(sslcInit(0)), net = ssl && sockets::take();
-    if (net && curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK) {
+    if (sockets::take()) {
         if (t.fetch) fetch(t.turn); else look(t.turn);
-        curl_global_cleanup();
+        sockets::give();
     } else if (t.fetch) { if (!stale(t.turn)) trouble = "COULD NOT START THE NETWORK", doing = BROKE; }
     else now = FAILED;
-    if (net) sockets::give();
-    if (ssl) sslcExit();
 }
 bool begin(bool fetch) {
     s32 p = 0x30;

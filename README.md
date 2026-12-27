@@ -18,7 +18,7 @@
 </div>
 
 > [!WARNING]
-> **Made with AI.** The code, art, music, sound and documentation of this 3DS version were made with AI tools, directed and playtested by saucekid. The original PC game it is based on was not part of that. Expect bugs, and back up your SD card before installing.
+> This 3DS version was made with AI. Expect bugs.
 
 Pieces land in the tank and crumble. Join one colour from the left wall to the right and it drains out of the top screen into the pump room on the bottom one, where your own Mii is waiting.
 
@@ -29,8 +29,13 @@ Pieces land in the tank and crumble. Join one colour from the left wall to the r
 
 ## Install
 
-1. Download `sandtris.cia` from the [latest release](https://github.com/saucekid/Sandtris3DS/releases/latest).
-2. Put it on the SD card and install it with FBI. The console needs custom firmware.
+<img src="docs/scan-to-download.png" alt="QR code that installs the newest version" width="260" align="right">
+
+The console needs custom firmware and FBI.
+
+**With the QR code:** open FBI, choose Remote Install, then Scan QR Code, and point the console at the picture. It always leads to the newest version.
+
+**By hand:** download `sandtris.cia` from the [latest release](https://github.com/saucekid/Sandtris3DS/releases/latest), put it on the SD card and install it with FBI.
 
 Or copy `sandtris.3dsx` to `/3ds/` and start it from the Homebrew Launcher.
 
@@ -39,6 +44,8 @@ After that the game finds new versions itself: tap the tag on the title screen, 
 Sound needs the console's DSP firmware at `/3ds/dspfirm.cdc`. If Options says it is missing, run [DSP1](https://github.com/zoogie/DSP1) once.
 
 Played on a New 3DS XL. The older 3DS and 2DS are supported but not yet tried on a real one. Online and nearby play have so far only been tried on emulated consoles.
+
+<br clear="right">
 
 ## Controls
 
@@ -55,7 +62,7 @@ One piece alone is too thin to drain. Build a thicker bridge first: the more san
 
 ## Multiplayer
 
-Nearby play needs nothing but a second 3DS with the game. Online play needs a small relay server that you or a friend runs: see [multiplayer.md](docs/multiplayer.md).
+Nearby play needs nothing but a second 3DS with the game. Online play in 1.2.0 needs a small relay server, set in Options. It can run for free on Cloudflare or on your own PC: see [multiplayer.md](docs/multiplayer.md).
 
 ## Build
 

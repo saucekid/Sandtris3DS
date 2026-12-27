@@ -12,6 +12,7 @@
 #include "../core/release.h"
 #include "../core/release_key.h"
 #include "note_sample.h"
+#include "../core/websocket.h"
 #include "../core/club.h"
 #include "../core/session.h"
 #include "../core/boss.h"
@@ -1353,6 +1354,25 @@ static void grows() {
 
 // Badges and the training plan: what every day asks for, what is paid and when, and that nothing is ever paid twice.
 // The note about the newest version comes from a server: whatever it says, it is taken as a whole or not at all.
+static void frames() {
+    using namespace websocket;
+    std::vector<u8> d(3000), f(3000 + EXTRA), g;
+    for (size_t k = 0; k < d.size(); k++) d[k] = (u8)(k * 7);
+    for (size_t n : {0u, 1u, 125u, 126u, 127u, 255u, 256u, 3000u}) {
+        const size_t w = wrap(f.data(), BYTES, d.data(), n, 0xA1B2C3D4);
+        CHECK(w <= n + EXTRA && f[0] == 0x82 && f[1] & 0x80);
+        const size_t h = n < 126 ? 2 : 4; CHECK((n < 126 ? f[1] & 127u : (unsigned)(f[2] << 8 | f[3])) == n);
+        bool same = true; for (size_t k = 0; k < n; k++) same &= (f[h + 4 + k] ^ f[h + (k & 3)]) == d[k];
+        CHECK(same);
+        Frame o; CHECK(unwrap(f.data(), w, 4000, o) == -1);              // a server never masks
+        g.assign(f.begin(), f.begin() + h); g[1] &= 127; g.insert(g.end(), d.begin(), d.begin() + n);
+        CHECK(unwrap(g.data(), g.size(), 4000, o) == (int)g.size() && o.op == BYTES && o.size == n && (!n || !std::memcmp(o.data, d.data(), n)));
+        for (size_t k = 0; k < g.size(); k += 1 + k / 9) CHECK(unwrap(g.data(), k, 4000, o) == 0);
+        if (n) CHECK(unwrap(g.data(), g.size(), n - 1, o) == -1);
+    }
+    Frame o; const u8 huge[10] = {0x82, 127}, odd[2] = {0xC2, 0}, bye[4] = {0x88, 2, 3, 232}; CHECK(unwrap(huge, 10, 4000, o) == -1 && unwrap(odd, 2, 4000, o) == -1 && unwrap(bye, 4, 4000, o) == 4 && o.op == CLOSE);
+    u32 seed = 3; for (int n = 0; n < 100000; n++) { u8 r[64]; for (u8& b : r) { seed = seed * 1664525 + 1013904223; b = (u8)(seed >> 24); } const int k = unwrap(r, 64, 4000, o); CHECK(k <= 64 && (k <= 0 || o.data + o.size == r + k)); }
+}
 static void notes() {
     using namespace release;
     const std::string sha(64, 'a'), good = "sandtris release 2\nversion 1.2.10\ncia 35853248 " + sha + " https://example.com/a.cia\n3dsx 1234 " + std::string(64, 'b') + " https://example.com/a.3dsx\n";
@@ -1512,7 +1532,7 @@ int main(int argc, char** argv) {
     g_self = argv[0];
     if (argc > 4 && !std::strcmp(argv[1], "some")) { g_real = argc > 5; g_knows = argc > 6; some(std::atoi(argv[2]), (u32)std::atoi(argv[3]), (u32)std::atoi(argv[4])); return 0; }
     struct { const char* n; void (*f)(); } all[] = {{"falls", falls}, {"bridges", bridges}, {"wet", wet}, {"buckets", buckets}, {"fine", fine}, {"toys", toys}, {"toyEdges", toyEdges}, {"sameSeed", sameSeed},
-        {"saves", saves}, {"clean", clean}, {"lossy", lossy}, {"awful", awful}, {"endings", endings}, {"sinks", sinks}, {"depthOfTools", depthOfTools}, {"hanging", hanging}, {"liar", liar}, {"bots", bots}, {"middle", middle}, {"peak", peak}, {"visits", visits}, {"swim", swim}, {"helps", [] { helpers(HOSE, 60); }}, {"favour", [] { helpers(ROLLER, 900); }}, {"plugger", plugger}, {"bulge", bulge}, {"walls", walls}, {"squeezer", squeezer}, {"boss1", [] { bosses(0); }}, {"boss2", [] { bosses(1); }}, {"boss3", [] { bosses(2); }}, {"boss4", [] { bosses(3); }}, {"boss5", [] { bosses(4); }}, {"boss6", [] { bosses(5); }}, {"boss7", [] { bosses(6); }}, {"ice", [] { aimed(CHILL); }}, {"jam", [] { aimed(CLOCK); }}, {"boss8", [] { bosses(7); }}, {"boss9", [] { bosses(8); }}, {"waits", waits}, {"painter", painter}, {"unstuck", unstuck}, {"brimful", brimful}, {"levels", levels}, {"chains", chains}, {"bare", bare}, {"buries", buries}, {"purse", purse}, {"clubs", clubs}, {"notes", notes}, {"grows", grows}, {"bench", bench}};
+        {"saves", saves}, {"clean", clean}, {"lossy", lossy}, {"awful", awful}, {"endings", endings}, {"sinks", sinks}, {"depthOfTools", depthOfTools}, {"hanging", hanging}, {"liar", liar}, {"bots", bots}, {"middle", middle}, {"peak", peak}, {"visits", visits}, {"swim", swim}, {"helps", [] { helpers(HOSE, 60); }}, {"favour", [] { helpers(ROLLER, 900); }}, {"plugger", plugger}, {"bulge", bulge}, {"walls", walls}, {"squeezer", squeezer}, {"boss1", [] { bosses(0); }}, {"boss2", [] { bosses(1); }}, {"boss3", [] { bosses(2); }}, {"boss4", [] { bosses(3); }}, {"boss5", [] { bosses(4); }}, {"boss6", [] { bosses(5); }}, {"boss7", [] { bosses(6); }}, {"ice", [] { aimed(CHILL); }}, {"jam", [] { aimed(CLOCK); }}, {"boss8", [] { bosses(7); }}, {"boss9", [] { bosses(8); }}, {"waits", waits}, {"painter", painter}, {"unstuck", unstuck}, {"brimful", brimful}, {"levels", levels}, {"chains", chains}, {"bare", bare}, {"buries", buries}, {"purse", purse}, {"clubs", clubs}, {"notes", notes}, {"frames", frames}, {"grows", grows}, {"bench", bench}};
     for (auto& t : all) {
         if (argc > 1 && std::strcmp(argv[1], t.n)) continue;
         std::printf("%s\n", t.n);

@@ -3,8 +3,8 @@
     python tools/release.py --key FILE [--out DIR] [--at URL] "NOTE" "NOTE"
     python tools/release.py --key FILE --public            core/release_key.h, once, or when the key is a new one
 
-Reads sandtris.cia and sandtris.3dsx in this folder and the version in the Makefile. Upload all three files of DIR to the release with the
-tag of that version. The key is an RSA key of 2048 bits (openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048); it stays out of the
+Reads sandtris.cia and sandtris.3dsx in this folder and the version in the Makefile. Upload the files of DIR to the release with the tag
+of that version, all but scan.md, which goes under the change log there. The key is an RSA key of 2048 bits (openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048); it stays out of the
 repository. Whoever has it can put anything on every console that updates, and without it no update will ever be accepted again.
 """
 import argparse
@@ -15,6 +15,8 @@ import shutil
 import struct
 import subprocess
 import sys
+
+import qr
 
 HERE = os.path.dirname(os.path.abspath(__file__)) + '/../'
 AT = 'https://github.com/saucekid/Sandtris3DS/releases/download/v%s/'
@@ -76,6 +78,9 @@ def main():
         shutil.copy(HERE + 'sandtris.' + k, a.out)
     with open(a.out + '/sandtris.txt', 'wb') as f:
         f.write(note(version, {k: (d[k], at + 'sandtris.' + k) for k in d}, a.notes, a.key))
+    qr.picture().save(a.out + '/scan-to-download.png', optimize=True)       # always leads to the newest release
+    with open(a.out + '/scan.md', 'w', newline='\n') as f:                    # goes under the change log on the release's page
+        f.write('\n<img src="%sscan-to-download.png" alt="QR code: scan it with FBI to install the newest version" width="260">\n\nIn FBI: Remote Install, then Scan QR Code.\n' % at)
     print('release %s in %s' % (version, os.path.normpath(a.out)))
     print(open(a.out + '/sandtris.txt').read()[:-520])
 

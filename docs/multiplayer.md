@@ -11,7 +11,26 @@ Versus is for two players. There are three ways to find the other one.
 ## Running a relay
 
 Two consoles behind two home routers cannot reach each other, so an online match goes through a small relay.
-Nobody hosts one for this game: you or a friend runs it. It is one Python file with no dependencies (Python 3.11 or newer).
+A build can have a default one (`SERVER` in the Makefile), which is used as long as **Options > Server** is empty.
+There are two versions of the relay, and both work the same way.
+
+### On Cloudflare
+
+This is what a default server runs on: always on, and free within a daily limit. Everybody on the default server meets the same people.
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/saucekid/Sandtris3DS/tree/main/server/cloudflare)
+
+It gets an address like `sandtris.NAME.workers.dev`. Build the game with it:
+
+    make cia SERVER=sandtris.NAME.workers.dev
+
+The game talks to it with a WebSocket over TLS and sends about eight messages a second. Cloudflare's free plan allows 100,000
+requests a day; for billing it counts 20 messages as one. If the limit is reached, online play pauses until midnight UTC.
+The code is in `server/cloudflare`, and `node --test test.mjs` there runs its tests.
+
+### On your own machine
+
+One Python file with no dependencies (Python 3.11 or newer).
 
     python server/relay.py
 
@@ -44,7 +63,8 @@ It listens on TCP port 29470. In the game, open **Options > Server** and type th
     WantedBy=multi-user.target
 
 A match uses about half a kilobyte a second each way, so the smallest machine will do. The relay stores nothing and never
-logs names or Miis. Traffic is not encrypted: whoever runs the relay could read the Mii name and picture data that the
+logs names or Miis. Traffic to this one is not encrypted. Traffic to the one on Cloudflare is, but the console cannot check that it
+really reached that server (its list of authorities is too old). Whoever runs the relay could read the Mii name and picture data that the
 players show each other. The game sends nothing else about you.
 
 ## How a match stays in step
@@ -69,6 +89,7 @@ little late; your own board never waits.
 `tools/duo.py` starts two copies of Azahar with SD cards of their own and lets a script press the buttons on each:
 
     python tools/duo.py --relay out "set local 1;set start 8;..." "..."     online, through server/relay.py
+    python tools/duo.py --web   out "set web 1;set start 8;..." "..."       online, through server/cloudflare
     python tools/duo.py --room  out "set start 5;..." "..."                 local wireless, through azahar-room
 
 `sh tests/run.sh` plays matches between two sessions over a simulated line that loses up to 30% of its packets and

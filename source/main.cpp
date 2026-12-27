@@ -132,7 +132,7 @@ void listLanes(bool fresh) {
         add("MUSIC", 3, save.music); add("SOUNDS", 1, save.effects);
         add("YOUR MII", 4, -1, save.hasMii == 1 ? nullptr : "NOT CHOSEN YET");
         add("HOW TO PLAY", 1);
-        add("SERVER", 2, -1, save.server[0] ? "SET" : "NOT SET");
+        add("SERVER", 2, -1, save.server[0] ? "YOUR OWN" : net::everybodys() ? "DEFAULT" : "NOT SET");
         add("RESET PROGRESS", 1);
         add("BACK", 3);
         break;
@@ -191,7 +191,7 @@ void setServer() {
 void call(const char* want) {
     const char* server = save.server;
     if (test::value("local", 0)) { server = "127.0.0.1"; save.port = 29470; }
-    if (!server[0]) { std::snprintf(trouble, sizeof trouble, "SET A SERVER IN OPTIONS FIRST."); back = VERSUS; go(TROUBLE); return; }
+    if (!server[0] && !net::everybodys()) { std::snprintf(trouble, sizeof trouble, "SET A SERVER IN OPTIONS FIRST."); back = VERSUS; go(TROUBLE); return; }
     net::online(server, save.port, want);
     back = ONLINE;
     go(CALLING);
@@ -478,8 +478,8 @@ void words() {
     case VERSUS: p = vs[i]; break;
     case SKILL: p = who[i]; break;
     case NEARBY: p = near[i]; break;
-    case ONLINE: p = wide[i]; if (save.server[0]) std::snprintf(s, sizeof s, "SERVER IS SET"); else std::snprintf(s, sizeof s, "NEEDS A SERVER: SEE OPTIONS"); break;
-    case OPTIONS: p = {"OPTIONS", i < 2 ? "LEFT AND RIGHT CHANGE IT." : i == 2 ? "WHO STANDS ON THE BLOCK." : i == 3 ? "FOUR SHORT LESSONS." : i == 4 ? "WHERE TO MEET PEOPLE ONLINE." : i == 5 ? "START AGAIN FROM NOTHING." : "BACK TO THE FIRST MENU.", i == 3 ? "THE TANK PLAYS, YOU WATCH." : i == 4 && !save.server[0] ? "THE README SAYS HOW TO RUN ONE." : ""}; if (!snd::working()) std::snprintf(s, sizeof s, "NO SOUND: DSPFIRM.CDC IS MISSING"); break;
+    case ONLINE: p = wide[i]; if (save.server[0]) std::snprintf(s, sizeof s, "ON YOUR OWN SERVER"); else if (!net::everybodys()) std::snprintf(s, sizeof s, "NEEDS A SERVER: SEE OPTIONS"); break;
+    case OPTIONS: p = {"OPTIONS", i < 2 ? "LEFT AND RIGHT CHANGE IT." : i == 2 ? "WHO STANDS ON THE BLOCK." : i == 3 ? "FOUR SHORT LESSONS." : i == 4 ? "WHERE TO MEET PEOPLE ONLINE." : i == 5 ? "START AGAIN FROM NOTHING." : "BACK TO THE FIRST MENU.", i == 3 ? "THE TANK PLAYS, YOU WATCH." : i == 4 ? save.server[0] || !net::everybodys() ? "THE README SAYS HOW TO RUN ONE." : "LEAVE IT EMPTY FOR THE DEFAULT." : ""}; if (!snd::working()) std::snprintf(s, sizeof s, "NO SOUND: DSPFIRM.CDC IS MISSING"); break;
     case ERASE: p = i ? Page{"RESET", "SCORES, SAND, ITEMS, BADGES", "AND REPAIRS ARE ERASED."} : Page{"RESET", "NOTHING IS ERASED.", ""}; std::snprintf(s, sizeof s, "SETTINGS AND YOUR MII STAY"); break;
     case HOSTING: p = {"NEARBY", "YOUR POOL IS OPEN.", "WAITING FOR SOMEBODY TO FIND IT."}; break;
     case LOOKING: p = {"NEARBY", net::found() ? "CHOOSE WHOSE POOL TO JOIN." : "LOOKING FOR OPEN POOLS...", ""}; break;
