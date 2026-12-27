@@ -20,7 +20,9 @@ Job job();
 int part();                                       // how much has been fetched, of a thousand
 int placed();                                     // how much has been installed or checked, of a hundred
 const char* why();                                // what went wrong, for the plate
-bool restarts();                                  // the new version starts by itself; a .3dsx has to be opened again
+const char* silent();                             // FAILED: why nothing was heard...
+int error();                                      // ...and curl's number for it (100 and up: the server's), or 0
+bool restarts();                                  // closing starts the new version; a .3dsx has to be opened again
 void tend();                                      // once a frame: keeps the console awake, and the HOME button away from an installation
 void close();                                     // GOT, and it has been seen: the game ends
 bool closing();

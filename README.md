@@ -36,7 +36,7 @@ The console needs custom firmware and FBI.
 
 Or copy `sandtris.3dsx` to `/3ds/` and start it from the Homebrew Launcher.
 
-After that the game finds new versions itself: tap the tag on the title screen, or press X. [How updates work](docs/updates.md).
+After that the game finds new versions itself (from 1.2.2 on; earlier ones often cannot connect on a real console, so install this one by hand): tap the tag on the title screen, or press X. [How updates work](docs/updates.md).
 
 Sound needs the console's DSP firmware at `/3ds/dspfirm.cdc`. If Options says it is missing, run [DSP1](https://github.com/zoogie/DSP1) once.
 
@@ -59,7 +59,7 @@ One piece alone is too thin to drain. Build a thicker bridge first: the more san
 
 ## Multiplayer
 
-Nearby play needs nothing but a second 3DS with the game. Online play in 1.2.0 needs a small relay server, set in Options. It can run for free on Cloudflare or on your own PC: see [multiplayer.md](docs/multiplayer.md).
+Nearby play needs nothing but a second 3DS with the game. Online play needs only an internet connection: the game comes with a server. You can also run your own and set it in Options, see [multiplayer.md](docs/multiplayer.md).
 
 ## Build
 

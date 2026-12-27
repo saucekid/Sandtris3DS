@@ -3,4 +3,5 @@
 namespace sockets {
 bool take();
 void give();
+bool wifi();                                      // the console says it is connected; true too when it does not say
 }

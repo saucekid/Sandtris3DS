@@ -192,7 +192,7 @@ int webRecv(u8* p, int n) {
 }
 void doWeb() {
     if (!up && !(up = sockets::take())) { why = "COULD NOT START THE NETWORK."; result = -1; return; }
-    for (int k = 0; k < 300 && updater::state() == updater::LOOKING && !giveUp; k++) svcSleepThread(50'000'000);      // two greetings at once would share one source of random numbers
+    for (int k = 0; k < 1000 && updater::state() == updater::LOOKING && !giveUp; k++) svcSleepThread(50'000'000);      // two greetings at once would share one source of random numbers
     result = -1; why = "THE SERVER DID NOT ANSWER.";
     if (giveUp || !(web = curl_easy_init())) return;
     char s[256];
@@ -203,7 +203,7 @@ void doWeb() {
     curl_easy_setopt(web, CURLOPT_SSL_VERIFYPEER, 0L);     // no list of authorities on the console, see updater.cpp. Nothing secret goes this way
     curl_easy_setopt(web, CURLOPT_SSL_VERIFYHOST, 0L);
     curl_easy_setopt(web, CURLOPT_SSL_ENABLE_ALPN, 0L);
-    curl_easy_setopt(web, CURLOPT_CONNECTTIMEOUT, 12L);
+    curl_easy_setopt(web, CURLOPT_CONNECTTIMEOUT, 30L);
     curl_easy_setopt(web, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(web, CURLOPT_NOPROGRESS, 0L);
     curl_easy_setopt(web, CURLOPT_XFERINFOFUNCTION, +[](void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) { return (int)giveUp; });

@@ -6,12 +6,12 @@ Versus is for two players. There are three ways to find the other one.
 |---|---|---|
 | The computer | pick one of three regulars | nothing |
 | Nearby | one opens a pool, the other finds it | two consoles in the same room, wireless on |
-| Online | anybody who is waiting, or a four-letter room code | internet, and a relay server (below) |
+| Online | anybody who is waiting, or a four-letter room code | internet; the game comes with a server (below) |
 
 ## Running a relay
 
 Two consoles behind two home routers cannot reach each other, so an online match goes through a small relay.
-A build can have a default one (`SERVER` in the Makefile), which is used as long as **Options > Server** is empty.
+A build can have a default one (`SERVER` in the Makefile), which is used as long as **Options > Server** is empty. Since 1.2.2 that is `sandtris.jsiv.workers.dev`.
 There are two versions of the relay, and both work the same way.
 
 ### On Cloudflare

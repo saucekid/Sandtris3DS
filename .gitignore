@@ -9,3 +9,5 @@ __pycache__/
 romfs/*.ima
 romfs/sfx.bin
 !romfs/letters.map
+.wrangler/
+node_modules/

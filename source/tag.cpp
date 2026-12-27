@@ -134,11 +134,11 @@ void Tag::tell() {
     put(p, leaving ? "DOWNLOAD STOPPED" : key == -2 ? "UPDATE FAILED" : key == -10 ? "UPDATED" : key <= -100 ? "CHECKING" : key >= 1000 ? "INSTALLING" : "DOWNLOADING", FONT_TEXT, L, BY - 17, 2 * BX - 30, gfx::WHITE, 0);
     if (leaving) std::snprintf(q, sizeof q, "NOTHING WAS INSTALLED");
     else if (key == -2) std::snprintf(q, sizeof q, "%s", updater::why());
-    else if (key == -10) std::snprintf(q, sizeof q, "%s", updater::restarts() ? "RESTARTING..." : "OPEN IT AGAIN");
+    else if (key == -10) std::snprintf(q, sizeof q, "%s", updater::restarts() ? "RESTART TO FINISH" : "OPEN IT AGAIN");
     else if (key >= 1000) std::snprintf(q, sizeof q, "%d%%  DO NOT SWITCH OFF", key - 1000);
     else if (key <= -100) std::snprintf(q, sizeof q, "%d%%", -100 - key);
     else std::snprintf(q, sizeof q, "%d OF %d MB", mb, (int)((all + 999'999) / 1'000'000));
-    put(p, q, FONT_TEXT, L, -56, 2 * BX - 30 - (key == -10 ? 34 : 0), INK, 0);
+    put(p, q, FONT_TEXT, L, -56, 2 * BX - 30 - (key == -10 ? 52 : 0), INK, 0);
 }
 void Tag::put(Page& p, const char* w, int font, float x, float y, float most, u32 c, float side) {      // side: 0 from the left, 1 up to the right
     if (p.n == LINES || !*w) return;
@@ -177,7 +177,8 @@ void Tag::write() {
         const int n = std::min(r.notes, 2);
         for (int k = 0; k < n; k++) put(p, r.note[k], FONT_TEXT, L, -29 - 16 * k, 2 * BX - 30, INK, 0);
         if (!n) put(p, "SEE THE DOWNLOAD PAGE", FONT_TEXT, L, -36, 2 * BX - 30, INK, 0);
-    } else put(p, s == updater::SAME ? "UP TO DATE" : s == updater::LOOKING ? "CHECKING..." : s == updater::FAILED ? "CANNOT CONNECT" : "NO UPDATE SERVER", FONT_HEAD, L, -20, 2 * BX - (s == updater::SAME ? 74 : 30), INK, 0);
+    } else put(p, s == updater::SAME ? "UP TO DATE" : s == updater::LOOKING ? "CHECKING..." : s == updater::FAILED ? updater::silent() : "NO UPDATE SERVER", FONT_HEAD, L, -20, 2 * BX - (s == updater::SAME ? 74 : 30), INK, 0);
+    if (const int e = updater::error(); s == updater::FAILED && e) { std::snprintf(q, sizeof q, "ERROR %d", e); put(p, q, FONT_TEXT, L, -45, 100, INK, 0); }
 }
 void Tag::step(float lean) {
     t++;

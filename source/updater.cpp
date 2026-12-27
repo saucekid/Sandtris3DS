@@ -21,7 +21,8 @@ namespace {
 constexpr char TEMP[] = "sdmc:/sandtris/update.tmp";      // a .cia waits here until it is installed
 constexpr size_t PIECE = 0x20000;
 std::atomic<int> now{OFF}, doing{IDLE}, permille{0}, percent{0}, turn{0};      // turn: work of an earlier one is not wanted any more
-std::atomic<const char*> trouble{""};
+std::atomic<const char*> trouble{""}, silence{"CANNOT CONNECT"};      // what went wrong with fetching, and with looking
+std::atomic<int> code{0};
 std::atomic<bool> ready{false}, over{false};
 Thread thread = nullptr;
 release::Release found_;
@@ -53,7 +54,8 @@ size_t take(char* p, size_t one, size_t k, void* to) {
     return k;
 }
 int watch(void* to, curl_off_t, curl_off_t, curl_off_t, curl_off_t) { return stale(((Load*)to)->turn); }
-int wide(void*, curl_socket_t s, curlsocktype) { int n = 0x10000; setsockopt(s, SOL_SOCKET, SO_RCVBUF, &n, sizeof n); return CURL_SOCKOPT_OK; }
+// 48 K was the fastest on a New 3DS; from 64 K on a console's connections break in the middle of the greeting (measured by 3dsDL). An emulator takes anything.
+int wide(void*, curl_socket_t s, curlsocktype) { int n = 0xC000; setsockopt(s, SOL_SOCKET, SO_RCVBUF, &n, sizeof n); return CURL_SOCKOPT_OK; }
 bool road(const char* url, Load& l) {
     l.c = curl_easy_init();
     l.first = true;
@@ -73,9 +75,10 @@ bool road(const char* url, Load& l) {
     // note, and the note has the checksum of the file.
     curl_easy_setopt(l.c, CURLOPT_SSL_VERIFYPEER, 0L);
     curl_easy_setopt(l.c, CURLOPT_SSL_VERIFYHOST, 0L);
-    curl_easy_setopt(l.c, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(l.c, CURLOPT_CONNECTTIMEOUT, 30L);      // the greeting counts too, and an Old 3DS works at it for seconds while the game goes on
+    curl_easy_setopt(l.c, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);
     curl_easy_setopt(l.c, CURLOPT_LOW_SPEED_LIMIT, 512L);
-    curl_easy_setopt(l.c, CURLOPT_LOW_SPEED_TIME, l.text ? 10L : 20L);
+    curl_easy_setopt(l.c, CURLOPT_LOW_SPEED_TIME, 20L);
     curl_easy_setopt(l.c, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(l.c, CURLOPT_BUFFERSIZE, 0x8000L);
     curl_easy_setopt(l.c, CURLOPT_SOCKOPTFUNCTION, wide);
@@ -96,6 +99,7 @@ bool road(const char* url, Load& l) {
 #ifdef SELFTEST
     test::log("update: curl %d (%s), status %ld, %lu bytes", (int)k, told, status, (unsigned long)(l.text ? l.n : l.had));
 #endif
+    code = k == CURLE_HTTP_RETURNED_ERROR ? (int)status : (int)k;
     return k == CURLE_OK;
 }
 
@@ -110,9 +114,19 @@ void look(int t) {
     if (test::value("local", 0)) { url = "http://127.0.0.1:8123/sandtris.txt"; if (FILE* f = std::fopen("sdmc:/sandtris/test-key.bin", "rb")) { if (std::fread(key, 1, sizeof key, f) != sizeof key) test::log("update: no test key"); std::fclose(f); } }
 #endif
     int to = FAILED;
+    code = 0;
     release::Version mine;
     release::Release r;
-    if (road(url, l)) {
+    // The connection may still be coming up when the game has just been started, and a first try can go wrong.
+    for (int k = 0; k < 100 && !sockets::wifi() && !stale(t); k++) svcSleepThread(100'000'000);
+    bool got = false;
+    for (int go = 0; go < 3 && !got && !stale(t) && (!go || code < 100); go++) {
+        for (int k = 0; go && k < 20 && !stale(t); k++) svcSleepThread(100'000'000);
+        l.n = 0;
+        got = road(url, l);
+    }
+    silence = got ? "BAD ANSWER" : sockets::wifi() ? "CANNOT CONNECT" : "NO WI-FI";
+    if (got) {
         size_t n = l.n;
         const u64 a = svcGetSystemTick();
         const bool good = release::genuine(text, n, key);
@@ -244,7 +258,7 @@ void work(void* p) {
         if (t.fetch) fetch(t.turn); else look(t.turn);
         sockets::give();
     } else if (t.fetch) { if (!stale(t.turn)) trouble = "COULD NOT START THE NETWORK", doing = BROKE; }
-    else now = FAILED;
+    else silence = "NETWORK ERROR", code = 0, now = FAILED;
 }
 bool begin(bool fetch) {
     s32 p = 0x30;
@@ -301,7 +315,7 @@ State state() {
 const release::Release& found() { return found_; }
 const release::File& file() { return homebrew ? found_.dsx : found_.cia; }
 const char* newest() { return words; }
-bool restarts() { return !homebrew; }
+bool restarts() { return !homebrew || test::value("cia", 0); }
 #ifdef SELFTEST
 namespace { u64 since = 0; bool acting() { return test::value("fetch", 0); } }      // set fetch 4: a rehearsal, that many thousandths a frame; set breaks 400: and there it goes wrong
 #else
@@ -334,6 +348,8 @@ Job job() {
 int part() { return permille; }
 int placed() { return percent; }
 const char* why() { return trouble; }
+const char* silent() { return silence; }
+int error() { return test::value("error", code); }
 void tend() {
     static bool awake = false, held = false;
     const int j = doing;

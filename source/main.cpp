@@ -367,7 +367,7 @@ void step(u32 down, u32 held) {
             const updater::State u = updater::state();
             if (tag.page() < 0) {                                       // the download
                 const updater::Job j = updater::job();
-                if (j == updater::GOT) { if (updater::restarts() ? tag.seen() : tag.seen() && down & (KEY_A | KEY_B | KEY_START | KEY_TOUCH)) snd::play(SFX_YES), updater::close(); }
+                if (j == updater::GOT) { if (tag.seen() && down & (KEY_A | KEY_B | KEY_START | KEY_TOUCH)) snd::play(SFX_YES), updater::close(); }
                 else if (j == updater::BROKE && down & KEY_A) snd::play(SFX_YES), tag.get();
                 else if (down & (KEY_B | (j == updater::BROKE ? (u32)KEY_TOUCH : 0u))) tag.quit();      // a stray touch does not stop one
                 break;
@@ -598,6 +598,7 @@ void drawFloor(Screen s) {
     if (s == MENU) rack.draw(); else if (s == TODAY) today.draw(); else if (s == TOWEL) towel.draw(lanes.wall()); else if (s == REPAIRS) repairs.draw(lanes.wall()); else lanes.draw();
 }
 void drawBottom() {
+    below.hung = nullptr;                                                                       // only the title hangs its sign there
     const bool list = paused || now == MENU || now == TODAY || now == TOWEL || now == REPAIRS || lists(now);
     // On the frame of the press the screen has changed but the water has not set off yet: that one belongs to the move, too.
     if (inHall(now) && (now == TITLE ? way > 0 : way < WAY)) {                                  // the water of the strip rises and brings the lanes up with it
@@ -634,7 +635,7 @@ void drawBottom() {
         below.hung = now == TITLE && !tag.near() ? &tag : nullptr;
         play.drawBottom();
         if (now == TITLE && tag.near()) tag.draw(), gfx::over();
-        if (now == TITLE && tag.isOpen()) { const updater::State u = updater::state(); if (!tag.page() && (u == updater::SAME || u == updater::FAILED)) bar("\1CHECK AGAIN", "\2BACK"); else if (!tag.page() && u == updater::NEWER && updater::canGet()) bar("\1DOWNLOAD", "\2BACK"); else if (tag.page() < 0 && updater::job() == updater::BROKE) bar("\1TRY AGAIN", "\2BACK"); else if (tag.page() >= 0) bar("\2BACK"); else if (const updater::Job j = updater::job(); j == updater::GOING || j == updater::CHECKING) bar("\2STOP"); else if (j == updater::GOT && !updater::restarts() && tag.seen()) bar("\1CLOSE"); else if (j == updater::IDLE) bar("\2BACK"); }
+        if (now == TITLE && tag.isOpen()) { const updater::State u = updater::state(); if (!tag.page() && (u == updater::SAME || u == updater::FAILED)) bar("\1CHECK AGAIN", "\2BACK"); else if (!tag.page() && u == updater::NEWER && updater::canGet()) bar("\1DOWNLOAD", "\2BACK"); else if (tag.page() < 0 && updater::job() == updater::BROKE) bar("\1TRY AGAIN", "\2BACK"); else if (tag.page() >= 0) bar("\2BACK"); else if (const updater::Job j = updater::job(); j == updater::GOING || j == updater::CHECKING) bar("\2STOP"); else if (j == updater::GOT && tag.seen()) bar(updater::restarts() ? "\1RESTART" : "\1CLOSE"); else if (j == updater::IDLE) bar("\2BACK"); }
         else if (now == TITLE) { if (since > 20 || hall.settled() > .001f) bar("\1JUMP IN"); }
         else if (play.finished()) bar("\1AGAIN", "\2MENU");
     }

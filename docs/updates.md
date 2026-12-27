@@ -7,8 +7,8 @@ downloaded until the player presses DOWNLOAD.
 
 - When there is a newer version, a yellow plate slides down the chain onto the tag (`source/tag.cpp`).
 - Tap the tag, or press X: the installed version, then UP TO DATE, CHECKING, CANNOT CONNECT or UPDATE AVAILABLE with its version, size and
-  up to two notes. DOWNLOAD fills the tank with sand until it spells the version (`source/spell.cpp`), and STOP ends it.
-- An installed game (.cia) installs the update over itself and restarts. A .3dsx is replaced on the card and has to be opened again.
+  up to two notes. CANNOT CONNECT comes with curl's error number (100 and up: the server's), and NO WI-FI takes its place without a connection. DOWNLOAD fills the tank with sand until it spells the version (`source/spell.cpp`), and STOP ends it.
+- An installed game (.cia) installs the update over itself and asks to restart. A .3dsx is replaced on the card and has to be opened again.
 - The change log hangs on the same ring, one plate for each version (`source/changes.h`).
 
 ## How it works (`source/updater.cpp`)
@@ -24,6 +24,10 @@ downloaded until the player presses DOWNLOAD.
    is installed, and the installation is cancelled if it differs. Its title has to be the one that is running.
 5. The installed copy is never deleted first. A .3dsx is written beside the old one and swapped when the game closes. The old one comes back if
    that fails.
+
+A console differs from the emulator, which uses the PC's network (`source/sockets.cpp`, compared with ankushKun/3dsDL, which measured it on a
+New 3DS): a receive buffer of 64 KB or more breaks connections during the TLS greeting, so it is 48 KB. No thread may wait inside the network
+service, so every `poll()` asks with no waiting time and sleeps outside. Versions up to 1.2.1 asked for 64 KB.
 
 HOME and sleep are blocked while it installs. What a broken download left behind is removed at the next start.
 
