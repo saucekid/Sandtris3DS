@@ -17,6 +17,9 @@
 
 </div>
 
+> [!WARNING]
+> **Made with AI.** The code, art, music, sound and documentation of this 3DS version were made with AI tools, directed and playtested by saucekid. The original PC game it is based on was not part of that. Expect bugs, and back up your SD card before installing.
+
 Pieces land in the tank and crumble. Join one colour from the left wall to the right and it drains out of the top screen into the pump room on the bottom one, where your own Mii is waiting.
 
 - **Endless** gets faster the deeper you go. **Three Minutes** is a race for score.
