@@ -1,0 +1,769 @@
+#include "watch.h"
+#include "gfx.h"
+#include "hall.h"
+#include "play.h"
+#include "audio.h"
+#include "save.h"
+#include "lanes.h"
+#include "repairs.h"
+#include "tag.h"
+#include "updater.h"
+#include "clubhouse.h"
+#include "kiosk.h"
+#include "net.h"
+#include "versus.h"
+#include "signs.h"
+#include "selftest.h"
+#include "stick.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <malloc.h>
+
+namespace {
+// Between scenes a curtain of sand comes down over both screens, and runs out at the bottom.
+struct Curtain {
+    float head[100], tail[100], seam[100][4];     // seam: where each colour ends, as a part of the whole
+    int t = -1;
+    Curtain() { for (int k = 0; k < 100; k++) for (int b = 0; b < 4; b++) seam[k][b] = b == 3 ? 1 : (b + 1 + .09f * std::sin(k * .11f + b * 2 + 2)) / 4; }
+    void drop() { t = 0; for (int i = 0; i < 100; i++) { const float w = 26 * std::sin(i * .09f + 1) + 11 * std::sin(i * .23f); head[i] = -50 - w - std::rand() % 6; tail[i] = -720 - 24 * std::sin(i * .07f + 4) - 9 * std::sin(i * .29f) - std::rand() % 6; } }
+    bool step() {                                  // true on the frame when everything is hidden
+        if (t < 0) return false;
+        for (int i = 0; i < 100; i++) { head[i] += 9 + t * .32f; tail[i] += 9 + t * .32f; }
+        t++;
+        const bool full = t == 38;
+        if (t > 90) t = -1;
+        return full;
+    }
+    void draw(int x0, int columns, float up) const {
+        if (t < 0) return;
+        static const u32 c[4] = {0xFF3A4BFF, 0xFF1FC6FF, 0xFFFF6D3D, 0xFF5AD63C};
+        // All of the sand first and then all of the loose grains: going to and fro between pictures and plain colour is what
+        // costs, and with 3D on it once filled 94% of the room for the GPU's commands.
+        for (int i = 0; i < columns; i++) {
+            const int k = i + x0;
+            const float y0 = tail[k] - up, y1 = head[k] - up;
+            if (y1 <= 0 || y0 >= 240) continue;
+            float a = y0;
+            for (int b = 0; b < 4; b++) {
+                const float e = y0 + (y1 - y0) * seam[k][b];
+                if (e > 0 && a < 240) gfx::strip(SPR_SAND_1 + b, k * 5, i * 4, a, 4, e - a);
+                a = e;
+            }
+        }
+        for (int i = 0; i < columns; i++) {
+            const int k = i + x0;
+            const float y1 = head[k] - up;
+            if (y1 < 240 && y1 > -70) for (int j = 1; j < 5; j++) gfx::rect(i * 4 + (j * 7 + k) % 4, y1 + j * j * 4 + k % 5, 1, 2, c[3]);
+        }
+    }
+};
+
+enum Screen { TITLE, MENU, OPTIONS, VERSUS, SKILL, NEARBY, HOSTING, LOOKING, ONLINE, CALLING, TROUBLE, HOWTO, SOLO, DUEL, REPAIRS, KIOSK, TODAY, TOWEL, ERASE };
+
+Hall hall;
+Wall wall;
+Below below;
+Play play;
+Versus versus;
+Lanes lanes;
+Signs signs;
+Kiosk kiosk;
+Rack rack;
+Today today;
+Towel towel;
+Repairs repairs;
+Tag tag;
+Curtain curtain;
+
+Screen now = TITLE, next = TITLE, back = VERSUS;
+Play::Mode mode = Play::ENDLESS;
+int skill = 0, page = 0, since = 0, dive = 0, leaving = 0, looked = 0, keep[19] = {}, holding = 0;
+bool paused = false;
+// From the title to the menu and back is one move: this counts its frames, up or down.
+constexpr int WAY = 66;
+int way = 0;
+float part(int from, int to) { const float u = std::clamp((way - from) / (float)(to - from), 0.f, 1.f); return u * u * (3 - 2 * u); }
+char note[4][28] = {}, trouble[64] = "";
+
+Screen home() { return mode == Play::REPAIR ? REPAIRS : MENU; }      // where a solo game was chosen
+u32 fate() { return (u32)test::value("seed", (int)(svcGetSystemTick() >> 4)); }
+bool inHall(Screen s) { return s < HOWTO || s == REPAIRS || s >= KIOSK; }
+bool lists(Screen s) { return s == OPTIONS || s == ERASE || s == VERSUS || s == SKILL || s == NEARBY || s == ONLINE || s == LOOKING; }
+// The rack is on one floor and what it leads to on the next: between them everything rides up or down.
+constexpr int LIFT = 22;
+int lift = 0;
+Screen from = MENU;
+bool floorOf(Screen s) { return s == MENU; }
+
+void commas(char* out, size_t cap, int v) {
+    if (v < 1000) std::snprintf(out, cap, "%d", v);
+    else if (v < 1000000) std::snprintf(out, cap, "%d,%03d", v / 1000, v % 1000);
+    else std::snprintf(out, cap, "%d,%03d,%03d", v / 1000000, v / 1000 % 1000, v % 1000);
+}
+
+u32 mended() { return save.fixed | (u32)test::value("mended", 0); }
+
+void listLanes(bool fresh) {
+    Lane l[7];
+    int n = 0;
+    auto add = [&](const char* name, int color, int beads = -1, const char* say = nullptr) { l[n++] = {name, color, beads, say}; };
+    if (paused) {
+        add("KEEP GOING", 4);
+        if (now == SOLO) add("START OVER", 2);
+        add("LEAVE", 1);
+    } else switch (now) {
+    case VERSUS: add("THE COMPUTER", 2); add("NEARBY", 1); add("ONLINE", 3); add("BACK", 4); break;
+    case SKILL: add("PADDLER", 4); add("SWIMMER", 3); add("CHAMPION", 1); add("BACK", 2); break;
+    case NEARBY: add("OPEN A POOL", 1); add("FIND A POOL", 3); add("BACK", 2); break;
+    case ONLINE: add("ANYONE", 3); add("MAKE A ROOM", 1); add("ENTER A CODE", 4); add("BACK", 2); break;
+    case LOOKING:
+        for (int i = 0; i < net::found(); i++) {
+            const u16* u = net::at(i).name;
+            int k = 0;
+            for (; k < 10 && u[k]; k++) { const u16 c = u[k] >= 'a' && u[k] <= 'z' ? u[k] - 32 : u[k]; note[i][k] = c > 32 && c < 91 ? (char)c : c == 32 ? ' ' : '-'; }
+            note[i][k] = 0;
+            add(k ? note[i] : "SOMEBODY", i % 4 + 1);
+        }
+        add("BACK", 2);
+        break;
+    case OPTIONS:
+        add("MUSIC", 3, save.music); add("SOUNDS", 1, save.effects);
+        add("YOUR MII", 4, -1, save.hasMii == 1 ? nullptr : "NOT CHOSEN YET");
+        add("HOW TO PLAY", 1);
+        add("SERVER", 2, -1, save.server[0] ? "SET" : "NOT SET");
+        add("RESET PROGRESS", 1);
+        add("BACK", 3);
+        break;
+    case ERASE: add("KEEP IT ALL", 3); add("ERASE IT ALL", 1, -1, "HOLD"); break;
+    default: return;
+    }
+    if (fresh) lanes.show(l, n, std::min(keep[now], n - 1)); else lanes.refresh(l, n);
+}
+
+void go(Screen s) {
+    keep[now] = lanes.pick;
+    if (inHall(now) && inHall(s) && now != TITLE && floorOf(now) != floorOf(s)) { lift = LIFT; from = now; }
+    if (s == MENU && now == TITLE) rack.open();
+    if (s == TODAY || s == MENU) save.club.today(theDay());
+    if (s == TODAY) today.open();
+    if (s == TOWEL) towel.open();
+    if (s == REPAIRS) repairs.open(mended());
+    now = s;
+    since = 0;
+    listLanes(true);
+}
+void curtainTo(Screen s) { if (curtain.t < 0) { next = s; curtain.drop(); } }
+
+float turned = 0, vturned = 0, lit[2] = {}, hint = 0;            // your Mii on its block, turned by L and R; the two buttons beside it
+int rest = 0;
+
+void dressYou(const MiiLook& l) { below.dress(0, l, locker::crown(save.locker.worn(locker::HEAD), save.locker.hatWorn()), locker::known(locker::EYES, save.locker.worn(locker::EYES)), locker::known(locker::SUITS, save.locker.worn(locker::SUITS)), locker::known(locker::ALONG, save.locker.worn(locker::ALONG)), locker::known(locker::TOWELS, save.locker.worn(locker::TOWELS))); }
+void pickMii() {
+    if (chooseMii(save.mii)) { save.hasMii = 1; dressYou(MiiLook::of(save.mii)); snd::play(SFX_JOIN); }
+    else if (!save.hasMii) save.hasMii = 2;                    // asked once, not every time
+    storeSave();
+}
+bool typed(char* out, int cap, const char* hint, const char* was, int least) {
+    static SwkbdState k;
+    swkbdInit(&k, SWKBD_TYPE_WESTERN, 2, cap - 1);
+    swkbdSetHintText(&k, hint);
+    swkbdSetInitialText(&k, was);
+    swkbdSetValidation(&k, least ? SWKBD_NOTEMPTY_NOTBLANK : SWKBD_ANYTHING, 0, 0);
+    char s[64] = "";
+    if (swkbdInputText(&k, s, std::min<int>(cap, sizeof s)) != SWKBD_BUTTON_RIGHT) return false;
+    std::snprintf(out, cap, "%s", s);
+    return true;
+}
+void setServer() {
+    char s[64], was[72];
+    std::snprintf(was, sizeof was, save.server[0] ? "%s:%d" : "", save.server, save.port);
+    if (!typed(s, sizeof s, "address or address:port", was, 0)) return;
+    save.port = 29470;
+    if (char* c = std::strrchr(s, ':')) { const int p = std::atoi(c + 1); if (p > 0 && p < 65536) save.port = (u16)p; *c = 0; }
+    char* a = s;
+    while (*a == ' ') a++;
+    for (char* e = a + std::strlen(a); e > a && e[-1] == ' ';) *--e = 0;
+    std::snprintf(save.server, sizeof save.server, "%s", a);
+    storeSave();
+}
+void call(const char* want) {
+    const char* server = save.server;
+    if (test::value("local", 0)) { server = "127.0.0.1"; save.port = 29470; }
+    if (!server[0]) { std::snprintf(trouble, sizeof trouble, "SET A SERVER IN OPTIONS FIRST."); back = VERSUS; go(TROUBLE); return; }
+    net::online(server, save.port, want);
+    back = ONLINE;
+    go(CALLING);
+}
+void giveUp(const char* why, Screen to) { net::close(); std::snprintf(trouble, sizeof trouble, "%s", why); back = to; go(TROUBLE); }
+
+// The curtain has closed over both screens: change what is behind it.
+void arrive() {
+    paused = false;
+    const bool wasOut = !inHall(now);
+    now = next;
+    since = 0;
+    hall.sense(inHall(now));
+    if (inHall(now)) {
+        if (wasOut) { below.cast(1); below.pump.reset(); below.works.clock = false; }
+        hall.home(); hall.pile(test::value("drained", save.drained));
+        hall.menu = now != TITLE;
+        way = now == TITLE ? 0 : WAY;
+        if (now == KIOSK) kiosk.open();
+        save.club.today(theDay());
+        if (now == MENU) rack.open();
+        if (now == TODAY) today.open();
+        if (now == TOWEL) towel.open();
+        if (now == REPAIRS) repairs.open(mended());
+        snd::song(SONG_MENU);
+        listLanes(true);
+        return;
+    }
+    hall.home(); hall.pile(test::value("drained", save.drained));
+    if (now == SOLO || now == HOWTO) below.cast(1);
+    if (now == SOLO) play.start(fate(), mode);
+    if (now == HOWTO) { play.lesson = page = 0; play.start(3, Play::LESSON); }
+    if (now == DUEL) { if (net::link()) versus.online(net::link(), net::hosting(), fate()); else versus.computer(skill, fate()); }
+    snd::song(now == HOWTO ? SONG_MENU : SONG_NONE);
+}
+
+void chosen(int i) {
+    if (i == Lanes::NONE) return;
+    if (paused) {
+        if (i == 0 || i == Lanes::BACK) { paused = false; snd::muffle(false); return; }
+        if (now == SOLO && i == 1) { snd::muffle(false); curtainTo(SOLO); return; }
+        snd::muffle(false);
+        if (now == DUEL) versus.leave(), leaving = 12; else play.leave();
+        storeSave();
+        curtainTo(now == DUEL ? VERSUS : home());
+        return;
+    }
+    const bool out = i == Lanes::BACK || (now != MENU && now != REPAIRS && i == lanes.n - 1);
+    switch (now) {
+    case MENU:
+        if (i == Rack::BACK) { hall.menu = false; now = TITLE; since = 0; }
+        else if (i <= Rack::MINUTES3) { mode = (Play::Mode)i; dive = 24; hall.dive(); snd::play(SFX_DIVE); next = SOLO; }
+        else if (i == Rack::KIOSK) curtainTo(KIOSK);
+        else go(i == Rack::REPAIRS ? REPAIRS : i == Rack::VERSUS ? VERSUS : i == Rack::TODAY ? TODAY : i == Rack::BADGES ? TOWEL : OPTIONS);
+        break;
+    case REPAIRS: if (out) go(MENU); else { mode = Play::REPAIR; play.which = i; dive = 24; hall.dive(); snd::play(SFX_DIVE); next = SOLO; } break;
+    case VERSUS: if (out) go(MENU); else go(i == 0 ? SKILL : i == 1 ? NEARBY : ONLINE); break;
+    case SKILL: if (out) go(VERSUS); else { skill = save.skill = (u8)i; storeSave(); curtainTo(DUEL); } break;
+    case NEARBY:
+        if (out) go(VERSUS);
+        else if (i == 0) { net::host(yourName(), (const u8*)&save.mii, save.wins); back = NEARBY; go(HOSTING); }
+        else { looked = 0; net::scan(); go(LOOKING); }
+        break;
+    case LOOKING:
+        if (out) { net::close(); go(NEARBY); }
+        else if (i < net::found()) { net::join(i); back = NEARBY; go(CALLING); }
+        break;
+    case ONLINE:
+        if (out) go(VERSUS);
+        else if (i == 0) call("ANY");
+        else if (i == 1) call("MAKE");
+        else {
+            char c[8] = "", w[16];
+            if (const int v = test::value("code", 0)) std::snprintf(c, sizeof c, "%d", v);
+            else if (!typed(c, 5, "4 letters", "", 1)) { listLanes(true); break; }
+            for (char& q : c) if (q >= 'a' && q <= 'z') q -= 32;
+            std::snprintf(w, sizeof w, "JOIN %s", c);
+            call(w);
+        }
+        break;
+    case OPTIONS:
+        if (out) { storeSave(); go(MENU); }
+        else if (i == 2) { pickMii(); listLanes(true); }
+        else if (i == 3) curtainTo(HOWTO);
+        else if (i == 4) { setServer(); listLanes(true); }
+        else if (i == 5) keep[ERASE] = holding = 0, go(ERASE);
+        break;
+    case ERASE: if (out || i == 0) go(OPTIONS); break;      // the other lane is not chosen, it is filled: see step()
+    default: break;
+    }
+}
+
+void step(u32 down, u32 held) {
+    since++;
+    net::update();
+    if (leaving && --leaving == 0) net::close();
+    if (leaving) versus.hangUp((u32)osGetTime());
+    below.leap = 0;                                // in a game it stands on its block
+    if (inHall(now)) {
+        const int was = way;
+        way = std::clamp(way + (now == TITLE ? -1 : 1), 0, WAY);
+        const float u = std::max(0, way - 9) / 24.f;
+        hall.room = part(3, 21);
+        below.leap = 250 * u * (1.35f - .35f * u);
+        if (was < way && way == 9) snd::play(SFX_DIVE, .8f, 1.15f);
+        if (was != way && way == (was < way ? WAY - 6 : 8)) { snd::play(SFX_HOP); below.mii[0].hop(.3f); }      // lands
+        hall.update();
+        if (now == TITLE || way) tag.step(hall.tilt());
+        int x; u8 c;
+        while (hall.takeDrop(x, c)) if (now == TITLE) below.pump.drop(std::clamp(x - 100, 0, 119), c, 3);
+        below.update(false);
+    }
+    if (dive && --dive == 0) curtainTo(next);
+    if (redress) redress = false, below.mii[0].wear(locker::crown(save.locker.worn(locker::HEAD), save.locker.hatWorn()), locker::known(locker::EYES, save.locker.worn(locker::EYES)), locker::known(locker::SUITS, save.locker.worn(locker::SUITS)), locker::known(locker::ALONG, save.locker.worn(locker::ALONG)), locker::known(locker::TOWELS, save.locker.worn(locker::TOWELS)));
+    if (curtain.t >= 0 && curtain.t < 38) down = 0;
+    if (dive) down = 0;
+    news::update(curtain.t < 0 && !paused && !lift && !dive && (inHall(now) ? (now == TITLE ? !way && !tag.isOpen() && news::secret() : now != TOWEL && way == WAY) : now == SOLO ? play.finished() : now == DUEL && versus.waiting()), down);
+    if (lift) {
+        down = 0;
+        if (--lift && from == MENU) rack.idle();
+        else if (lift && from == REPAIRS) repairs.idle();
+    }
+    int pick = Lanes::NONE;
+    if (now == MENU) pick = rack.update(down);
+    if (now == REPAIRS) pick = repairs.update(down);
+    if (paused || lists(now)) {
+        u32 may = down;
+        if (now == ERASE && lanes.pick == 1) {      // nothing goes at one press: the lane has to run full first, and lets go of its sand when you do
+            touchPosition p;
+            const bool low = (held | down) & KEY_TOUCH && test::touch(p) && p.py > 56, on = curtain.t < 0 && (held & KEY_A || low);
+            may &= ~(u32)(KEY_A | KEY_START); if (low) may &= ~(u32)KEY_TOUCH;
+            if (on) { if (++holding % 14 == 1) snd::play(SFX_FLICK, .7f, .7f + holding * .005f); } else if (holding && curtain.t < 0) holding = 0, lanes.spill(), snd::play(SFX_STEP);
+            lanes.fill = holding / 150.f;
+            if (on && holding == 150) { eraseSave(); snd::play(SFX_DIVE); below.mii[0].hop(1.6f); for (int& k : keep) k = 0; curtainTo(MENU); }
+        } else holding = 0, lanes.fill = -1;
+        pick = lanes.update(may);
+        if (now == OPTIONS && lanes.turned && lanes.pick < 2) {
+            u8& v = lanes.pick ? save.effects : save.music;
+            v = (u8)std::clamp(v + lanes.turned, 0, 5);
+            snd::volumes(save.music, save.effects);
+            listLanes(false);
+        }
+    }
+    // L and R turn your Mii on its block, so that a hat can be seen from behind. Left alone it comes round again, the short way.
+    {
+        const bool may = inHall(now) && now != TITLE && way == WAY && !(now == KIOSK && kiosk.takesLR());
+        const int push = may ? !!(held & KEY_L) - !!(held & KEY_R) : 0;
+        rest = push ? 0 : rest + 1;
+        vturned += push * .0075f;
+        if (!push && (!may || rest > 240)) { const float home = std::remainder(turned, 2 * (float)M_PI); turned = home; vturned -= home * .0040f; }
+        vturned *= .90f;
+        turned += vturned;
+        for (int k = 0; k < 2; k++) lit[k] += ((held & (k ? KEY_R : KEY_L) && may ? 1.f : 0.f) - lit[k]) * .35f;
+        hint += ((may ? 1.f : 0.f) - hint) * .12f;
+    }
+    static const Mii::Mood moods[7] = {Mii::IDLE, Mii::LOOK, Mii::CHEER, Mii::BRACE, Mii::POINT, Mii::SMUG, Mii::SET};
+    if (inHall(now)) below.mii[0].mood(now == VERSUS || now == SKILL ? Mii::POINT : way && way < 11 ? Mii::SET : way && way < WAY - 6 ? Mii::CHEER : now == TITLE ? moods[test::value("mood", 0)] : Mii::IDLE);
+    switch (now) {
+    case TITLE:
+        if (!way) {                                                     // three things nobody is told about (club.h)
+            static int alone = 0, over = 0;
+            if (alone = down | held || tag.isOpen() ? 0 : alone + 1; alone == test::value("alone", 7200)) found(club::STILL);
+            if (over = std::fabs(hall.tilt()) > .98f ? over + 1 : 0; over == 120) found(club::SPILT);
+            if (below.mii[0].sulking()) found(club::SULK);
+        }
+        if (tag.isOpen()) {                                             // its back is the update menu
+            const updater::State u = updater::state();
+            if (tag.page() < 0) {                                       // the download
+                const updater::Job j = updater::job();
+                if (j == updater::BROKE && down & KEY_A) snd::play(SFX_YES), tag.get();
+                else if (down & (KEY_B | (j == updater::GOING ? 0u : (u32)KEY_TOUCH))) tag.quit();      // a stray touch does not stop one
+                break;
+            }
+            if (!tag.page() && u == updater::NEWER && updater::canGet() && down & (KEY_A | KEY_START)) snd::play(SFX_YES), tag.get();
+            else if (!tag.page() && down & (KEY_A | KEY_START) && (u == updater::SAME || u == updater::FAILED)) { snd::play(SFX_YES); updater::start(); }
+            else if (down & (KEY_RIGHT | KEY_R)) tag.flip(1);
+            else if (down & (KEY_LEFT | KEY_L)) tag.flip(-1);
+            else if (touchPosition at; down & KEY_TOUCH && test::touch(at) && tag.side(at.px, at.py)) tag.flip(tag.side(at.px, at.py));
+            else if (down & (KEY_B | KEY_TOUCH)) tag.open(false);
+            break;
+        }
+        if (tag.tapped() || (down & KEY_X && !way)) { tag.open(true); break; }
+        if (touchPosition at; tag.finger(down & KEY_TOUCH, !way && held & KEY_TOUCH && test::touch(at), at.px, at.py)) down &= ~KEY_TOUCH;
+        if (touchPosition at; !way && test::touch(at) && below.finger(down & KEY_TOUCH, true, at.px, at.py)) down &= ~KEY_TOUCH;      // a poke, not a start
+        if (down & (KEY_A | KEY_START | KEY_TOUCH)) {
+            snd::play(SFX_YES);
+            hall.knock(.02f);
+            if (!save.hasMii && !test::value("nomii", 0)) pickMii();
+            hall.menu = true;
+            hall.heave();
+            go(MENU);
+        } else if (down & (KEY_LEFT | KEY_RIGHT | KEY_L | KEY_R | KEY_UP | KEY_DOWN)) { hall.knock(.014f); snd::play(SFX_KNOCK); }
+        break;
+    case LOOKING:
+        if (net::state() == net::FAILED) giveUp(net::trouble(), NEARBY);
+        else if (net::state() == net::IDLE && pick == Lanes::NONE && since % 90 == 0) net::scan();
+        if (net::state() == net::IDLE && net::found() != looked) { looked = net::found(); listLanes(true); snd::play(SFX_JOIN); }
+        break;
+    case HOSTING: case CALLING:
+        if (net::state() == net::READY) { snd::play(SFX_JOIN); curtainTo(DUEL); }
+        else if (net::state() == net::FAILED) giveUp(net::trouble(), back);
+        else if (down & (KEY_B | KEY_TOUCH) && curtain.t < 0) { snd::play(SFX_BACK); net::close(); go(back); }
+        break;
+    case TROUBLE:
+        if (since == 1) snd::play(SFX_NO);
+        if (down & (KEY_A | KEY_B | KEY_START | KEY_TOUCH)) go(back);
+        break;
+    case TODAY: if (today.update(down)) go(MENU); break;
+    case TOWEL: if (towel.update(down)) go(MENU); if (towel.changed) towel.changed = false, redress = true; break;
+    case KIOSK: if (curtain.t < 0 || curtain.t >= 38) { if (kiosk.update(curtain.t >= 0 ? 0 : down, held, below.mii[0], below.mii[1])) curtainTo(MENU); } break;
+    case HOWTO:
+        play.update(0, 0);
+        if (down & (KEY_A | KEY_TOUCH)) { if (++page > 4) { page = 4; curtainTo(OPTIONS); } else { snd::play(SFX_FLICK); play.lesson = std::min(page, 3); play.start(3, Play::LESSON); since = 0; } }
+        if (down & KEY_B) { snd::play(SFX_BACK); curtainTo(OPTIONS); }
+        break;
+    case SOLO:
+        if (paused || curtain.t >= 0) break;
+        if (play.finished()) {
+            play.update(0, 0);
+            if (down & KEY_A) { snd::play(SFX_YES); curtainTo(SOLO); }
+            if (down & KEY_B) { snd::play(SFX_BACK); curtainTo(home()); }
+        } else if (down & KEY_START && !play.ending()) { paused = true; keep[now] = 0; listLanes(true); snd::play(SFX_FLICK); snd::muffle(true); }
+        else play.update(down, held);
+        break;
+    case DUEL:
+        if (!(paused && versus.canStop()) && !(curtain.t >= 0 && versus.canStop())) versus.update(curtain.t >= 0 ? 0 : down, curtain.t >= 0 ? 0 : held, paused);
+        if (versus.lost() && curtain.t < 0) { std::snprintf(trouble, sizeof trouble, "%s", versus.reason()); versus.leave(); leaving = 12; back = VERSUS; curtainTo(TROUBLE); }
+        else if (!paused && curtain.t < 0) {
+            if (down & KEY_START && versus.live()) { paused = true; keep[now] = 0; listLanes(true); snd::play(SFX_FLICK); if (versus.canStop()) snd::muffle(true); }
+            else if (down & KEY_B && versus.waiting()) { snd::play(SFX_BACK); versus.leave(); leaving = 12; curtainTo(VERSUS); }
+        }
+        break;
+    default: break;
+    }
+    chosen(pick);
+}
+
+// The hall with the sign up: who stands there, and what the chosen lane is about.
+void words() {
+    struct Page { const char *title, *a, *b; };
+    static const Page menu[Rack::N] = {{"ENDLESS", "EVERY PIECE CRUMBLES INTO SAND.", "JOIN WALL TO WALL AND IT DRAINS."}, {"3 MINUTES", "ONE WHISTLE TO START,", "ONE TO STOP. HOW MUCH CAN YOU DRAIN?"},
+        {"REPAIRS", "NINE PARTS OF THE POOL WANT", "YOUR SAND. THREE HITS FIX ONE."}, {"VERSUS", "TIP A BUCKET OF WET SAND", "INTO SOMEBODY ELSE'S TANK."}, {"TODAY", "THREE THINGS TO DO TODAY.", "EACH OF THEM PAYS IN SAND."}, {"BADGES", "24 PATCHES FOR YOUR TOWEL.", "YOU HAVE TO EARN THEM."}, {"KIOSK", "CAPS, MOVES AND TOWELS.", "YOU PAY IN DRAINED SAND."}, {"OPTIONS", "VOLUME, YOUR MII", "AND THE SERVER FOR ONLINE PLAY."}};
+    static const Page vs[4] = {{"VERSUS", "THREE REGULARS OF THIS POOL", "ARE ALWAYS UP FOR A MATCH."}, {"NEARBY", "SOMEBODY IN THE SAME ROOM", "WITH THEIR OWN 3DS."}, {"ONLINE", "ANYBODY WHO IS WAITING,", "OR A FRIEND WITH A CODE."}, {"VERSUS", "BACK TO THE FIRST MENU.", ""}};
+    static const Page who[4] = {{"PADDLER", "TAKES THEIR TIME.", "GOOD FOR A FIRST MATCH."}, {"SWIMMER", "KEEPS THE COLOURS TOGETHER.", "LIKES THROWING BUCKETS."}, {"CHAMPION", "SAVES UP FOR BIG CLEARS.", "SO SHOULD YOU."}, {"VERSUS", "BACK A STEP.", ""}};
+    static const Page near[3] = {{"NEARBY", "THE OTHER CONSOLE CHOOSES", "FIND A POOL."}, {"NEARBY", "LOOKS FOR CONSOLES THAT", "HAVE OPENED A POOL."}, {"NEARBY", "BACK A STEP.", ""}};
+    static const Page wide[4] = {{"ONLINE", "PLAYS THE FIRST PERSON", "WHO IS WAITING TOO."}, {"ONLINE", "GIVES YOU A CODE TO TELL", "A FRIEND."}, {"ONLINE", "TYPE THE CODE", "A FRIEND GAVE YOU."}, {"ONLINE", "BACK A STEP.", ""}};
+    const int i = now == MENU ? rack.pick : now == REPAIRS ? repairs.pick : std::max(0, std::min(lanes.pick, lanes.n - 1));
+    Page p = {"", "", ""};
+    char s[48] = "", q[24];
+    switch (now) {
+    case MENU:
+        p = menu[i];
+        if (i < 2 && save.best[i]) { commas(q, sizeof q, save.best[i]); std::snprintf(s, sizeof s, "YOUR BEST: %s", q); }
+        if (i == 2 && save.fixed) std::snprintf(s, sizeof s, "%d OF %d FIXED", __builtin_popcount(save.fixed & ((1 << sand::BOSSES) - 1)), sand::BOSSES);
+        if (i == 3 && (save.wins || save.losses)) std::snprintf(s, sizeof s, "%d WON, %d LOST", save.wins, save.losses);
+        if (i == Rack::TODAY && save.club.days) std::snprintf(s, sizeof s, "%d %s FINISHED", save.club.days, save.club.days == 1 ? "DAY" : "DAYS");
+        if (i == Rack::BADGES && save.club.count()) std::snprintf(s, sizeof s, "%d SEWN ON", save.club.count());
+        if (i == Rack::OPTIONS && !snd::working()) std::snprintf(s, sizeof s, "NO SOUND: DSPFIRM.CDC IS MISSING");
+        break;
+    case TODAY: {
+        static char left[40];
+        const int h = 24 - (int)(osGetTime() / 3600000 % 24);
+        std::snprintf(left, sizeof left, h > 1 ? "THE NEXT PLAN IS UP IN %d HOURS." : "THE NEXT PLAN IS UP WITHIN AN HOUR.", h);
+        p = {"TODAY", save.club.finished() ? "ALL DONE. GO AND DRY OFF." : "ONE GAME CAN COUNT FOR ALL THREE.", left};
+        std::snprintf(s, sizeof s, "%d MORE TO FILL THE CARD", club::HOLES - save.club.holes);
+        break;
+    }
+    case TOWEL: {
+        const int k = towel.pick;
+        int at, of;
+        if (const int o = towel.secret(); o >= 0) {
+            p = {"SECRETS", club::SECRET[o].name, club::SECRET[o].how};
+            std::snprintf(s, sizeof s, "%s%s", club::ODDHAT[o], save.locker.odd == o + 1 ? ": ON" : "");
+            break;
+        }
+        club::toward(k, {save.drained, save.chain, save.biggest, save.wins, save.fixed}, at, of);
+        p = {"BADGES", club::BADGE[k].name, club::BADGE[k].how};
+        if (save.club.has(k)) std::snprintf(s, sizeof s, "SEWN ON");
+        else if (of) { char r[16]; commas(q, sizeof q, at); commas(r, sizeof r, of); std::snprintf(s, sizeof s, "%s OF %s", q, r); }
+        break;
+    }
+    case REPAIRS: p = {EXHIBIT[i].title, EXHIBIT[i].a, EXHIBIT[i].b}; if (mended()) std::snprintf(s, sizeof s, "%d OF %d FIXED", __builtin_popcount(mended()), sand::BOSSES); break;
+    case VERSUS: p = vs[i]; break;
+    case SKILL: p = who[i]; break;
+    case NEARBY: p = near[i]; break;
+    case ONLINE: p = wide[i]; if (save.server[0]) std::snprintf(s, sizeof s, "SERVER IS SET"); else std::snprintf(s, sizeof s, "NEEDS A SERVER: SEE OPTIONS"); break;
+    case OPTIONS: p = {"OPTIONS", i < 2 ? "LEFT AND RIGHT CHANGE IT." : i == 2 ? "WHO STANDS ON THE BLOCK." : i == 3 ? "FOUR SHORT LESSONS." : i == 4 ? "WHERE TO MEET PEOPLE ONLINE." : i == 5 ? "START AGAIN FROM NOTHING." : "BACK TO THE FIRST MENU.", i == 3 ? "THE TANK PLAYS, YOU WATCH." : i == 4 && !save.server[0] ? "THE README SAYS HOW TO RUN ONE." : ""}; if (!snd::working()) std::snprintf(s, sizeof s, "NO SOUND: DSPFIRM.CDC IS MISSING"); break;
+    case ERASE: p = i ? Page{"RESET", "SCORES, SAND, ITEMS, BADGES", "AND REPAIRS ARE ERASED."} : Page{"RESET", "NOTHING IS ERASED.", ""}; std::snprintf(s, sizeof s, "SETTINGS AND YOUR MII STAY"); break;
+    case HOSTING: p = {"NEARBY", "YOUR POOL IS OPEN.", "WAITING FOR SOMEBODY TO FIND IT."}; break;
+    case LOOKING: p = {"NEARBY", net::found() ? "CHOOSE WHOSE POOL TO JOIN." : "LOOKING FOR OPEN POOLS...", ""}; break;
+    case CALLING: p = {net::code()[0] ? net::code() : "ONLINE", net::state() != net::WAITING ? "CONNECTING..." : net::code()[0] ? "IS YOUR ROOM. TELL A FRIEND THE CODE." : "WAITING FOR SOMEBODY TO PLAY.", ""}; if (back == NEARBY) p = {"NEARBY", "JOINING...", ""}; break;
+    case TROUBLE: p = {"OH NO", trouble, ""}; break;
+    default: return;
+    }
+    signs.say(p.title, p.a, p.b, s);
+}
+
+void lesson() {
+    static const char* const t[5] = {"MOVE", "DRAIN", "CHAIN", "DIVE", "THROW"};
+    static const char* const w[5][5] = {
+        {"\10 OR A STICK MOVES IT. LEAN A LITTLE TO CREEP.", "\1 AND \2 TURN IT. UP DROPS IT AT ONCE.", "\5 OR \6 PUTS IT ASIDE FOR LATER.", "WHEN IT LANDS IT CRUMBLES INTO SAND.", ""},
+        {"SAND OF ONE COLOUR DRAINS AWAY", "WHEN IT TOUCHES BOTH WALLS.", "IT DOES NOT NEED TO BE LEVEL.", "ONE PIECE ALONE IS TOO THIN:", "IT TAKES TWO OR MORE."},
+        {"SAND ABOVE FALLS INTO THE GAP.", "IF THAT JOINS ANOTHER COLOUR,", "THE CHAIN SCORES MORE EACH TIME.", "DRAIN WITH YOUR NEXT PIECE, TOO,", "AND THE CHAIN GOES ON."},
+        {"A TOY COUNTS AS SAND OF ITS COLOUR.", "DRAIN PLENTY OF ITS COLOUR ROUND IT.", "PLUG: THE SAND SINKS BY TWO BLOCKS.", "NET: ALL OF ITS COLOUR IS FISHED OUT.", "DYE: YOUR NEXT THREE PIECES MATCH."},
+        {"IN VERSUS, WHAT YOU DRAIN FILLS A BUCKET", "FOR THE OTHER TANK. IT HANGS THERE FIRST.", "DRAIN SOMETHING WHILE A BUCKET HANGS", "OVER YOU, AND IT GETS SMALLER.", "WET SAND STICKS UNTIL IT DRIES."}};
+    lanes.backdrop();
+    gfx::rect(0, 0, 320, 240, 0xA0503C10);
+    const float k = 1 + .5f * std::exp(-since * .16f) * std::cos(since * .4f);
+    gfx::label(FONT_BIG, t[page], 18, 38 - 20 * k, gfx::WHITE, 0, k);
+    for (int i = 0; i < 5; i++) if (since > i * 5) gfx::label(FONT_TEXT, w[page][i], 20, 80 + i * 21);
+    char s[16];
+    std::snprintf(s, sizeof s, "%d/5", page + 1);
+    gfx::label(FONT_NUMBER, s, 304, 28, gfx::SOFT, 1);
+    bar(page < 4 ? "\1NEXT" : "\1DONE", "\2BACK");
+}
+
+#ifdef SELFTEST
+// set faces 1..: five heads to a page. 1-10 our regulars, 11-22 every shape of head with glasses on; turned by "turn" (degrees), wearing "cap" and "goggles" (from 1), hair by "hair", glasses by "glass".
+MiiParts* galleryParts;
+void gallery(int e) {
+    static Mii m[5];
+    static int was = -1;
+    const int st = test::value("suit", 0) - 1; const bool whole = test::value("whole", 0);
+    const int f = test::value("faces", 0), c = test::value("cap", 0) - 1, g = test::value("goggles", 0) - 1, glass = test::value("glass", 0), hair = test::value("hair", 0), size = test::value("gsize", 4), high = test::value("gy", 10);
+    const int key = f + glass * 100 + hair * 1000 + size * 200000 + high * 2000000;
+    for (int k = 0; k < (test::value("whole", 0) ? 3 : 5); k++) {            // more would not fit into a frame
+        const int i = f - 1 + k;
+        if (key != was) {
+            MiiLook l = i < 10 ? MiiLook::of(regular(i)) : MiiLook{};
+            if (i >= 10) { l.face = (u8)((i - 10) % 12); l.hair = (u8)((i - 10) * 11 % 132); l.hairColor = (u8)(i % 8); l.skin = (u8)(i % 6); l.nose = (u8)(i % 18); l.glasses = (u8)(1 + (i - 10) % 8); l.glassesColor = (u8)(i % 6); l.glassesSize = (u8)size; l.glassesY = (u8)high; }
+            if (glass) l.glasses = (u8)glass;
+            if (hair) l.hair = (u8)(hair + k);
+            m[k].make(*galleryParts, l);
+        }
+        { if (key != was) m[k].wear(-1, -1); m[k].wear(c >= 0 && whole ? c + k : c, g, st >= 0 && whole ? std::min(st + k, wardrobe::SUITS - 1) : st, test::value("with", 0) - 1, test::value("towel", 0) - 1 + (test::value("towel", 0) && whole ? k : 0)); }
+        m[k].act(test::value("act", 0) - 1);
+        m[k].gaze(0, 0);
+        if (!e) { m[k].update(); }
+        m[k].build();
+        V3 at = Hall::spot(whole ? 70.f + 120 * k : 40.f + 80 * k);
+        at.y -= whole ? .45f : .60f; at.z += .6f;
+        Mii::bodiless = !whole;
+        m[k].draw(at, whole ? .0150f : .0205f, test::value("turn", 0) * (float)M_PI / 180);
+        Mii::bodiless = false;
+    }
+    was = key;
+    scene::end();
+}
+#endif
+void drawTop(int e) {
+    if (inHall(now)) {
+        hall.draw(e);
+#ifdef SELFTEST
+        if (test::value("faces", 0)) { gallery(e); return; }
+#endif
+        if (hall.menu || way) {
+            if (now == KIOSK) {                                                  // you, and whoever sees what you bought
+                const float g = kiosk.guest();
+                for (int k = 0; k < 2; k++) {
+                    if (k && g < .02f) break;
+                    V3 at = Hall::spot(k ? 236.f : 318.f + 26 * g);
+                    at.y -= .27f + (k ? (1 - g) * 2.4f : 0);
+                    below.works.plinth(at, .0185f, k);
+                    below.mii[k].draw(at, .0125f, k ? -.25f : .1f + .1f * g + turned);
+                }
+            }
+            const bool two = now == VERSUS || now == SKILL || now == TROUBLE;
+            const float in = part(16, 44), v = std::clamp((way - 26) / (float)(WAY - 6 - 26), 0.f, 1.f) - .78f;
+            if (way > 16 && now != KIOSK) for (int k = 0; k < (two ? 2 : 1); k++) {
+                V3 at = Hall::spot(two ? k ? 356.f : 276.f : 318.f);
+                at.y -= (1 - in) * 2.2f;
+                below.works.plinth(at, .0185f, k);
+                if (!k && way < WAY - 6) at.y = Hall::spot(318).y + .28f - 5.8f * v * v, at.z -= .62f * (1 - part(34, 54));      // up out of the lower screen, and down onto the block
+                below.mii[k].draw(at, .0125f, (k ? .25f : (two ? -.2f : .1f) + turned) + test::value("pose", 0) / 10.f);
+            }
+        }
+        signs.draw();
+        scene::end();
+        gfx::over();
+        if (now == KIOSK) kiosk.drawTop(e);
+        if (hint > .02f && now != TITLE && now != VERSUS && now != SKILL && now != TROUBLE) {                                          // on both sides of the block
+            const float mid = 318;
+            for (int k = 0; k < 2; k++) {
+                const Rect& r = kRects[k ? SPR_SMALL_R : SPR_SMALL_L];
+                gfx::sprite(k ? SPR_SMALL_R : SPR_SMALL_L, std::round(mid + (k ? 48 : -48) - r.w / 2.f), std::round(192 + 2 * lit[k]), 1, (.6f + .4f * lit[k]) * hint);
+            }
+        }
+#ifdef SELFTEST
+        if (test::value("lineup", 0)) gfx::label(FONT_TEXT, "LINEUP", 4, 4);
+#endif
+    } else if (now == DUEL) versus.drawTop(e);
+    else play.drawTop(e, paused);
+    gfx::over();
+    gfx::near(4);
+    curtain.draw(0, 100, 0);
+}
+void drawFloor(Screen s) {
+    if (s == MENU) rack.draw(); else if (s == TODAY) today.draw(); else if (s == TOWEL) towel.draw(lanes.wall()); else if (s == REPAIRS) repairs.draw(lanes.wall()); else lanes.draw();
+}
+void drawBottom() {
+    const bool list = paused || now == MENU || now == TODAY || now == TOWEL || now == REPAIRS || lists(now);
+    // On the frame of the press the screen has changed but the water has not set off yet: that one belongs to the move, too.
+    if (inHall(now) && (now == TITLE ? way > 0 : way < WAY)) {                                  // the water of the strip rises and brings the lanes up with it
+        below.hung = &tag;
+        play.drawBottom();
+        gfx::over();
+        const float edge = 217 - 244 * part(4, 56), lane = std::max(0.f, edge + 23);
+        gfx::shake(edge - 217);
+        bar("\1JUMP IN", nullptr, way * 1.6f);
+        gfx::shake(lane);
+        rack.draw();
+        gfx::over();                                                                            // the water lies over the models, too
+        gfx::shake(0);
+        // everything under the surface is seen through water, which clears once the surface has gone by
+        const float murk = 1 - part(34, WAY);
+        auto water = [&](float a) { return 0x644A0C | (u32)(a * murk * 255) << 24; };
+        gfx::wash(lane, 70, water(.85f), water(.45f));
+        gfx::wash(lane + 70, 240, water(.45f), water(.30f));
+    } else if (now == KIOSK) kiosk.drawBottom();
+    else if (lift && list) {                                                                    // both floors go by
+        const float u = 1 - lift / (float)LIFT, e = u < .5f ? 4 * u * u * u : 1 - 4 * (1 - u) * (1 - u) * (1 - u), y = std::round(240 * e), way = from == MENU ? -1 : 1;
+        gfx::shake(way * y); drawFloor(from);
+        gfx::shake(way * (y - 240)); drawFloor(now);
+        gfx::shake(0);
+    } else if (list) paused ? lanes.draw() : drawFloor(now);
+    else if (now == HOWTO) lesson();
+    else if (now == HOSTING || now == CALLING || now == TROUBLE) {
+        lanes.backdrop();
+        for (int i = 1; i < 5; i++) gfx::rope(0, 320, i * 44, since / 60.f, i * 1.9f);
+        if (now != TROUBLE) for (int i = 0; i < 5; i++) { const float u = std::fmod(since * .012f + i * .16f, 1.6f); gfx::rect(20 + u * 290, 150 + 30 - std::fabs(std::sin(u * 9)) * 24, 6, 6, kInk[i % 4 + 1]); }
+        bar(now == TROUBLE ? "\1ALL RIGHT" : "\2STOP");
+    } else if (now == DUEL) versus.drawBottom();
+    else {
+        below.hung = now == TITLE && !tag.near() ? &tag : nullptr;
+        play.drawBottom();
+        if (now == TITLE && tag.near()) tag.draw(), gfx::over();
+        if (now == TITLE && tag.isOpen()) { const updater::State u = updater::state(); if (!tag.page() && (u == updater::SAME || u == updater::FAILED)) bar("\1CHECK AGAIN", "\2BACK"); else if (!tag.page() && u == updater::NEWER && updater::canGet()) bar("\1DOWNLOAD", "\2BACK"); else if (tag.page() < 0 && updater::job() == updater::BROKE) bar("\1TRY AGAIN", "\2BACK"); else if (tag.page() < 0 && updater::job() == updater::GOING) bar("\2STOP"); else bar("\2BACK"); }
+        else if (now == TITLE) { if (since > 20 || hall.settled() > .001f) bar("\1JUMP IN"); }
+        else if (play.finished()) bar("\1AGAIN", "\2MENU");
+    }
+    news::draw();
+    gfx::over();
+    curtain.draw(10, 80, 200);
+}
+}
+const u16* yourName() {
+    static const u16 you[4] = {'Y', 'O', 'U', 0};
+    static u16 n[11];
+    std::memcpy(n, save.mii.mii_name, 20);         // the record is packed, so it is copied before anybody points at it
+    return save.hasMii == 1 && n[0] ? n : you;
+}
+
+int main() {
+#ifdef SELFTEST
+    osSetSpeedupEnable(false);                     // measured as on an Old 3DS
+#else
+    osSetSpeedupEnable(true);                      // a New 3DS may as well use all it has
+#endif
+    romfsInit();
+    stick::init();
+    if (!gfx::init() || !scene::init()) return 1;
+    test::init();
+    std::srand(fate());
+    static MiiParts parts;
+    if (!parts.open()) return 1;
+    test::log("mii parts: %s", parts.real ? "the console's" : "ours");
+    loadSave();
+#ifdef SELFTEST
+    galleryParts = &parts;
+#endif
+    watch::start(parts.note);
+    snd::init();
+    snd::volumes(save.music, save.effects);
+    MiiLook you = save.hasMii == 1 ? MiiLook::of(save.mii) : MiiLook{};
+    if (const int w = test::value("who", 0)) { save.mii = regular(w - 1); save.hasMii = 1; you = MiiLook::of(save.mii); }
+    HIDUSER_EnableAccelerometer();
+    hall.sense(true);
+    makeColors();
+    versus.kiosk = &kiosk;
+    if (!hall.init() || !repairs.init() || !wall.init() || !below.init(parts) || !play.init(&below, &wall) || !versus.init(&below, &wall) || !lanes.init() || !signs.init() || !kiosk.init() || !tag.init() || !rack.init() || !today.init() || !ropes::init()) { test::log("init failed"); return 1; }
+    dressYou(you);
+    hall.pile(test::value("drained", save.drained));
+    below.dress(1, rivalLook(0), RIVALCAP[0], RIVALEYES[0], RIVALSUIT[0]);
+    below.works.clock = false;
+    keep[SKILL] = skill = save.skill;
+    settle();                                      // a save from before there was a towel has earned some already
+    storeSave();
+    if (const int s = test::value("start", 0)) {       // straight to a screen, for the self-test
+        mode = (Play::Mode)test::value("mode", 0);
+        skill = test::value("skill", 0);
+        if (const int k = test::value("boss", 0)) mode = Play::REPAIR, play.which = k - 1;
+        next = (Screen)s;
+        arrive();
+    } else snd::song(SONG_MENU);
+    updater::start();
+    test::log("free after start: %lu K linear, %lu K vram", (unsigned long)linearSpaceFree() / 1024, (unsigned long)vramSpaceFree() / 1024);
+    int dressed = 0;
+    float worst[3] = {}, sum[3] = {};
+    int frames = 0;
+    while (aptMainLoop()) {
+        hidScanInput();
+        test::frame();
+        const u32 down = test::down(), held = test::held();
+        const u64 t0 = svcGetSystemTick();
+        watch::scene(now, now == DUEL ? versus.clearing(0) : 0, now == DUEL ? versus.clearing(1) : 0);
+        watch::at("playing");
+        scene::frame();
+        step(down, held);
+        if (test::value("stall", 0)) for (test::log("standing still"); test::value("stall", 0) == 1;) svcSleepThread(1'000'000);
+        watch::at("building shapes");
+#ifdef SELFTEST
+        if (static int worn = -1; test::value("hair", -1) != worn) {              // every hairstyle in turn: this one, and the one 66 further
+            worn = test::value("hair", -1);
+            for (int k = 0; k < 2; k++) { MiiLook l; l.hair = (u8)(worn + k * 66); l.hairColor = k ? 7 : 3; l.hairFlip = test::value("flip", 0); below.dress(k, l); }
+        }
+#endif
+        // the second Mii is whoever is meant right now
+        if (inHall(now)) {
+            const int want = now == SKILL ? std::min(lanes.pick, 2) : skill;
+            if (want != dressed && test::value("hair", -1) < 0) { dressed = want; below.dress(1, MiiLook::of(regular(test::value("other", want))), now == KIOSK ? -1 : RIVALCAP[want], now == KIOSK ? -1 : RIVALEYES[want], now == KIOSK ? -1 : RIVALSUIT[want]); below.mii[1].hop(1.4f); }
+            if (now == KIOSK) below.mii[1].mood(Mii::IDLE); else below.mii[1].mood(want == 2 ? Mii::SMUG : Mii::IDLE);
+            below.mii[1].update();
+            if (hall.menu) words();
+            signs.update(now != KIOSK && hall.menu && hall.settled() > .35f);
+            signs.build();
+            hall.build();
+            below.pump.build();
+            below.mii[0].build();
+            if (hall.menu || way) below.mii[1].build();
+        } else { below.build(); dressed = -1; }
+        if (curtain.t >= 0 && curtain.t < 44) snd::pour(.8f);                 // it is sand, too
+        float arriving = 0;
+        if (curtain.step()) { const u64 a = svcGetSystemTick(); arrive(); arriving = (svcGetSystemTick() - a) / (float)CPU_TICKS_PER_MSEC; }
+        snd::frame();
+        const u64 t1 = svcGetSystemTick();
+        watch::at("waiting for the graphics chip");
+        gfx::beginFrame();
+        watch::at("drawing");
+        scene::sweep();
+        const u64 t2 = svcGetSystemTick();
+        for (int e = 0; e < gfx::eyes(); e++) { gfx::top(e); drawTop(test::value("swap", 0) ? 1 - e : e); }
+        gfx::bottom();
+        drawBottom();
+        watch::at("handing the picture over");
+        gfx::endFrame();
+        watch::at("giving way to the system");
+        const u64 t3 = svcGetSystemTick();
+        const float ms[3] = {(t1 - t0) / (float)CPU_TICKS_PER_MSEC, (t3 - t2) / (float)CPU_TICKS_PER_MSEC, C3D_GetDrawingTime()};
+        if (test::value("slow", 0) && ms[0] + ms[1] > test::value("slow", 0)) test::log("slow frame %d screen %d: update %.1f (arriving %.1f) draw %.1f ms, commands %.0f%%, curtain %d, way %d, sand %d/%d, clear %d/%d", frames, now, ms[0], arriving, ms[1], C3D_GetCmdBufUsage() * 100, curtain.t, way, versus.loose(), below.pump.falling(), versus.clearing(0), versus.clearing(1));
+        for (int i = 0; i < 3; i++) { sum[i] += ms[i]; worst[i] = std::max(worst[i], ms[i]); }
+        if (++frames % test::value("every", 300) == 0) {
+            test::log("frame %d screen %d: update %.2f/%.2f draw %.2f/%.2f gpu %.2f/%.2f ms (mean/worst), commands %.0f%%, heap %d K, linear free %lu K, points %d, corners %d", frames, now, sum[0] / test::value("every", 300), worst[0], sum[1] / test::value("every", 300), worst[1], sum[2] / test::value("every", 300), worst[2], C3D_GetCmdBufUsage() * 100, (int)mallinfo().uordblks / 1024, (unsigned long)linearSpaceFree() / 1024, scene::most(), scene::corners());
+            for (int i = 0; i < 3; i++) worst[i] = sum[i] = 0;
+        }
+        if (const char* s = test::wantShot()) {
+            char path[64];
+            std::snprintf(path, sizeof path, "sdmc:/sandtris/shots/%s.bin", s);
+            gspWaitForVBlank();
+            gfx::save(path);
+            test::tookShot();
+        }
+        if (test::finished()) break;
+    }
+    if (now == DUEL) versus.leave(); else if (now == SOLO) play.leave();
+    storeSave();
+    watch::stop();
+    updater::stop();
+    net::quit();
+    stick::quit();
+    snd::quit();
+    HIDUSER_DisableAccelerometer();
+    hall.sense(false);
+    gfx::quit();
+    romfsExit();
+}

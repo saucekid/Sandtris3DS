@@ -1,0 +1,49 @@
+#pragma once
+// The bottom screen while playing: the pump room, its sand, and whoever stands there.
+#include "floats.h"
+#include "omen.h"
+#include "mii.h"
+#include "pail.h"
+#include "pump.h"
+#include "works.h"
+
+class Fight;
+class Tag;
+class Below {
+public:
+    bool aside = false;                           // the clock and the depth scale make room
+    Fight* guest = nullptr;                       // a boss has a limb down here, too
+    const Tag* hung = nullptr;                    // on the title something hangs from the ceiling
+    Omen omen;                                    // who is coming, or here
+    Pump pump;
+    Works works;
+    Floats floats;
+    Mii mii[2];
+    bool init(const MiiParts& p);
+    void dress(int k, const MiiLook& l, int cap = -1, int eyes = -1, int suit = -1, int along = -1, int towel = -1) { mii[k].wear(-1, -1); mii[k].make(*parts, l); mii[k].wear(cap, eyes, suit, along, towel); }      // what it wears is fitted to its head
+    void cast(int n);                             // one player, or two facing each other
+    void update(bool running);                    // running: sand is on its way, so the valve turns
+    void build() { pump.build(); for (int k = 0; k < n; k++) mii[k].build(); }
+    float sun = 0;                               // daylight comes down through the empty tank and falls on the first Mii
+    float leap = 0;                              // how high the first Mii has jumped, on its way up to the hall
+    void draw();
+    void toss(bool away, int color);              // a bucket of wet sand goes across, 'away' from you
+    float needle = 0;                             // the pace clock, 0..1 round
+    void sound(float depth, bool now = false) { want = depth; if (now) { deep = depth; rush = 0; lit = 0; } }     // how deep it is, with the part of the way to the next depth
+    bool finger(bool down, bool held, int x, int y);      // on the touch screen; true if it landed on somebody
+    int count() const { return n; }
+private:
+    Pail pail;
+    V3 flight(int t, bool away) const;
+    const MiiParts* parts = nullptr;
+    int n = 1;
+    u32 t = 0;
+    float wheel = 0, up = 0;
+    bool busy = false;
+    struct { int t; bool away; u8 c; } fly[4] = {};
+    struct { float x, y, vx, vy; u8 c, life; } bit[80] = {};
+    int next = 0;
+    float deep = 1, want = 1, rush = 0;           // the depths painted on the wall climb past a marker
+    int lit = 0;                                  // frames since one arrived, counted down
+    void scale() const;
+};

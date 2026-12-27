@@ -1,0 +1,11 @@
+build/
+obj/
+*.3dsx
+*.elf
+*.smdh
+*.cia
+*.map
+__pycache__/
+romfs/*.ima
+romfs/sfx.bin
+!romfs/letters.map

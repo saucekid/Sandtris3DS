@@ -1,0 +1,52 @@
+#pragma once
+// Two tanks side by side. The same screen is the lobby, the match and the result.
+#include "below.h"
+#include "play.h"
+#include "session.h"
+#include "tank.h"
+
+class Versus {
+public:
+    int loose() const { return tank[0].loose + tank[1].loose; }
+    int clearing(int k) const { return k ? s.theirs.clearT : s.mine.clearT; }
+    bool init(Below* below, Wall* wall);
+    void computer(int skill, u32 seed);
+    void online(sand::Link* link, bool host, u32 seed);
+    void update(u32 down, u32 held, bool away);   // away: looking at the pause menu
+    void drawTop(int eye);
+    void drawBottom();
+    bool live() const { return s.phase == sand::Phase::Countdown || s.phase == sand::Phase::Playing; }
+    bool lost() const { return s.phase == sand::Phase::Lost; }
+    bool canStop() const { return s.cpu; }         // only the computer waits for you
+    bool waiting() const { return s.phase == sand::Phase::Lobby || (s.phase == sand::Phase::Result && after > 100); }
+    const char* reason() const;
+    void leave();
+    const class Kiosk* kiosk = nullptr;            // has the towels
+    void hangUp(u32 ms) { s.update(ms); }
+    sand::Session s;
+private:
+    Below* below = nullptr;
+    Wall* wall = nullptr;
+    Tank tank[2];
+    Sample sample[2];
+    Pail pail;
+    Gear gear;
+    gfx::Picture frame;
+    sand::Bot bot;
+    int botSkill = -1, pours[2] = {}, after = 0, said = -1, theirSaid = -1, saidT[2] = {}, joy[2] = {}, lastCount = 0;
+    u32 clock = 0;
+    sand::Phase was = sand::Phase::Off;
+    u16 theirName[11] = {};
+    bool dressed = false;
+    int shirt[2] = {};
+    static constexpr int MOVE = 130;
+    int doing[2] = {}, doT[2] = {}, wear[2][9] = {};      // a move, and for how long; what each has on from the kiosk, -1 for nothing
+    void begin();
+    void meet();
+    void emote(int k, int e);
+    int rival = 0;                                             // which computer player
+    int botSay = 0, reply = -1, replyT = 0;                    // the computer answers, after a moment
+
+    static void theirTick(void* self, const sand::Board& b);
+};
+extern const u16* yourName();

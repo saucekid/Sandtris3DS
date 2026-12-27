@@ -1,0 +1,42 @@
+#pragma once
+// What a Mii wears or has with it that has a will of its own: it is thrown about by whoever wears it, and it hangs, floats, bounces or slops back.
+// Two shapes a frame, made new: one round the body, one on the head. Both are in the wearer's own units; its feet are at y -84.
+#include "scene.h"
+#include "wardrobe.h"
+
+class Dangle {
+public:
+    struct Body {                                // where everything is this frame
+        V3 hips, belly, neck, palm[2];
+        V3 skull; float skullY = 0;              // half its size and its middle, above the neck
+        float roll = 0, nod = 0, turn = 0;       // of the head, radians
+        float girth = 0;                         // what is worn stands off so much further
+        float yaw = 0;                           // which way all of it faces
+        int t = 0;
+        C3D_Mtx head;
+    };
+    void wear(int along);                        // places in the wardrobe; -1 for nothing
+    void don(int hat, float crest);
+    void step(const Body& b);
+    scene::Mesh round(const Body& b, u32 favourite) const;
+    scene::Mesh top(const Body& b) const;
+private:
+    struct Dot { V3 p, q; };                     // now, and a frame ago
+    static constexpr int NX = 7, NY = 9, BEADS = 11, LINKS = 8, FOAM = 9, SPRAY = 24;
+    void out(V3& p, const Body& b, float room) const;       // of the body
+    void turnBy(float a);
+    static void tie(Dot& a, Dot& b, float far, float share);
+    int along = -1, hat = -1, was = -1;
+    float crest = 0, yaw = 0, stir = 0;
+    V3 last, speed, jolt;                        // of the neck; how it is thrown about
+    float lastTurn = 0;
+    Dot cloth[NY][NX], bead[BEADS], link[LINKS];
+    struct Bubble { V3 p, v; float r = 0, big = 1; int t = 0, life = 0; } foam[FOAM];
+    struct Drop { V3 p, v; int t = 0; } spray[SPRAY];
+    int nextDrop = 0;
+    float plugTurn = 0;
+    // on the head
+    struct Spring { float x = 0, v = 0; void go(float to, float k, float c) { v += (to - x) * k; v *= c; x += v; } } tilt[2], tip, stalk[10][2];
+    float ballX = 20, ballV = 0, ballY = 8, ballVy = 0, ballA = 0, squash = 0, arm = 0, armV = .05f, fish = 0, fishV = .02f, fishUp = 0;
+    void hang(const Body& b);
+};

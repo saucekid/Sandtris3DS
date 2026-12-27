@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.png binary
+*.t3x binary
+*.dat binary
+*.map binary
+*.bin binary
+*.wav binary
+*.cmd text eol=crlf

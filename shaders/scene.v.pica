@@ -1,0 +1,75 @@
+; Everything in 3D: moves a vertex, lights it softly from the upper left, and makes three sets of texture coordinates.
+.fvec projection[4], model[4], map1, map2, tint, mood      ; mood: x how lit, y rim light
+.constf c0(0.0, 1.0, -1.0, 0.5)
+.constf c1(0.00392157, 0.56, 0.52, 0.3)
+.constf light(-0.42, 0.68, -0.60, 0.0)
+.constf glint(-0.235, 0.38, -0.894, 0.0)
+.constf rimcol(0.7, 0.95, 0.95, 0.0)
+.out outpos position
+.out outtc0 texcoord0
+.out outtc1 texcoord1
+.out outtc2 texcoord2
+.out outclr color
+.alias inpos v0
+.alias innrm v1
+.alias intex v2
+.alias incol v3
+.proc main
+	mov r0.xyz, inpos
+	mov r0.w, c0.yyyy
+	dp4 r1.x, model[0], r0
+	dp4 r1.y, model[1], r0
+	dp4 r1.z, model[2], r0
+	mov r1.w, c0.yyyy
+	dp4 outpos.x, projection[0], r1
+	dp4 outpos.y, projection[1], r1
+	dp4 outpos.z, projection[2], r1
+	dp4 outpos.w, projection[3], r1
+	mov r2, intex
+	mov outtc0, r2
+	mul r3.xy, map1.xyyy, r2.xyyy
+	add r3.xy, map1.zwww, r3.xyyy
+	mov outtc1, r3
+	mul r3.xy, map2.xyyy, r2.xyyy
+	add r3.xy, map2.zwww, r3.xyyy
+	mov outtc2, r3
+	dp3 r3.x, model[0], innrm
+	dp3 r3.y, model[1], innrm
+	dp3 r3.z, model[2], innrm
+	dp3 r4.x, r3, r3
+	rsq r4.x, r4.x
+	mul r3.xyz, r4.xxxx, r3.xyzz
+	dp3 r5.x, light, r3
+	mul r5.x, c0.wwww, r5.xxxx
+	add r5.x, c0.wwww, r5.xxxx
+	mul r5.x, c1.zzzz, r5.xxxx
+	add r5.x, c1.yyyy, r5.xxxx
+	add r5.x, c0.zzzz, r5.xxxx
+	mul r5.x, mood.xxxx, r5.xxxx
+	add r5.x, c0.yyyy, r5.xxxx
+	mul r6, c1.xxxx, incol
+	mul r6, tint, r6
+	mul r6.xyz, r5.xxxx, r6.xyzz
+	add r7.x, c0.yyyy, r3.zzzz
+	max r7.x, c0.xxxx, r7.xxxx
+	mul r7.y, r7.xxxx, r7.xxxx
+	mul r7.y, r7.yyyy, r7.xxxx
+	add r7.z, c1.wwww, r3.yyyy
+	max r7.z, c0.xxxx, r7.zzzz
+	mul r7.y, r7.yyyy, r7.zzzz
+	mul r7.y, mood.yyyy, r7.yyyy
+	mul r8.xyz, rimcol, r7.yyyy
+	add r6.xyz, r8.xyzz, r6.xyzz
+	dp3 r9.x, glint, r3
+	max r9.x, c0.xxxx, r9.xxxx
+	mul r9.x, r9.xxxx, r9.xxxx
+	mul r9.x, r9.xxxx, r9.xxxx
+	mul r9.x, r9.xxxx, r9.xxxx
+	mul r9.x, r9.xxxx, r9.xxxx
+	mul r9.x, r9.xxxx, r9.xxxx
+	mul r9.x, mood.zzzz, r9.xxxx
+	add r6.xyz, r9.xxxx, r6.xyzz
+	min r6, c0.yyyy, r6
+	mov outclr, r6
+	end
+.end
