@@ -46,6 +46,12 @@ public:
     void gaze(float yaw, float pitch) { gx = yaw; gy = pitch; }      // degrees; where it would like to look
     void buoy(int ticks) { floats = ticks; }              // it weighs nothing for so long, and comes down gently
     int floats = 0;
+#ifdef SELFTEST
+    static const C3D_Mtx* stage;                 // where a film puts it, turned and squashed
+    int when = 0;                                // the time in a film: it glances, sways and blinks by that, so one shot goes on where the last one was
+    const float* puppet = nullptr;               // posed by hand, for the trailer: head, hands, feet (3 each), lean, sink, bow
+    int mien = 0;                                // and the Face it makes
+#endif
     void hop(float speed = 2.1f) { if (y <= 0) vy = speed; }
     // A finger on it. Where: 0 the head, 1 the belly, 2 the feet; side: -1 from the left .. 1 from the right.
     // The head is knocked aside and rubbed, the belly tickles, the feet jump. Too much of it and it turns its back for a while.
@@ -69,7 +75,7 @@ private:
     static constexpr int NA = 24, NT = 12;
     static constexpr float LOW = 2;                // how far round from the top anything it wears reaches
     void net(int spots);
-    float out_[NT + 1][NA] = {}, raw[NT + 1][NA] = {}; bool netted = false; int nets = 0;      // how far what it wears has to stretch, all round the head
+    float out_[NT + 1][NA] = {}, raw[NT + 1][NA] = {}, must[NT + 1][NA] = {}; bool netted = false; int nets = 0;      // how far what it wears has to stretch, all round the head
     std::vector<Part> head;
     scene::Mesh hat, specs, tuck;                // tuck: what hair still shows under a cap
     std::vector<scene::Vert> hairV; std::vector<u16> hairI;          // the hair as it stands on this head: the cap presses it down

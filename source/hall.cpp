@@ -218,6 +218,9 @@ bool Hall::init() {
 
 // Every grain ever drained lies at the far end. It rises quickly at first and never quite fills the hall.
 void Hall::pile(int drained) {
+#ifdef SELFTEST
+    if (test::value("film", 0) || test::value("pair", 0)) drained = 60000;             // the same in every shot of a film
+#endif
     const float full = .26f + .74f * drained / (drained + 260000.f);
     static const float hump[5][4] = {{-1.6f, 15.2f, 3.3f, 1}, {2.9f, 14.6f, 2.5f, .74f}, {-4.9f, 15.8f, 2.2f, .62f}, {.6f, 12.4f, 2.2f, .42f}, {5.4f, 16.2f, 1.8f, .5f}};   // where, how wide, how high
     auto high = [&](float x, float z) {
@@ -284,6 +287,10 @@ void Hall::feel() {
 }
 
 void Hall::update() {
+#ifdef SELFTEST
+    if (scene::quarter >= 0 && scene::quarter < 3) return;                               // it moves once for every picture
+#endif
+    if (clock) t = (int)clock;
     t++;
     vraised = (vraised + ((menu ? 1.f : 0.f) - raised) * .0056f) * .858f;       // sets off gently and stops gently
     raised += vraised;
@@ -356,12 +363,13 @@ void Hall::build() {
     if (!backs.v || !faces.v || !cables.v || !flags.v || !sand.v) return;
     int bv = 0, bi = 0, fv = 0, fi = 0, cv = 0, ci = 0;
     auto wire = [&](V3 a, V3 b, float r) { const V3 o = norm(cross(b - a, {0, 0, 1})) * r; put(cables, cv, ci, a - o, a + o, b + o, b - o, {0, 0, -1}, 0, 0, 1, 1, STEEL); };
+    const int only = test::value("letter", 0);      // one of them by itself, whole, for the trailer's models
     for (int k = 0; k < 8; k++) {
         const Sign& g = sign[k];
         const Letter& l = kLetters[k];
         const float cs = std::cos(g.swing), sn = std::sin(g.swing), ct = std::cos(g.at()), st = std::sin(g.at()), cn = std::cos(g.nod), nn = std::sin(g.nod), cy = std::cos(g.twist), sy = std::sin(g.twist);
         const float deep = k % 2 * .17f;
-        const V3 hook = {g.x + sn * g.len, 6 + up + g.bob - cs * g.len, 4.2f + deep};
+        const V3 hook = {g.x + sn * g.len + (only && only != k + 1 ? 99.f : 0), 6 + up + g.bob - cs * g.len, 4.2f + deep};
         const V3 R = {ct * cy, st * cy, sy}, D0 = {st, -ct, 0}, N0 = {ct * sy, st * sy, -cy}, D = D0 * cn - N0 * nn, N = N0 * cn + D0 * nn;    // right, down, towards us
         auto at = [&](float a, float d, float z) { return hook + R * a + D * d + N * z; };
         const float w = g.w / 2, h = g.h, u0 = l.x / 512.f, u1 = (l.x + l.w) / 512.f, v0 = 1 - l.y / 256.f, v1 = 1 - (l.y + l.h) / 256.f;
@@ -372,6 +380,7 @@ void Hall::build() {
         put(faces, fv, fi, at(-w, 0, .02f), at(w, 0, .02f), at(w, h, .02f), at(-w, h, .02f), N, u0, v0, u1, v1, ~0u);
         for (const auto& c : l.hold) {                            // up from an eyelet on the letter's own edge
             const float a = c.x * UNIT - w, d = c.y * UNIT;
+            if (only) { for (int j = 0; j < 3; j++) put(cables, cv, ci, {99, 0, 0}, {99, 0, 0}, {99, 0, 0}, {99, 0, 0}, {0, 0, -1}, 0, 0, 1, 1, STEEL); continue; }
             wire({g.x + a * 1.12f, 6 + up, 4.2f + deep}, at(a, d + .035f, -.02f), .013f);
             put(cables, cv, ci, at(a - .034f, d - .018f, .025f), at(a + .034f, d - .018f, .025f), at(a + .034f, d + .05f, .025f), at(a - .034f, d + .05f, .025f), {0, 0, -1}, 0, 0, 1, 1, 0xFF8C8264);
             put(cables, cv, ci, at(a - .016f, d, .028f), at(a + .016f, d, .028f), at(a + .016f, d + .032f, .028f), at(a - .016f, d + .032f, .028f), {0, 0, -1}, 0, 0, 1, 1, STEEL);
@@ -402,7 +411,7 @@ void Hall::build() {
     cables.nv = cv; cables.ni = ci;
     static const u32 dye[5] = {0, 0xFF3A4BFF, 0xFF1FC6FF, 0xFFFF6D3D, 0xFF5AD63C};
     int sv = 0, si = 0;
-    for (int k = 0; k < n; k++) { const V3 p = drops[k].p; constexpr float r = .014f; put(sand, sv, si, {p.x - r, p.y + r * 2, p.z}, {p.x + r, p.y + r * 2, p.z}, {p.x + r, p.y - r * 2, p.z}, {p.x - r, p.y - r * 2, p.z}, {0, 0, -1}, 0, 0, 1, 1, dye[drops[k].c]); }
+    for (int k = 0; k < n; k++) { const V3 p = only ? V3{99, 0, 0} : drops[k].p; constexpr float r = .014f; put(sand, sv, si, {p.x - r, p.y + r * 2, p.z}, {p.x + r, p.y + r * 2, p.z}, {p.x + r, p.y - r * 2, p.z}, {p.x - r, p.y - r * 2, p.z}, {0, 0, -1}, 0, 0, 1, 1, dye[drops[k].c]); }
 }
 
 void Hall::draw(int eye) {
@@ -415,12 +424,26 @@ void Hall::draw(int eye) {
     Mtx_LookAt(&view, FVec3_New(from.x, from.y, from.z), FVec3_New(from.x * .8f, 2.72f - 1.02f * r - .9f * d * (1 - r), 8 + 5 * d), FVec3_New(0, 1, 0), true);
     const float slide = gfx::eyes() > 1 ? gfx::slider() * .055f : 0;
     camera(view, 2 * std::atan(120 / focal), 400 / 240.f, .25f, 26, eye ? slide : -slide, 4.6f);
+#ifdef SELFTEST
+    if (lens) {
+        Mtx_Identity(&one); Mtx_RotateZ(&one, lens[6], true);
+        Mtx_LookAt(&view, FVec3_New(lens[0], lens[1], lens[2]), FVec3_New(lens[3], lens[4], lens[5]), FVec3_New(0, 1, 0), true);
+        C3D_Mtx both; Mtx_Multiply(&both, &one, &view);
+        camera(both, lens[7], 400 / 240.f, .25f, 40, 0, 4.6f);
+        band(false);
+        if (empty) return;
+    } else
+#endif
     band(false);
+    if (test::value("bare", 0)) return;             // only whoever stands in it, to be cut out for the trailer
     Mtx_Identity(&one);
     // the ropes shine back faintly from the glaze: drawn upside down, then the floor over them
     static const float lane[4] = {-4.9f, -2, 2, 4.9f};
     auto ropes = [&](bool mirror) {
         for (int k = 0; k < 4; k++) {
+#ifdef SELFTEST
+            if (lens && (clear || k == 1 || k == 2)) continue;                    // a film needs the middle of the pool
+#endif
             C3D_Mtx m;
             Mtx_Identity(&m);
             Mtx_Translate(&m, lane[k], mirror ? -.62f : .62f, k == 2 ? room * 5.7f : 0, true);        // makes room for the starting blocks
@@ -449,6 +472,9 @@ void Hall::draw(int eye) {
     Look cloth;
     cloth.rim = 0;
     if (!alone) scene::draw(flags, one, cloth);
+#ifdef SELFTEST
+    if (lens) return;                                                             // a film hangs up its own letters
+#endif
     scene::draw(cables, one, flat);
     Look back = flat;
     back.tex = &sheet.tex; back.flat = true;

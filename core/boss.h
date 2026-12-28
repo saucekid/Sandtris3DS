@@ -56,6 +56,8 @@ public:
     void begin() { if (phase == ENTER) go(AWAY, 170); }      // the intro is over
     void tick(Board& b);                         // right after the board's tick
     void upright(Board& b) { if (upside) flip(b); }          // the fight is lost: down is down again
+    void lose(Board& b) { upright(b); dismiss(); lost_ = true; }          // it stops whatever it is at, and undoes it: ebb() goes on with that
+    void ebb(Board& b);                          // in place of both ticks once the game is over: no piece comes, but sand and boss come to rest
     void finish() { if (phase == LAST) go(BEATEN, 0); }      // the last move, made on the touch screen
 
     BossKind kind = HOSE;
@@ -126,6 +128,11 @@ public:
     int pull() const { const int u = t - comes(); return u < 10 ? u / 3 : 3 + (u - 10) + (u - 10) * (u - 10) / 26; }      // a stripe: it sticks, comes loose, and gets faster all the way down
     int rolled() const { const int n = blow ? pull() : (t - COMES) * 2 / 3; return phase != ACT || t < comes() ? 0 : n < way() ? n : way(); }
     int peeled() const { const int n = (t - 10) * way() / 34; return n < 0 ? 0 : n < way() ? n : way(); }      // beaten: how many rows of the stripe it has wound up again
+    // Once it has been hurt it comes back over a wet coat and touches it up in another colour: one more place to close
+    static constexpr int TOUCH = 7, SEEN = 110;  // half as wide as that; for so long you see it coming
+    int second = 0, touchX = 0;                  // the colour, 0 for none, and the middle
+    int touchAt() const { return COMES + W * 3 / 2 + SEEN; }
+    bool touched(int c) const { return second && phase == ACT && t >= touchAt() && c >= touchX - TOUCH && c <= touchX + TOUCH; }
     int laidFor() const { return blow && laid() ? t - doneT : 0; }
     bool laid() const { return phase == ACT && rolled() >= way(); }
     int dries() const { return comes() + (blow ? 110 + 520 : W * 3 / 2 + (hits == 2 ? 960 : 780)) - hits * 60; }      // when its coat is dry
@@ -137,6 +144,9 @@ public:
     Floe floe[FLOES] = {};
     int floes = 0, broad = 40, held_ = 100;       // half as wide as the sheet; how much of it still lies on something, in hundredths
     int cracks = 0;                              // from pieces that came down on it frozen: two and it is done for, the first sheet with one
+    static constexpr int HEALS = 300, MENDS = 64;      // a crack is frozen shut after so long; and for the last of that the cold is at it
+    int healT = 0;
+    bool mending() const { return healT > HEALS - MENDS; }
     static constexpr int THROUGH = 18;           // so much sand on top of it softens the blow
     int needs_ = 34;                             // it goes when no more than this of it lies on something: what lies on top of it pushes, too
     int groan = 0;                               // it is about to go, for so long
@@ -149,7 +159,7 @@ public:
     static int whose(int c, int r);              // which floe that grain is in, 0 for none
     int icing() const { return phase == ACT && !blow ? t < SPREADS ? 0 : t < FROZEN ? broad * (t - SPREADS) / (FROZEN - SPREADS) : broad : 0; }
     static constexpr int DROPSTO = 4;            // how far it has to fall to break
-    int brokeX = 0, brokeY = 0; bool broke = false, cracked = false, froze = false, landed_ = false;
+    int brokeX = 0, brokeY = 0; bool broke = false, cracked = false, mended = false, froze = false, landed_ = false;
     // RUNS FAST: a hand on a hub above the tank. It goes through the heap a tick at a time and takes the top along
     static constexpr int HUB = -12, STEP = 4;
     int arm = 150, sweepX = -8, way_ = 1;      // how long the hand is; the column its tip is in; which way it goes
@@ -158,6 +168,7 @@ public:
     int cut_(int c) const;                       // the row its tip passes through there
     int jam() const { return visit ? 33 + 2 * hits : 30 + 4 * hits; }      // that is too much for it
     static constexpr int BEAT = 26;
+    bool lost_ = false;                          // the game is over: it has only a second to be gone
     bool going = false;                          // dismissed, not beaten
     static constexpr int TILT = 70;              // BACKWASH: ticks from the first sign until down is up
     int tilt = 0;                                // counts down to it

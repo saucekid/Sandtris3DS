@@ -105,6 +105,9 @@ void Versus::computer(int skill, u32 seed) {
     if (skill == 2) wear[1][TOWEL] = 7, wear[1][SHOUT] = 5;      // finish line, HA HA
     shirt[1] = rivalLook(skill).shirt;
     const char* n = SKILL[skill];
+#ifdef SELFTEST
+    if (test::value("pair", 0)) n = test::value("pair", 0) == 1 ? "PAPER HAT" : "RED BUCKET";
+#endif
     for (int i = 0; i < 11; i++) theirName[i] = (u8)n[std::min<int>(i, std::strlen(n))];
     if (test::value("long", 0)) for (int i = 0; i < 10; i++) theirName[i] = test::value("long", 0) > 1 ? 0x3042 + i * 2 : 'W';
     dressed = true;
@@ -282,7 +285,7 @@ void Versus::update(u32 down, u32 held, bool away) {
                 tank[k].say(s.outcome == Outcome::Draw ? "DRAW" : won ? wear[k][SHOUT] >= 0 ? locker::SHOUT[wear[k][SHOUT]] : "WINS!" : "FULL", W / 2, 76, s.outcome == Outcome::Draw ? 0 : won ? 5 : 0, Tank::STAY, 22, 9999);
             }
             snd::play(SFX_WHISTLE);
-            snd::play(s.outcome == Outcome::Win ? SFX_WIN : SFX_LOSE);
+            snd::later(s.outcome == Outcome::Win ? SFX_WIN : SFX_LOSE, 44);      // first the whistle, then how it went
             if (s.outcome == Outcome::Win) save.wins++;
             if (s.outcome == Outcome::Lose) save.losses++;
             game.ended = true; game.won = s.outcome == Outcome::Win;

@@ -136,7 +136,8 @@ public:
     u8 clearColor = 0;
     u16 order[NCELLS];
 
-    void drain(int rows);              // after the end: everything sinks this far, out through the bottom
+    void drain(int rows);
+    void sift();                                 // nothing but the sand goes on: what still hangs in the air comes down              // after the end: everything sinks this far, out through the bottom
     int topRow() const;                // highest row with settled sand (H if empty)
 
     static constexpr int MAX_EVENTS = 24;

@@ -68,6 +68,10 @@ Beaten, the roller has to wind the stripe up again and your layers come back. Wh
 has got to, within half a pixel, and the stamp, the knock on the floor and the tear each happen on the tick of the contact
 (`set trace 1` prints it). The paint is thick at the top and runs; near the floor the roller is dry and the layers show through.
 
+**WET PAINT comes back once you have hurt it.** While its coat is wet the roller fetches your next colour and pulls a short stripe through the coat (`Boss::touchAt`, about five seconds after it starts painting). The coat is then in two parts, and the gap alone no longer does it: the stripe has to be closed in the coat's colour as well. Whoever fills the gap first is spared it.
+
+**Cracks in the ice of HEATING OFF freeze shut.** From the second round on, a crack is gone five seconds after the last piece of ice hit it (`Boss::HEALS`); for the last second the pipe breathes on it. One frozen piece always comes down in that time.
+
 **WET PAINT paints with what you give it.** What comes through the grate lands in its tray, so the colour you drained last is the
 colour of the next coat (nothing drained yet: the colour of your next piece). The first gap is along one wall, the second in the
 middle, the third along both walls, with 960 ticks to close them. A dashed line shows where the colour is missing. The coat is wet

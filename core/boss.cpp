@@ -24,6 +24,7 @@ using u64 = unsigned long long;
 constexpr u8 THING_CELL = FIXED;
 u16 queue[NCELLS];                               // cells the paint is spreading from
 int queued = 0, dealt = 0;
+u8 dye = 0;                                      // and its colour. It runs on after a drain has ended what counts as painted
 u8 floeOf[NCELLS];                               // HEATING OFF: which floe a grain is frozen into
 
 // A thing turned by sixteenths, made when it is first needed: a bit for every grain, the very ones that are drawn.
@@ -89,12 +90,27 @@ void Boss::prepare(Board& b) {
     b.ntoys = 0;
     b.changed = true;
 }
+// White sand gets a colour back: for every white grain, that of the nearest sand that still has one, so it closes up like any other heap.
+static void nearest(const u8* g) {
+    int n = 0;
+    for (int i = 0; i < NCELLS; i++) { const int c = g[i] & COLOR; floeOf[i] = c && c < WHITE ? (u8)c : 0; if (floeOf[i]) queue[n++] = (u16)i; }
+    for (int k = 0; k < n; k++) {
+        const int i = queue[k], x = i % W;
+        for (const int j : {x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W}) if (j >= 0 && j < NCELLS && !floeOf[j] && (g[j] & COLOR) == WHITE) floeOf[j] = floeOf[i], queue[n++] = (u16)j;
+    }
+}
+static u8 healed(const u8* g, int i) {                                    // it may have slid since: then whatever lies next to it
+    int c = floeOf[i];
+    for (const int j : {i - 1, i + W, i + 1, i - W}) if (!c && j >= 0 && j < NCELLS && (g[j] & COLOR) < WHITE) c = g[j] & COLOR;
+    return (u8)((g[i] & ~COLOR) | (c ? c : 1 + (i / W + i % W / 3) / 14 % 4));
+}
 void Boss::release(Board& b) {
+    if (kind == TUBES) nearest(b.g);
     for (int i = 0; i < NCELLS; i++) {
         u8& c = b.g[i];
+        if ((c & COLOR) == WHITE) c = healed(b.g, i);
         if (icy(c)) c = floeOf[i] ? (u8)(inIce(c) | (c >> 5 & 3) << 3) : 0;
         floeOf[i] = 0;
-        if ((c & COLOR) == WHITE) c = (u8)((c & ~COLOR) | (1 + i / W / 14 % 4));
         if (c & WET && !solid(c)) c &= (u8)~WET;
         if (c) b.wake(i % W, i / W);
     }
@@ -160,8 +176,13 @@ void Boss::hurt() {
     if (hits >= 3) go(LAST, 0); else go(HURT, 120);
 }
 
+void Boss::ebb(Board& b) {
+    b.sift();
+    const bool was = b.over;
+    b.over = false; tick(b); b.over = was;
+}
 void Boss::tick(Board& b) {
-    hit = eased = coughed = thrown = letGo = fell = turned = blew = heavy = squeezed = pumped = broke = cracked = froze = landed_ = ticked = false; thud = 0;
+    hit = eased = coughed = thrown = letGo = fell = turned = blew = heavy = squeezed = pumped = broke = cracked = mended = froze = landed_ = ticked = false; thud = 0;
     took = 0;
     if (b.over || phase == ENTER) return;
     since++; waited += b.brim;
@@ -225,7 +246,7 @@ void Boss::tick(Board& b) {
         }
         if (!on) freeze(b);
         else {                                                            // ice on ice: the piece goes to bits, and the sheet cracks
-            cold = false; cracked = true; brokeX = b.px + 2 * CELL; brokeY = b.py + 3 * CELL - RIM;
+            cold = false; cracked = true; healT = 0; brokeX = b.px + 2 * CELL; brokeY = b.py + 3 * CELL - RIM;
             if (++cracks >= (visit ? 1 : hits ? 2 : 1)) shatter(b);          // the first one breaks at once, and shows how it is done
         }
     }
@@ -383,7 +404,7 @@ void Boss::paint(Board& b) {
             b.g[gy * W + gx] = (u8)((b.g[gy * W + gx] & ~COLOR) | p.color);
             queue[queued++] = (u16)(gy * W + gx);
         }
-    if (queued) { painted = p.color; paintT = 1300; spread = queued; b.changed = true; }
+    if (queued) { painted = dye = p.color; paintT = 1300; spread = queued; b.changed = true; }
 }
 void Boss::tubes(Board& b) {
     for (int n = 0; n < 60 && dealt < queued; n++) {                      // the paint runs on from grain to grain
@@ -394,7 +415,7 @@ void Boss::tubes(Board& b) {
             if (gx < 0 || gx >= W || gy < 0 || gy >= H || queued >= NCELLS) continue;
             u8& g = b.g[gy * W + gx];
             if ((g & COLOR) != WHITE || queued >= DYES) continue;
-            g = (u8)((g & ~COLOR) | painted);
+            g = (u8)((g & ~COLOR) | dye);
             queue[queued++] = (u16)(gy * W + gx);
         }
         b.changed = true;
@@ -430,9 +451,10 @@ void Boss::tubes(Board& b) {
     }
     case HURT: if (t >= len) go(AWAY, 240); break;
     default:                                                             // beaten: the white sand gets its colour back, from the left to the right
+        if (t <= 1) nearest(b.g);
         if (t <= W * 2) {
             const int to = t < W * 2 ? t / 2 : W - 1, from = t < W * 2 ? std::max(0, to - 5) : 0;      // some of it slides back to where the colour has been: go over it again
-            for (int i = 0; i < H; i++) for (int c = from; c <= to; c++) { u8& g = b.g[i * W + c]; if ((g & COLOR) == WHITE) g = (u8)((g & ~COLOR) | (1 + (i / 14 + c / 20) % 4)); }
+            for (int i = 0; i < H; i++) for (int c = from; c <= to; c++) { u8& g = b.g[i * W + c]; if ((g & COLOR) == WHITE) g = healed(b.g, i * W + c); }
         }
         break;
     }
@@ -549,7 +571,7 @@ void Boss::coil(Board& b) {
         knead(b);
         if (heave >= 80) heave = 0;
     }
-    else if (phase == ACT) { if (wide > narrow() && t > 28) { if (t % 2 == 0) squeeze(b); knead(b); } } else if (wide < W && t % 3 == 0 && (phase != HURT || t > 14)) widen(b);      // no faster than the sand can follow. The arm lies against the wall before the wall moves, and has let go before it comes back
+    else if (phase == ACT) { if (wide > narrow() && t > 28) { if (t % 2 == 0) squeeze(b); knead(b); } } else if (wide < W && (lost_ || (t % 3 == 0 && (phase != HURT || t > 14)))) widen(b);      // no faster than the sand can follow. The arm lies against the wall before the wall moves, and has let go before it comes back
     if (phase == AWAY && t >= len && wide == W && !blobH) {
         blow = turnB = !turnB;
         if (blow) blobX = highest(b, 20, 34, W - 34);
@@ -896,7 +918,7 @@ void Boss::pipes(Board& b) {
 
 // ---- 7. The roller coats the top of the sand in the colour you drained last, and never gets all of it. The same colour in the gap takes its coat away. ----
 void Boss::roller(Board& b) {
-    auto damp = [&](u8 g) { return (g & COLOR) == coat && g & WET && !solid(g); };
+    auto damp = [&](u8 g) { return ((g & COLOR) == coat || (second && (g & COLOR) == second)) && g & WET && !solid(g); };
     auto lay = [&](int c) {
         if (c < 0 || c >= W || bare(c)) return;
         const int top = RIM + surface(b, c), thick = SWATH - 1 + ((c * 5 + hits * 9) % 31 < 14);
@@ -918,7 +940,7 @@ void Boss::roller(Board& b) {
             for (int k = 0; k < 2; k++) for (int c = 0; c < UNPAINTED + 6; c += 2) for (int r = 0, x_ = k ? c : W - 1 - c, s = surface(b, x_); r < 30 && s + r < VISIBLE; r += 2) side[k] += (b.cell(x_, RIM + s + r) & COLOR) == coat;
             open = hits == 0 ? side[1] < side[0] : (u8)(hits + 1);
             back_ = open == 1 || (open > 1 && rng.below(2));
-            answered = false; shut = 0;
+            answered = false; shut = second = 0;
             if (blow) {                                                   // where it does the most harm: through the most sand that is not of its colour, not too near a wall
                 int best = -1;
                 for (int c = 36; c <= W - 36; c += 6) {
@@ -972,6 +994,16 @@ void Boss::roller(Board& b) {
         int sum = 0, n = 0;
         for (int c = x - 9; c <= x + 9; c += 3) if (c >= 0 && c < W) sum += surface(b, c), n++;
         y = sum / n;
+        if (hits >= (visit ? 2 : 1) && t == touchAt() - SEEN) {           // the middle of what it has painted, or of one half of it
+            second = b.next[0].color == coat ? 1 + coat % 4 : b.next[0].color;
+            touchX = open == 3 ? W / 2 : open == 2 ? (rng.below(2) ? W - (W - UNPAINTED) / 4 : (W - UNPAINTED) / 4) : open == 1 ? (W + UNPAINTED) / 2 : (W - UNPAINTED) / 2;
+        }
+        if (second && t >= touchAt() && t < touchAt() + 20) for (int c = touchX - TOUCH; c <= touchX + TOUCH; c++) {      // through the coat, and what has come to lie on it
+            const int from = RIM + surface(b, c), to_ = std::min(H, from + (t - touchAt() + 1) * 2);
+            int low = from;
+            for (int r = from; r < H && r < from + 44; r++) if (damp(b.g[r * W + c])) low = r + 1;
+            for (int r = from; r < low && r < to_; r++) if (u8& g = b.g[r * W + c]; loose(g) && !(g & GOING) && colorOf(g) && colorOf(g) < 5) { g = (u8)((g & SHADE) | WET | second); b.wake(c, r); b.changed = true; }
+        }
         }
         if (t % 30 == 0) for (int i = RIM * W; i < NCELLS; i++) if (damp(b.g[i])) b.g[i] |= WET;      // it stays wet until its time is up
         if (!blow && t % 6 == 0 && t <= dries() - 200) for (int k = 0; k < 10; k++) {      // too much of it in places: runs creep down out of the coat, a grain at a time
@@ -979,7 +1011,7 @@ void Boss::roller(Board& b) {
             const int mid = k * 12 + 2 + (int)(h % 8), most = 4 + (int)(h / 8 % 7), at = back_ ? W - 1 - mid : mid, age = t - COMES - at * 3 / 2;
             for (int d = -1; d <= 1; d++) {
                 const int c = mid + d, len = age / 16 < most ? age / 16 : most;
-                if (c < 0 || c >= W || bare(c) || age < 0) continue;
+                if (c < 0 || c >= W || bare(c) || age < 0 || (second && c >= touchX - TOUCH - 1 && c <= touchX + TOUCH + 1)) continue;
                 int r = RIM, n = 0;
                 while (r < H && !damp(b.g[r * W + c])) r++;
                 while (r < H && damp(b.g[r * W + c])) r++, n++;
@@ -993,7 +1025,7 @@ void Boss::roller(Board& b) {
         }
         if (!blow && t % 8 == 0 && to >= W) {
             int has = 0, all = 0;
-            for (int c = 0; c < W; c += 2) if (bare(c)) {
+            for (int c = 0; c < W; c += 2) if (bare(c) || touched(c)) {
                 all++;
                 const int s = surface(b, c);
                 for (int r = 0; r < SWATH && s + r < VISIBLE; r += 2) if ((b.cell(c, RIM + s + r) & COLOR) == coat) { has++; break; }
@@ -1094,7 +1126,7 @@ void Boss::freeze(Board& b) {                    // the piece that has just come
 }
 void Boss::chill(Board& b) {
     const bool over_ = phase >= LAST;
-    if (cold && phase == ACT && b.pieceLive) {
+    if (cold && phase == ACT && b.pieceLive && !mending()) {
         if (b.py < seenY) chilled = 0;                                    // another one: put away, or the last has landed
         seenY = b.py;
         if (chilled < AIMS + ICES) chilled++;
@@ -1129,7 +1161,7 @@ void Boss::chill(Board& b) {
     case AWAY: if (t >= len) {
         int sand = 0;
         for (int c = 0; c < W; c++) sand += H - crust(b, c);
-        broad = (visit ? 34 : 27) + 2 * hits; cracks = 0;
+        broad = (visit ? 34 : 27) + 2 * hits; cracks = healT = 0;
         blow = sand < 40 * W;                                             // too little to stand on: then it only freezes pieces
         x = highest(b, broad, broad + 3, W - broad - 4);
         x += rng.below(9) - 4; x = std::clamp(x, broad + 1, W - broad - 2);
@@ -1161,6 +1193,11 @@ void Boss::chill(Board& b) {
             if (f.y1 == 0) { f.id = 0; floes--; }
         }
         if (t > FROZEN && (t - FROZEN) % (visit ? 300 : 200) == 40) cold = true;
+        if (!cracks) healT = 0;
+        else if (floe[0].id && !(healT == HEALS - MENDS && chilled) && ++healT >= HEALS) {      // too slow: it is whole again. What is being frozen already still counts
+            cracks = healT = 0; mended = true;
+            if (len < t + 420) len = t + 420;
+        }
         if (t > FROZEN && !floe[0].id) { cold = false; go(AWAY, 160); break; }
         if (t >= len) { cold = false; for (Floe& f : floe) if (f.id) melt(b, f.id); go(AWAY, (visit ? 250 : 340) - hits * 40); }      // it has thawed by itself
         break; }

@@ -1,3 +1,4 @@
+#include "film.h"
 #include "controls.h"
 #include "watch.h"
 #include "gfx.h"
@@ -22,6 +23,17 @@
 #include <cstring>
 #include <malloc.h>
 
+#ifdef SELFTEST
+void Below::cast(int k, MiiLook* l, int& cap, int& eyes, int& suit) {
+    const int pair = test::value("pair", 0);
+    if (!pair) return;
+    static MiiLook two[2]; static bool have = false;
+    if (!have) { have = true; for (int i = 0; i < 2; i++) if (FILE* f = std::fopen(i ? "sdmc:/sandtris/cast1.mii" : "sdmc:/sandtris/cast0.mii", "rb")) { MiiData d; if (std::fread(&d, sizeof d, 1, f) == 1) two[i] = MiiLook::of(d); std::fclose(f); } }
+    const int who = (k + pair - 1) & 1;
+    if (l) *l = two[who];
+    cap = who ? 10 : 8; suit = who ? 6 : 0; eyes = -1;
+}
+#endif
 namespace {
 // Between scenes a curtain of sand comes down over both screens, and runs out at the bottom.
 struct Curtain {
@@ -322,7 +334,7 @@ void step(u32 down, u32 held) {
         const float u = std::max(0, way - 9) / 24.f;
         hall.room = part(3, 21);
         below.leap = 250 * u * (1.35f - .35f * u);
-        if (was < way && way == 9) snd::play(SFX_DIVE, .8f, 1.15f);
+        if (was < way && way == 9) snd::play(SFX_LEAP);
         if (was != way && way == (was < way ? WAY - 6 : 8)) { snd::play(SFX_HOP); below.mii[0].hop(.3f); }      // lands
         hall.update();
         if (now == TITLE || way) tag.step(hall.tilt());
@@ -331,6 +343,9 @@ void step(u32 down, u32 held) {
         below.update(false);
     }
     if (dive && --dive == 0) curtainTo(next);
+#ifdef SELFTEST
+    if (redress && test::value("pair", 0)) { redress = false; int c, e, w; Below::cast(0, nullptr, c, e, w); below.mii[0].wear(c, e, w); }
+#endif
     if (redress) redress = false, below.mii[0].wear(locker::crown(save.locker.worn(locker::HEAD), save.locker.hatWorn()), locker::known(locker::EYES, save.locker.worn(locker::EYES)), locker::known(locker::SUITS, save.locker.worn(locker::SUITS)), locker::known(locker::ALONG, save.locker.worn(locker::ALONG)), locker::known(locker::TOWELS, save.locker.worn(locker::TOWELS)));
     if (curtain.t >= 0 && curtain.t < 38) down = 0;
     if (dive) down = 0;
@@ -589,24 +604,32 @@ void gallery(int e) {
     const int st = test::value("suit", 0) - 1; const bool whole = test::value("whole", 0);
     const int f = test::value("faces", 0), c = test::value("cap", 0) - 1, g = test::value("goggles", 0) - 1, glass = test::value("glass", 0), hair = test::value("hair", 0), size = test::value("gsize", 4), high = test::value("gy", 10);
     const int key = f + glass * 100 + hair * 1000 + size * 200000 + high * 2000000;
-    for (int k = 0; k < (test::value("whole", 0) ? 3 : 5); k++) {            // more would not fit into a frame
+    const int duo = test::value("duo", 0);                                   // the default Mii and the one of `me`, for the trailer; 2: nobody
+    for (int k = 0; k < (duo ? 4 - 2 * duo : whole ? 3 : 5); k++) {            // more would not fit into a frame
         const int i = f - 1 + k;
         if (key != was) {
-            MiiLook l = i < 10 ? MiiLook::of(regular(i)) : MiiLook{};
-            if (i >= 10) { l.face = (u8)((i - 10) % 12); l.hair = (u8)((i - 10) * 11 % 132); l.hairColor = (u8)(i % 8); l.skin = (u8)(i % 6); l.nose = (u8)(i % 18); l.glasses = (u8)(1 + (i - 10) % 8); l.glassesColor = (u8)(i % 6); l.glassesSize = (u8)size; l.glassesY = (u8)high; }
+            MiiLook l = duo ? MiiLook::of(k ? save.mii : regular(3)) : test::value("me", 0) > 1 ? MiiLook::of(save.mii) : i < 10 ? MiiLook::of(regular(i)) : MiiLook{};
+            if (i >= 10 && test::value("me", 0) < 2) { l.face = (u8)((i - 10) % 12); l.hair = (u8)((i - 10) * 11 % 132); l.hairColor = (u8)(i % 8); l.skin = (u8)(i % 6); l.nose = (u8)(i % 18); l.glasses = (u8)(1 + (i - 10) % 8); l.glassesColor = (u8)(i % 6); l.glassesSize = (u8)size; l.glassesY = (u8)high; }
             if (glass) l.glasses = (u8)glass;
             if (hair) l.hair = (u8)(hair + k);
             m[k].make(*galleryParts, l);
         }
+        if (duo && k) { if (key != was) m[k].wear(-1, -1); m[k].wear(test::value("cap2", 0) - 1, g, test::value("suit2", 0) - 1); }
+        else
         { if (key != was) m[k].wear(-1, -1); m[k].wear(c >= 0 && whole ? c + k : c, g, st >= 0 && whole ? std::min(st + k, wardrobe::SUITS - 1) : st, test::value("with", 0) - 1, test::value("towel", 0) - 1 + (test::value("towel", 0) && whole ? k : 0)); }
-        m[k].act(test::value("act", 0) - 1 + (test::value("acts", 0) ? k : 0));
-        m[k].gaze(0, 0);
+        m[k].act(test::value(k && duo ? "act2" : "act", 0) - 1 + (test::value("acts", 0) ? k : 0));
+        m[k].mood((Mii::Mood)test::value("mood", 0));
+        static float pose[40][19]; static int poses = -1;                        // sdmc:/sandtris/poses.txt: yaw, face, then Mii::puppet
+        if (poses < 0) { poses = 0; if (FILE* f = std::fopen("sdmc:/sandtris/poses.txt", "r")) { while (poses < 40) { int n = 0; while (n < 19 && std::fscanf(f, "%f", &pose[poses][n]) == 1) n++; if (n < 19) break; poses++; } std::fclose(f); } }
+        const int po = test::value("pose", 0) - 1;
+        m[k].puppet = po >= 0 && po < poses ? pose[po] + 1 : nullptr; m[k].mien = m[k].puppet ? test::value("mien", 0) : 0;
+        m[k].gaze((float)test::value("gazex", 0), (float)test::value("gazey", 0));
         if (!e) { m[k].update(); }
         m[k].build();
-        V3 at = Hall::spot(whole ? 70.f + 120 * k : 40.f + 80 * k);
+        V3 at = Hall::spot(duo ? 110.f + 180 * k : whole ? 70.f + 120 * k : 40.f + 80 * k);
         at.y -= whole ? .45f : .60f; at.z += .6f;
         Mii::bodiless = !whole;
-        m[k].draw(at, whole ? .0150f : .0205f, test::value("turn", 0) * (float)M_PI / 180);
+        m[k].draw(at, whole ? .0150f : .0205f, (test::value("turn", 0) + (m[k].puppet ? pose[test::value("pose", 1) - 1][0] : 0)) * (float)M_PI / 180);
         Mii::bodiless = false;
     }
     was = key;
@@ -614,6 +637,9 @@ void gallery(int e) {
 }
 #endif
 void drawTop(int e) {
+#ifdef SELFTEST
+    if (film::on()) { film::draw(hall); scene::end(); return; }
+#endif
     if (inHall(now)) {
         hall.draw(e);
 #ifdef SELFTEST
@@ -745,6 +771,9 @@ int main(int argc, char** argv) {
     snd::init();
     snd::volumes(save.music, save.effects);
     MiiLook you = save.hasMii == 1 ? MiiLook::of(save.mii) : MiiLook{};
+#ifdef SELFTEST
+    if (test::value("me", 0)) if (FILE* f = std::fopen("sdmc:/sandtris/me-test.mii", "rb")) { if (std::fread(&save.mii, sizeof save.mii, 1, f) == 1) save.hasMii = 1, you = MiiLook::of(save.mii); std::fclose(f); }      // a Mii from a real console
+#endif
     if (const int w = test::value("who", 0)) { save.mii = regular(w - 1); save.hasMii = 1; you = MiiLook::of(save.mii); }
     HIDUSER_EnableAccelerometer();
     hall.sense(true);
@@ -814,6 +843,9 @@ int main(int argc, char** argv) {
         snd::frame();
         const u64 t1 = svcGetSystemTick();
         watch::at("waiting for the graphics chip");
+#ifdef SELFTEST
+        if (film::on()) film::step(*galleryParts), gfx::ground = film::ground();
+#endif
         gfx::beginFrame();
         watch::at("drawing");
         scene::sweep();
@@ -838,6 +870,9 @@ int main(int argc, char** argv) {
 #endif
             for (int i = 0; i < 3; i++) worst[i] = sum[i] = 0;
         }
+#ifdef SELFTEST
+        film::shoot();
+#endif
         if (const char* s = test::wantShot()) {
             char path[64];
             std::snprintf(path, sizeof path, "sdmc:/sandtris/shots/%s.bin", s);

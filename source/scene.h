@@ -39,6 +39,9 @@ void drop(Mesh& m);                              // both keep the memory until s
 void drop(C3D_Tex& t);
 void sweep();                                    // right after a frame has begun, when the GPU is done with the last one
 Mesh fresh(int nv, int ni);                     // room for a shape that lasts one frame; nv is 0 if there is none left
+#ifdef SELFTEST
+extern int quarter;                               // a film is drawn in quarters, at twice the size: which one, or -1
+#endif
 void camera(const C3D_Mtx& view, float fovY, float aspect, float nearZ, float farZ, float eye, float focus, float lift = 0);   // lift: the lens moved up, in half screens
 void band(bool upper);                          // keep the 3D between the 2D drawn before it and the 2D drawn after
 void flat(float down);                          // for props among flat things on the lower screen: standing still, its wall at 320, all of it so many pixels lower

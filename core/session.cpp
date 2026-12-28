@@ -11,6 +11,8 @@ enum Msg : u8 { M_HELLO = 1, M_READY, M_START, M_TICKS, M_POURED, M_ATTACK, M_HA
 constexpr int FLUSH = 4;                 // ticks gathered into one message
 constexpr u32 SILENT = 9000;             // ms without a word: gone
 constexpr u32 HASH_EVERY = 120;
+constexpr u32 SHOWN = 5000;              // ms a result stays up when the other side leaves at once
+constexpr u32 NEVER = 0xffffffff;        // in M_DEAD, from the side that is still playing when it hears that the other is out: you lost. 1.2.6 and before take it for a very late end, which comes to the same
 
 void w32(u8* p, u32 v) { for (int i = 0; i < 4; i++) p[i] = (u8)(v >> (8 * i)); }
 u32 r32(const u8* p) { return p[0] | p[1] << 8 | p[2] << 16 | (u32)p[3] << 24; }
@@ -38,7 +40,7 @@ void Session::online(Link* link, bool isHost, const Profile& p, u32 seed, u32 no
     if (!isHost || !fair(rules)) rules = USUAL;
     phase = Phase::Hello;
     outcome = Outcome::None;
-    why = Why::None;
+    why = parting = Why::None;
     ready = theirReady = false;
     myWins = theirWins = 0;
     theirEmote = 0xff;
@@ -61,7 +63,7 @@ void Session::computer(int skill, const Profile& p, u32 seed) {
     host = true;
     me = p;
     seedNext = seed | 1;
-    why = Why::None;
+    why = parting = Why::None;
     myWins = theirWins = 0;
     theirEmote = 0xff;
     repairs = 0;
@@ -89,7 +91,7 @@ void Session::startMatch(u32 seed) {
     ninbox = nmarks = 0;
     runLen = sinceFlush = 0;
     myDead = theirDead = 0;
-    wantSnapshot = told = false;
+    wantSnapshot = won = false;
     ready = false;
     theirReady = cpu;
     outcome = Outcome::None;
@@ -130,6 +132,10 @@ void Session::flushRun() {
 
 void Session::lose(Why w) {
     if (phase == Phase::Off || phase == Phase::Lost) return;
+    if (w == Why::Left || w == Why::Silent) {          // whoever fills up and walks out has still lost
+        if (phase == Phase::Playing && (myDead || theirDead)) finish(myDead && theirDead ? lower() : myDead ? Outcome::Lose : Outcome::Win);
+        if (phase == Phase::Result && now - endedAt < SHOWN) { parting = w; return; }
+    }
     why = w;
     phase = Phase::Lost;
 }
@@ -137,16 +143,19 @@ void Session::lose(Why w) {
 void Session::finish(Outcome o) {
     if (!cpu) flushRun();                              // the rival needs my timeline up to here to agree
     outcome = o;
+    endedAt = now;
     if (o == Outcome::Win) myWins++;
     if (o == Outcome::Lose) theirWins++;
     phase = Phase::Result;
 }
 
-// The lower tick loses. Each side decides only once it knows both timelines up to there, so both decide alike.
+// Who hears that the other is out while still playing has won and says so at once: two consoles drift apart, and the one that is ahead must not wait
+// for the other to play up to its last tick. If both filled up before either heard, the lower tick loses. So both decide alike.
 void Session::settle() {
     if (phase != Phase::Playing) return;
-    if (myDead && theirDead) finish(myDead == theirDead ? Outcome::Draw : myDead < theirDead ? Outcome::Lose : Outcome::Win);
-    else if (theirDead && mine.ticks >= theirDead) finish(Outcome::Win);
+    if (won) { if (opRead == opEnd) finish(Outcome::Win); }      // their last moments are shown first
+    else if (myDead && theirDead) finish(lower());
+    else if (cpu && theirDead) finish(Outcome::Win);
     else if (myDead && theirs.ticks >= myDead && !theirs.over) finish(Outcome::Lose);
 }
 
@@ -171,7 +180,14 @@ void Session::tick(u8 in) {
         return;
     }
 
-    if (!mine.over) {
+    if (theirDead && !mine.over && !won) {
+        won = true;
+        flushRun();
+        u8 m[4];
+        w32(m, NEVER);
+        stream.put(M_DEAD, m, 4);
+    }
+    if (!mine.over && !won) {
         // buckets join my timeline here, and the rival hears where
         while (ninbox && mine.npours < MAX_POURS) {
             Pour p = inbox[0];
@@ -209,7 +225,7 @@ void Session::tick(u8 in) {
         }
     }
     // play the rival at its own pace, hurrying a little when it gets old
-    replay(behind > 90 ? 6 : behind > 24 ? 2 : 1);
+    replay(behind > 90 || won ? 6 : behind > 24 ? 2 : 1);
     settle();
 }
 
@@ -229,6 +245,8 @@ void Session::replay(int most) {
             for (int i = 1; i < nmarks; i++) marks[i - 1] = marks[i];
             nmarks--;
         }
+        // full here but still playing over there: this copy went wrong, and its ticks stand still, so no mark would ever be reached
+        if (theirs.over && nmarks && marks[0].tick > theirs.ticks && !wantSnapshot) { wantSnapshot = true; repairs++; stream.put(M_NEED, nullptr, 0); }
     }
 }
 
@@ -287,7 +305,7 @@ void Session::message(u8 type, const u8* p, size_t n) {
     case M_DEAD:
         if (n != 4) return lose(Why::Garbage);
         theirDead = r32(p);
-        if (!theirDead) return lose(Why::Garbage);
+        if (!theirDead || (theirDead == NEVER && phase == Phase::Playing && !myDead)) return lose(Why::Garbage);
         return;
     case M_NEED: {
         static u8 snap[MSG_MAX];
@@ -317,13 +335,14 @@ void Session::message(u8 type, const u8* p, size_t n) {
 void Session::update(u32 nowMs) {
     now = nowMs;
     if (cpu) return;
+    if (parting != Why::None && phase == Phase::Result) { if (now - endedAt >= SHOWN) lose(parting); return; }
     stream.update(nowMs);
     if (phase == Phase::Off || phase == Phase::Lost) return;
     u8 type;
     const u8* p;
     size_t n;
-    while (phase != Phase::Lost && stream.get(type, p, n)) message(type, p, n);
-    if (phase == Phase::Lost) return;
+    while (phase != Phase::Lost && parting == Why::None && stream.get(type, p, n)) message(type, p, n);
+    if (phase == Phase::Lost || parting != Why::None) return;
     lagMs = stream.silentFor(nowMs);
     if (stream.broken) return lose(Why::Garbage);
     if (stream.closed) return lose(Why::Left);

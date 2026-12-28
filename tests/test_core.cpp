@@ -523,6 +523,64 @@ static void endings() {
     }
 }
 
+// A match ends when a tank is full, however far apart the two consoles have drifted, and both say the same.
+static void ends() {
+    int most = 0, wins[3] = {};
+    for (int q = 0; q < 24; q++) {
+        u32 now = 1000;
+        Rng r; r.s = 40 + q;
+        Bad la, lb;
+        la.other = &lb; lb.other = &la;
+        for (Bad* l : {&la, &lb}) { l->now = &now; l->r = &r; l->loss = q % 3 * 6; l->delay = 40 + q % 4 * 40; l->jitter = q % 3 * 30; }
+        auto a = std::make_unique<Session>(), b = std::make_unique<Session>();
+        a->online(&la, true, {}, 1 + q, now); b->online(&lb, false, {}, 2, now);
+        const bool slowB = q & 1, both = q % 8 >= 6, wrong = q % 8 == 4 || q % 8 == 5;        // which console is slow; both fill up at about the same time; a copy that filled up by mistake
+        Bot ba, bb; ba.start(2, q); bb.start(2, q + 50);
+        int died = 0, late = 0;
+        for (int f = 0; f < 60 * 400 && !late; f++) {
+            now += f % 3 ? 17 : 16;
+            a->update(now); b->update(now);
+            if (a->phase == Phase::Lobby) a->setReady(true), b->setReady(true);
+            const bool full = f > 60 * 90;
+            if (wrong && f == 60 * 90 - 30) a->theirs.over = b->theirs.over = true;
+            if (!a->mine.over) a->tick(full ? IN_SLAM * (f & 1) : ba.think(a->mine)); else a->tick(0);
+            if (!slowB || f % 4) b->tick(full && both ? IN_SLAM * (f >> 1 & 1) : b->mine.over ? 0 : bb.think(b->mine));
+            CHECK(a->phase != Phase::Lost && b->phase != Phase::Lost);
+            if (a->phase == Phase::Lost || b->phase == Phase::Lost) return;
+            if (!died && (a->mine.over || b->mine.over)) died = f;
+            if (a->phase == Phase::Result && b->phase == Phase::Result) late = f - died + 1;
+        }
+        CHECK(died && late);
+        std::printf("  %d: slow %d, both %d, wrong copy %d: over after %d frames, outcomes %d %d\n", q, slowB, both, wrong, late, (int)a->outcome, (int)b->outcome);
+        CHECK(a->outcome == Outcome::Draw ? b->outcome == Outcome::Draw : (a->outcome == Outcome::Win) == (b->outcome == Outcome::Lose));
+        CHECK(late && late < 90);
+        most = std::max(most, late); wins[(int)a->outcome - 1]++;
+    }
+    std::printf("  over at most %d frames after a tank was full\n", most);
+    // the loser walks out the moment it is over, or the line goes dead: the other has still won, and sees it for a while
+    for (int q = 0; q < 4; q++) {
+        u32 now = 1000;
+        Rng r; r.s = 3;
+        Bad la, lb;
+        la.other = &lb; lb.other = &la;
+        for (Bad* l : {&la, &lb}) { l->now = &now; l->r = &r; l->loss = 0; l->delay = 60; l->jitter = 0; }
+        auto a = std::make_unique<Session>(), b = std::make_unique<Session>();
+        a->online(&la, true, {}, 1, now); b->online(&lb, false, {}, 2, now);
+        int f = 0, shown = 0;
+        bool out = false;
+        for (; f < 60 * 90 && b->phase != Phase::Lost; f++) {
+            now += 17; a->update(now); b->update(now);
+            if (a->phase == Phase::Lobby) a->setReady(true), b->setReady(true);
+            if (!out) a->tick(IN_SLAM * (f & 1));
+            if (q < 2 || f % 3) b->tick(0);
+            if (a->mine.over && !out && (q & 1 ? a->phase == Phase::Result : true)) { out = true; a->leave(); }
+            if (b->phase == Phase::Result) { CHECK(b->outcome == Outcome::Win && b->myWins == 1); shown++; }
+        }
+        CHECK(out && b->phase == Phase::Lost && b->why == Why::Left && shown > 200 && shown < 400);
+        b->online(&lb, false, {}, 2, now); CHECK(b->phase == Phase::Hello);
+    }
+}
+
 // The room's rules: the host's word, both under the same ones, and nobody ready for rules they have not seen.
 static void rooms() {
     int thrown[3] = {}, won[3] = {};
@@ -875,11 +933,40 @@ static void plugger() {
     CHECK(won >= 8 && won <= 20);
 }
 
+// Lost in the middle of whatever a boss is at: it stops, and by the time the tank is empty nothing of it is left, and no sand in the air.
+static void midway() {
+    for (int k = 0; k < BOSSES; k++) {
+        int early = 0, late = 0, busy = 0;
+        for (u32 s = 1; s <= 24; s++) {
+            auto b = fresh(s * 17); Bot bot; bot.start(1 + s % 2, s);
+            auto q = std::make_unique<Boss>();
+            q->start((BossKind)k, s); q->prepare(*b); q->begin();
+            q->dig = s & 1;
+            if (k == PIPES && s % 3 == 0) q->primed = true;
+            for (int i = 0, at = 300 + (int)s * 53; (i < at || b->clearT || b->workT) && !b->over && q->phase < Boss::LAST; i++) b->tick(bot.think(*b)), q->tick(*b);
+            busy += q->phase == Boss::WARN || q->phase == Boss::ACT;
+            b->over = true; b->pieceLive = false;
+            q->lose(*b);
+            CHECK(q->phase >= Boss::LAST && !q->upside);
+            for (int i = 1; i < 170; i++) {
+                if (i <= 50) q->ebb(*b); else b->sift();
+                CHECK(b->over && !b->pieceLive && !b->clearT);
+                CHECK(!q->thrown && !q->hit && !q->blew);
+                if (i == 50) { early += b->wide != W || q->wide != W || q->blobH; for (int c = 0; c < q->nthings; c++) CHECK(!q->things[c].led); }
+                if (i > 50) b->drain(1 + (i - 50) / 24);
+            }
+            for (int c = 0; c < NCELLS; c++) late += b->cells()[c] != 0;
+        }
+        std::printf("  boss %d: %d of 24 lost while it was at it, %d still in the way after a second, %d grains left at the end\n", k + 1, busy, early, late);
+        CHECK(!late && !early && busy > (k == PIPES ? 1 : 4));
+    }
+}
+
 // The computer players against every boss: nothing may break, and what each boss does to the sand has to add up.
 static void bosses(int k) {
     static const char* const name[BOSSES] = {"hose", "necks", "tubes", "coil", "lane", "pipes", "roller", "chill", "clock"};
     {
-        int won = 0, lost = 0, open = 0; long ticks = 0, hits = 0, n = 0;
+        int won = 0, lost = 0, open = 0, ghosts = 0; long ticks = 0, hits = 0, n = 0;
         for (u32 s = 1; s <= 24; s++) {
             auto b = fresh(s * 31); Bot bot; bot.start(1 + s % 2, s);
             auto q = std::make_unique<Boss>();
@@ -890,6 +977,7 @@ static void bosses(int k) {
                 int before = 0;
                 if (k == COIL || k == LANE) for (int c = 0; c < NCELLS; c++) before += b->cells()[c] && !fixed(b->cells()[c]);
                 q->tick(*b);
+                if (i % 40 == 0) { int g = 0; for (int c = 0; c < NCELLS; c++) g += b->cells()[c] && !(b->cells()[c] & COLOR); if (g) { ghosts++; std::printf("  %d grains nobody can see, game %u, tick %d\n", g, (unsigned)s, i); break; } }
                 if (k == COIL || (k == LANE && i % 7 == 0)) {
                     int after = 0;
                     for (int c = 0; c < NCELLS; c++) after += b->cells()[c] && !fixed(b->cells()[c]);
@@ -922,6 +1010,7 @@ static void bosses(int k) {
                 CHECK(count(*b, WHITE) == 0); CHECK(!q->upside); CHECK(k != COIL || q->wide == W);
             }
         }
+        CHECK(!ghosts);
         std::printf("  %-6s won %2d, lost %2d, still going after six minutes %2d; %.0f s on average, %.1f hits\n", name[k], won, lost, open, ticks / 60.0 / n, hits / (double)n);
     }
 }
@@ -1069,6 +1158,55 @@ static void swim() {
 }
 
 // WET PAINT: the coat's own colour in the gap takes it away, whichever way the gap lies; left alone it ends up as mixed sand.
+// Its coat is touched up in another colour once it has been hurt: then the gap alone is not enough, and a way over the stripe is.
+static void touches() {
+    int alone = 0, both = 0, rounds = 0;
+    for (u32 s = 1; s <= 24; s++) for (int way = 0; way < 2; way++) {
+        auto b = fresh(s * 13); auto q = std::make_unique<Boss>();
+        q->start(ROLLER, s); q->prepare(*b); q->begin(); q->hits = 1 + s % 2; q->blow = q->turnB = true;
+        Rng r; r.s = s * 5 + 1; int patch[10][6]; for (auto& p : patch) for (int& c : p) c = 1 + r.below(4);
+        for (int x = 0; x < W; x++) for (int y = H - 60; y < H; y++) b->put(x, y, (u8)(patch[(H - y) / 12][x / 20] | r.below(4) << 3));
+        const int was = q->hits; int n = 0; bool seen = false;
+        for (int i = 0; i < 60 * 25 && q->hits == was && !(seen && q->phase == Boss::AWAY); i++) {
+            u8 in = 0;
+            const bool time = q->phase == Boss::ACT && !q->blow && q->t > q->touchAt() + 30 && q->drying() < 0;
+            seen |= time;
+            if (b->pieceLive && !b->clearT) {
+                b->py = std::min(b->py, 20);
+                const int gaps = q->open == 3 ? 2 : 1;
+                if (time && n < gaps + way) {
+                    b->piece = {(u8)(n < gaps ? 1 : 0), (u8)q->coat, 0};
+                    b->px = n == gaps ? std::clamp(q->touchX - 24, 0, W - 48) : q->open == 2 ? 36 : n ? -12 : W - 36;
+                    in = IN_SLAM; n++;
+                }
+            }
+            b->tick(in); q->tick(*b);
+        }
+        CHECK(seen && q->second && q->second != q->coat);
+        rounds++; (way ? both : alone) += q->hits > was;
+    }
+    std::printf("  touched up: %d of 24 came off with only the gap closed, %d of 24 with the stripe closed too\n", alone, both);
+    CHECK(alone <= 3 && both >= 22);
+}
+// A crack nobody follows up freezes shut, and only once it has been hurt before.
+static void mends() {
+    int shut = 0;
+    for (u32 s = 1; s <= 12; s++) {
+        auto b = fresh(s * 13); auto q = std::make_unique<Boss>();
+        q->start(CHILL, s); q->prepare(*b); q->begin(); q->hits = 1; q->turnB = true;
+        for (int x = 0; x < W; x++) for (int y = H - 60; y < H; y++) b->put(x, y, (u8)(1 + ((H - y) / 12 + x / 20) % 4));
+        int at = -1;
+        for (int i = 0; i < 60 * 25 && q->hits == 1; i++) {
+            if (b->pieceLive && b->py > 60) b->py = 2;
+            b->tick(0); q->cold = false; q->tick(*b);
+            if (at < 0 && q->phase == Boss::ACT && q->t > Boss::FROZEN + 20 && q->floe[0].id && q->floe[0].sheet) q->cracks = 1, at = i;
+            if (at >= 0 && q->cracks && i > at + Boss::HEALS + 200) break;
+            if (q->mended) { shut++; CHECK(!q->cracks && q->floe[0].id && i >= at + Boss::HEALS - 1 && q->len > q->t + 200); break; }
+        }
+    }
+    std::printf("  %d of 12 cracks froze shut\n", shut);
+    CHECK(shut >= 10);
+}
 static void painter() {
     int cuts = 0;
     int answered = 0, rounds = 0, late = 0; long ticks = 0;
@@ -1611,29 +1749,29 @@ static void clubs() {
         uint64_t also = 0;                                  // what comes along with it
         switch (b) {
         case DROP: g.clears = 1; break;
-        case BATHTUB: w.drained = 100000; also = 1 << DROP; break;
-        case WHOLEPOOL: w.drained = 1000000; also = 1 << DROP | 1 << BATHTUB; break;
-        case SEABED: w.drained = 5000000; also = 1 << DROP | 1 << BATHTUB | 1 << WHOLEPOOL; break;
-        case SPLOSH: g.biggest = 6000; also = 1 << FLUSH; break;
-        case TRENCH: g.level = 25; g.holds = 1; also = 1 << DEEPEND | 1 << NIGHT; break;
-        case BAREHANDS: g.level = 12; also = 1 << DEEPEND | 1 << NIGHT | 1 << POCKETS; break;
+        case BATHTUB: w.drained = 500000; also = 1 << DROP; break;
+        case WHOLEPOOL: w.drained = 3000000; also = 1 << DROP | 1 << BATHTUB; break;
+        case SEABED: w.drained = 10000000; also = 1 << DROP | 1 << BATHTUB | 1 << WHOLEPOOL; break;
+        case SPLOSH: g.biggest = 8000; also = 1 << FLUSH; break;
+        case TRENCH: g.level = 35; g.holds = 1; also = 1 << DEEPEND | 1 << NIGHT; break;
+        case BAREHANDS: g.level = 20; also = 1 << DEEPEND | 1 << NIGHT | 1 << POCKETS; break;
         case TIDE: g.chain = 7; also = 1 << RIPPLE | 1 << WAVE; break;
         case UNTOUCHED: g.kind = VERSUS; g.won = true; g.skill = 2; also = 1 << BONEDRY | 1 << BEAT2; break;
         case HANDY: g.fixed = 0x111; g.holds = 1; break;
         case REGULAR: k.days = 10; break;
-        case EGGTIMER: g.kind = TIMED; g.by[2] = 30000; g.by[4] = 10000; also = 1 << DROP; break;
+        case EGGTIMER: g.kind = TIMED; g.by[2] = 45000; g.by[4] = 15000; also = 1 << DROP; break;
         case FIX6: case FIX7: case FIX8: w.fixed = 1 << (b - FIX6 + 6); break;
-        case FLUSH: g.biggest = 3000; break;
-        case DEEPEND: g.level = 5; g.holds = 1; break;
-        case NIGHT: g.level = 10; g.holds = 1; also = 1 << DEEPEND; break;
-        case RIPPLE: g.chain = 3; break;
+        case FLUSH: g.biggest = 5000; break;
+        case DEEPEND: g.level = 10; g.holds = 1; break;
+        case NIGHT: g.level = 20; g.holds = 1; also = 1 << DEEPEND; break;
+        case RIPPLE: g.chain = 4; break;
         case WAVE: g.chain = 5; also = 1 << RIPPLE; break;
         case GASP: g.gasp = true; break;
         case SPOTLESS: g.bare = true; break;
-        case POCKETS: g.level = 3; break;
+        case POCKETS: g.level = 8; break;
         case TOOLBOX: g.tools = 14; break;
         case BONEDRY: g.kind = VERSUS; g.won = true; break;
-        case NOTHANKS: g.kind = VERSUS; g.refused = 1; break;
+        case NOTHANKS: g.kind = VERSUS; g.refused = 3; break;
         case SHARED: g.kind = VERSUS; g.person = g.ended = true; break;
         default: if (b >= BEAT0) { g.kind = VERSUS; g.won = true; g.skill = b - BEAT0; g.tipped = 1; } else w.fixed = 1 << (b - FIX0);
         }
@@ -1645,21 +1783,21 @@ static void clubs() {
         for (int c = 1; c < 5; c++) CHECK(purse.sand[c] == 0);
     }
     { Kept k = empty(); locker::Kept purse; purse.first(0); Game g; g.start(ENDLESS); g.level = 2; g.tools = 6; g.biggest = 2999; g.chain = 2; Report r = settle(k, purse, g, {99999 * 0, 2, 2999, 9, 0}); CHECK(!k.badges && !k.more && !r.count && !purse.has(WINCAP)); }
-    { Kept k = empty(); locker::Kept purse; purse.first(0); Game g; Report r = settle(k, purse, g, {1000000, 5, 5000, 10, 63}); CHECK(purse.has(WINCAP) && purse.has(FIXTOWEL) && k.count() == 12 && r.count == 14); }
+    { Kept k = empty(); locker::Kept purse; purse.first(0); Game g; Report r = settle(k, purse, g, {3000000, 5, 5000, 10, 63}); CHECK(purse.has(WINCAP) && purse.has(FIXTOWEL) && k.count() == 12 && r.count == 14); }
     // the hard ones, missed by one
     for (int q = 0; q < 10; q++) {
         Kept k = empty(); locker::Kept purse; purse.first(0); Game g; g.start(ENDLESS); g.holds = 1; Known w = none;
         switch (q) {
-        case 0: g.level = 24; break;
-        case 1: g.level = 11; g.holds = 0; break;
-        case 2: g.level = 12; break;
+        case 0: g.level = 34; break;
+        case 1: g.level = 19; g.holds = 0; break;
+        case 2: g.level = 20; break;
         case 3: g.chain = 6; break;
-        case 4: g.biggest = 5999; break;
+        case 4: g.biggest = 7999; break;
         case 5: g.kind = VERSUS; g.won = true; g.skill = 2; g.tipped = 1; break;
         case 6: g.kind = VERSUS; g.won = true; g.skill = 1; break;
-        case 7: w.drained = 4999999; break;
+        case 7: w.drained = 9999999; break;
         case 8: g.fixed = 3; k.days = 9; break;
-        case 9: g.kind = TIMED; g.by[1] = 39999; break;
+        case 9: g.kind = TIMED; g.by[1] = 59999; break;
         }
         settle(k, purse, g, w);
         CHECK(!k.more);
@@ -1671,9 +1809,9 @@ static void clubs() {
         long long owed = 0; Known w = none;
         for (int d = 0; d < 21; d++) {
             CHECK(k.today(50000 + d) && !k.today(50000 + d));
-            for (int n = 0; n < 4; n++) {
-                Game g; g.start(VERSUS); g.ended = g.won = true; g.level = 10; g.clears = 25; g.holds = 14; g.pieces = 90; g.chain = 4; g.toys = 3; g.biggest = 4000; g.hits = 3; g.skill = 0; g.tipped = 1;
-                for (int c = 1; c < 5; c++) g.by[c] = 14000;
+            for (int n = 0; n < 6; n++) {
+                Game g; g.start(VERSUS); g.ended = g.won = true; g.level = 20; g.clears = 50; g.holds = 20; g.pieces = 100; g.chain = 4; g.toys = 4; g.biggest = 5000; g.hits = 4; g.skill = 0; g.tipped = 1;
+                for (int c = 1; c < 5; c++) g.by[c] = 16000;
                 const bool was = k.finished();
                 Report r = settle(k, purse, g, w);
                 int cards = 0; for (int i = 0; i < r.count; i++) { if (r.n[i].what == News::TASK) owed += PAYS[r.n[i].which]; if (r.n[i].what == News::CARD) cards++, owed += 4 * CARD; }
@@ -1696,27 +1834,28 @@ static void clubs() {
         auto play = [&](bool all) {
             Game g; g.start(want == 10 ? VERSUS : ENDLESS); g.ended = want == 0 && all; g.tipped = 1; g.skill = 0;
             switch (want) {
-            case 1: g.clears = all ? 10 : 9; break;
-            case 2: g.holds = all ? 14 : 13; break;
-            case 3: g.pieces = all ? 84 : 83; break;
-            case 4: case 5: case 6: case 7: g.by[want - 3] = all ? 13334 : 13333; g.by[want == 7 ? 1 : want - 2] = 90000; break;
-            case 8: g.by[1] = g.by[3] = all ? 25000 : 24999; break;
-            case 9: g.level = all ? 10 : 9; break;
+            case 1: g.clears = all ? 20 : 19; break;
+            case 2: g.holds = all ? 34 : 33; break;
+            case 3: g.pieces = all ? 167 : 166; break;
+            case 4: case 5: case 6: case 7: g.by[want - 3] = all ? 26667 : 26666; g.by[want == 7 ? 1 : want - 2] = 90000; break;
+            case 8: g.by[1] = g.by[3] = all ? 50000 : 49999; break;
+            case 9: g.level = all ? 20 : 19; break;
             case 10: g.won = all; break;
             case 11: g.chain = all ? 4 : 3; break;
-            case 12: g.toys = all ? 3 : 2; break;
-            case 13: g.biggest = all ? 4000 : 3999; break;
-            case 14: g.hits = all ? 3 : 2; break;
-            case 15: g.clears = all ? 25 : 24; break;
+            case 12: g.toys = all ? 7 : 6; break;
+            case 13: g.biggest = all ? 5000 : 4999; break;
+            case 14: g.hits = all ? 6 : 5; break;
+            case 15: g.clears = all ? 50 : 49; break;
             }
             settle(k, purse, g, none);
         };
-        for (int n = 0; n < 3; n++) play(more || (want == 9 && !n));
+        const int games = want == 0 || want == 10 ? 5 : 3;
+        for (int n = 0; n < games; n++) play(more || (want == 9 && !n) || (games == 5 && n));      // short by one
         CHECK((k.paid >> part & 1) == more);
         CHECK(purse.sand[colorOf(day)] == (more ? PAYS[part] : 0));
     }
     // no plan yet, or a full purse
-    { Kept k = empty(); locker::Kept purse; purse.first(0); for (int c = 1; c < 5; c++) purse.sand[c] = locker::FULL; k.today(50001); Game g; g.start(ENDLESS); g.ended = true; g.level = 10; g.clears = 50; g.holds = 40; g.chain = 4; g.toys = 9; g.biggest = 4000; g.hits = 9; g.pieces = 250; for (int c = 1; c < 5; c++) g.by[c] = 90000; settle(k, purse, g, none); for (int c = 1; c < 5; c++) CHECK(purse.sand[c] == locker::FULL); }
+    { Kept k = empty(); locker::Kept purse; purse.first(0); for (int c = 1; c < 5; c++) purse.sand[c] = locker::FULL; k.today(50001); Game g; g.start(ENDLESS); g.ended = true; g.level = 20; g.clears = 60; g.holds = 100; g.chain = 4; g.toys = 20; g.biggest = 5000; g.hits = 18; g.pieces = 500; for (int c = 1; c < 5; c++) g.by[c] = 90000; settle(k, purse, g, none); for (int c = 1; c < 5; c++) CHECK(purse.sand[c] == locker::FULL); }
     // boards that are really played: the notes agree with the board
     int cleared = 0, held = 0, refused = 0, tipped = 0;
     for (u32 s = 1; s <= 16; s++) {
@@ -1776,7 +1915,7 @@ int main(int argc, char** argv) {
     g_self = argv[0];
     if (argc > 4 && !std::strcmp(argv[1], "some")) { g_real = argc > 5; g_knows = argc > 6; some(std::atoi(argv[2]), (u32)std::atoi(argv[3]), (u32)std::atoi(argv[4])); return 0; }
     struct { const char* n; void (*f)(); } all[] = {{"falls", falls}, {"buttons", buttons}, {"lessons", lessons}, {"shows", shows_}, {"bridges", bridges}, {"wet", wet}, {"buckets", buckets}, {"fine", fine}, {"toys", toys}, {"toyEdges", toyEdges}, {"sameSeed", sameSeed},
-        {"saves", saves}, {"clean", clean}, {"lossy", lossy}, {"awful", awful}, {"endings", endings}, {"rooms", rooms}, {"sinks", sinks}, {"depthOfTools", depthOfTools}, {"hanging", hanging}, {"liar", liar}, {"bots", bots}, {"middle", middle}, {"peak", peak}, {"visits", visits}, {"swim", swim}, {"turns", turns}, {"helps", [] { helpers(HOSE, 60); }}, {"favour", [] { helpers(ROLLER, 900); }}, {"plugger", plugger}, {"bulge", bulge}, {"walls", walls}, {"squeezer", squeezer}, {"boss1", [] { bosses(0); }}, {"boss2", [] { bosses(1); }}, {"boss3", [] { bosses(2); }}, {"boss4", [] { bosses(3); }}, {"boss5", [] { bosses(4); }}, {"boss6", [] { bosses(5); }}, {"boss7", [] { bosses(6); }}, {"ice", [] { aimed(CHILL); }}, {"jam", [] { aimed(CLOCK); }}, {"boss8", [] { bosses(7); }}, {"boss9", [] { bosses(8); }}, {"waits", waits}, {"painter", painter}, {"unstuck", unstuck}, {"brimful", brimful}, {"levels", levels}, {"chains", chains}, {"bare", bare}, {"buries", buries}, {"purse", purse}, {"clubs", clubs}, {"notes", notes}, {"frames", frames}, {"grows", grows}, {"bench", bench}};
+        {"saves", saves}, {"clean", clean}, {"lossy", lossy}, {"awful", awful}, {"endings", endings}, {"rooms", rooms}, {"ends", ends}, {"sinks", sinks}, {"depthOfTools", depthOfTools}, {"hanging", hanging}, {"liar", liar}, {"bots", bots}, {"middle", middle}, {"peak", peak}, {"visits", visits}, {"swim", swim}, {"turns", turns}, {"helps", [] { helpers(HOSE, 60); }}, {"favour", [] { helpers(ROLLER, 900); }}, {"plugger", plugger}, {"bulge", bulge}, {"walls", walls}, {"squeezer", squeezer}, {"midway", midway}, {"boss1", [] { bosses(0); }}, {"boss2", [] { bosses(1); }}, {"boss3", [] { bosses(2); }}, {"boss4", [] { bosses(3); }}, {"boss5", [] { bosses(4); }}, {"boss6", [] { bosses(5); }}, {"boss7", [] { bosses(6); }}, {"ice", [] { aimed(CHILL); }}, {"jam", [] { aimed(CLOCK); }}, {"boss8", [] { bosses(7); }}, {"boss9", [] { bosses(8); }}, {"waits", waits}, {"painter", painter}, {"touches", touches}, {"mends", mends}, {"unstuck", unstuck}, {"brimful", brimful}, {"levels", levels}, {"chains", chains}, {"bare", bare}, {"buries", buries}, {"purse", purse}, {"clubs", clubs}, {"notes", notes}, {"frames", frames}, {"grows", grows}, {"bench", bench}};
     for (auto& t : all) {
         if (argc > 1 && std::strcmp(argv[1], t.n)) continue;
         std::printf("%s\n", t.n);

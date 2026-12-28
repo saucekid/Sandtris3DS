@@ -17,7 +17,7 @@ include $(DEVKITARM)/3ds_rules
 dev		?=	0
 # make dev=1 san=1: sandtris-san.3dsx, which writes every index out of range and every bad cast to log.txt (source/check.cpp)
 san		?=	0
-VERSION		:=	1.2.6
+VERSION		:=	1.2.7
 # the online server for everybody, a host name (server/cloudflare). Empty: each player has to set one in Options
 SERVER		?=	sandtris.jsiv.workers.dev
 # where the note about the newest version lies (docs/updates.md). UPDATE= leaves it empty: the game never asks
@@ -69,7 +69,7 @@ export _3DSXFLAGS +=	--smdh=$(CURDIR)/$(TARGET).smdh --romfs=$(CURDIR)/$(ROMFS)
 .PHONY: all cia assets test
 all:
 	@mkdir -p $(BUILD)
-	@(for f in sfx.bin menu.ima day.ima evening.ima night.ima versus.ima; do [ -s $(ROMFS)/$$f ] || exit 1; done) || $(PYTHON) tools/sound.py || exit 1    # not kept in git: 30 MB that a script writes in half a minute
+	@(for f in sfx.bin menu.ima day.ima evening.ima night.ima versus.ima; do [ -s $(ROMFS)/$$f ] || exit 1; done; [ ! tools/sound.py -nt $(ROMFS)/sfx.bin ]) || $(PYTHON) tools/sound.py || exit 1    # not kept in git: 30 MB that a script writes in half a minute
 	@if [ -f $(TARGET).3dsx ] && [ -n "$$(find $(ROMFS) -type f -newer $(TARGET).3dsx -print -quit)" ]; then touch $(TARGET).elf; fi
 	@$(MAKE) --no-print-directory -j8 -C $(BUILD) -f $(CURDIR)/Makefile INNER=1
 assets:

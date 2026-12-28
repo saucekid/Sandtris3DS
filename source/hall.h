@@ -19,6 +19,9 @@ public:
     bool menu = false;                           // the sign goes up and we stand on the deck
     float room = 0;                              // 1: the ropes have drawn back from where the starting blocks come up
     static constexpr float DECK = 3.55f;         // how far away somebody stands there; a pixel is DECK / 250 wide
+    inline static u32 clock = 0;              // a film's own time: one shot goes on where the last one was
+    inline static const float* lens = nullptr;  // a film's own camera: from, to, roll, how wide
+    inline static bool empty = false, clear = false;   // and no hall behind it; no lane ropes in it
     static V3 spot(float px) { return {(px - 200) * DECK / 250, .98f, DECK}; }
     int takeDrop(int& x, u8& color);             // sand that left the screen at the bottom: where, on the bottom screen
     float tilt() const { return lean; }

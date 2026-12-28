@@ -11,16 +11,16 @@ BASE = dict(face=0, skin=0, wrinkle=0, makeup=0, hair=33, hairc=1, flip=0, eye=2
             browys=3, browrot=6, browx=2, browy=10, nose=1, noses=4, nosey=9, mouth=23, mouthc=0, mouths=4, mouthys=3, mouthy=13, must=0, musts=4, musty=10,
             beard=0, beardc=0, glass=0, glassc=0, glasss=4, glassy=10, mole=0, moles=4, molex=2, moley=20, shirt=0, tall=64, wide=64)
 CAST = [
-    ('PADDLER', dict(face=5, hair=12, hairc=3, eye=4, skin=1, shirt=5, makeup=1, brow=0, browc=3, tall=46, wide=70)),
-    ('SWIMMER', dict(face=3, hair=33, hairc=0, eye=2, eyes=4, brow=12, browc=0, brows=4, nose=9, noses=5, mouth=12, mouths=5, skin=2, shirt=6, tall=72, wide=40)),
-    ('CHAMPION', dict(face=2, hair=31, hairc=0, eye=60, mouth=36, glass=4, glassc=2, skin=4, shirt=2, tall=74, wide=88)),
+    ('PADDLER', dict(face=5, hair=12, hairc=3, eye=4, skin=1, shirt=5, makeup=1, brow=0, browc=3, mouth=19, tall=46, wide=70)),
+    ('SWIMMER', dict(face=3, hair=33, hairc=0, eye=2, eyes=4, brow=12, browc=0, brows=4, nose=14, noses=4, mouth=15, mouths=5, skin=2, shirt=6, tall=72, wide=40)),
+    ('CHAMPION', dict(face=2, hair=31, hairc=0, eye=60, mouth=22, mouths=5, glass=3, glassc=2, skin=4, shirt=2, tall=74, wide=88)),
     ('NEW', dict()),
-    ('TILDA', dict(face=8, hair=18, hairc=4, eye=8, skin=3, shirt=7, wrinkle=1, brow=9, browc=4, glass=1, glassc=5, tall=30, wide=84, mouth=3)),
-    ('BRUNO', dict(face=10, hair=30, eye=6, skin=2, shirt=4, beard=2, beardc=1, must=2, musts=5, brow=1, browc=1, brows=5, tall=104, wide=112)),
-    ('IKE', dict(face=3, hair=2, hairc=7, eye=14, skin=5, shirt=1, mouth=12, tall=10, wide=36, eyes=5, eyex=3)),
-    ('ODA', dict(face=7, hair=50, hairc=2, eye=20, skin=1, shirt=8, beard=1, beardc=2, tall=64, wide=20, mouths=6)),
-    ('PETRA', dict(face=1, hair=60, hairc=5, eye=30, eyec=4, skin=0, shirt=6, makeup=1, mole=1, molex=12, moley=18, moles=6, tall=84, wide=60)),
-    ('GUS', dict(face=11, hair=90, hairc=4, eye=26, skin=3, shirt=10, must=4, musts=7, musty=11, beardc=4, glass=6, tall=52, wide=127)),
+    ('TILDA', dict(face=8, hair=18, hairc=4, eye=8, skin=3, shirt=7, wrinkle=1, brow=9, browc=4, glass=4, glassc=5, tall=30, wide=84, mouth=21)),
+    ('BRUNO', dict(face=10, hair=30, eye=17, skin=2, shirt=4, beard=3, beardc=1, must=2, musts=5, brow=1, browc=1, brows=5, tall=104, wide=112)),
+    ('IKE', dict(face=3, hair=2, hairc=7, eye=14, skin=5, shirt=1, mouth=14, tall=10, wide=36, eyes=5, eyex=3)),
+    ('ODA', dict(face=7, hair=50, hairc=2, eye=7, skin=1, shirt=8, beard=1, beardc=2, tall=64, wide=20, mouths=6)),
+    ('PETRA', dict(face=1, hair=60, hairc=5, eye=30, eyec=4, mouth=9, skin=0, shirt=6, makeup=1, mole=1, molex=12, moley=18, moles=6, tall=84, wide=60)),
+    ('GUS', dict(face=11, hair=90, hairc=4, eye=26, skin=3, shirt=10, must=1, musts=6, musty=11, beardc=4, glass=8, tall=52, wide=127)),
 ]
 
 

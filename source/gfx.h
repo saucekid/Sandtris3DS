@@ -22,6 +22,11 @@ struct Picture { C3D_Tex tex; const Tex3DS_SubTexture* sub = nullptr; Tex3DS_Tex
 bool load(Picture& p, const char* path);
 void patch(const Picture& p, float fx, float fy, float w, float h, float x, float y, float alpha, bool flip = false, bool dark = false);      // a piece of it, somewhere else; mirrored, or only its shadow
 void picture(const Picture& p, float x = 0, float y = 0, float alpha = 1);
+// A photograph of what is drawn on the lower screen, to be drawn again bent.
+struct Shot { C3D_Tex tex; C3D_RenderTarget* to = nullptr; };
+bool open(Shot& s);                       // room for one, in the graphics memory; false: there is none
+void shoot(Shot& s);                      // what follows goes into it, until bottom()
+void slice(const Shot& s, float fx, float fy, float fw, float h, float x, float y, float w, u32 color, float much);      // a strip of it, w wide instead of fw, tinted
 void drift(const Picture& p, float x, float y, float w, float h, float u, float v, u32 color);   // tiled, added as light
 void dapple(const Picture& p, float x, float wide, int n, const float* top, float low, float fade, float u, float v, u32 color);      // the same under a moving surface: n columns, each from its own top, coming in over fade pixels
 void tri(float x0, float y0, float x1, float y1, float x2, float y2, u32 color);
@@ -64,4 +69,8 @@ extern u16 swizX[512];
 extern u32 swizY[2][256];    // offset of a pixel: swizX[x] + swizY[wide][y]; wide is 1 for 512 pixel textures
 
 bool save(const char* path);             // both screens, for the self-test
+#ifdef SELFTEST
+extern u32 ground;                       // behind everything, if not 0
+void append(FILE* f, bool both);         // the same, one picture after another into one file
+#endif
 }

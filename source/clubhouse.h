@@ -47,6 +47,18 @@ public:
     bool changed = false;                         // your Mii has put something on or off
 private:
     bool side = false; int odd = 0; float roll = 0, down_ = 0, low = 0;      // down_: how far it is pulled up to see its end, and where that is going; it is pulled over the rail: 0 the front, 1 the back. Only for those who found something
+    // Turned over, it is tugged round by its lower edge: the twist runs up to the rope, goes too far, and comes back
+    static constexpr int ROWS = 108, ROW = 2;
+    float turn[ROWS] = {}, spin[ROWS] = {};       // how far round each row of it is, and how fast it goes
+    int wave = -1;                                // since the tug; -1: it hangs still
+    mutable bool aim = false, flat = false;       // both sides are to be photographed; it is being, without its sway
+    float shown = 1;                              // the frame round what is picked waits for the cloth
+    struct Grain { float x, y, vx, vy; u32 c; } grain[56] = {};
+    int grains = 0;
+    void flip();
+    void twist();
+    void twisted() const;
+    void front(float up) const;
     void face(float dy) const;
     void back(float dy) const;
     Corners frame;

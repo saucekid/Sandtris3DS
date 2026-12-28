@@ -7,6 +7,7 @@ bool init();                                      // false without the console's
 void quit();
 void frame();                                     // once a frame
 void play(Sfx s, float volume = 1, float pitch = 1, float pan = 0);     // pan -1 left .. 1 right
+void later(Sfx s, int frames, float volume = 1, float pitch = 1, float pan = 0);      // when what is heard now has had its moment
 void drone(Sfx loop, float level, float pitch = 1);      // the sound something big makes for as long as it does it; the same rule
 void pour(float level);                           // sand running through the grate, 0 none .. 1 a flood; say it every frame
 void song(Song s);                                // fades over; the same song goes on

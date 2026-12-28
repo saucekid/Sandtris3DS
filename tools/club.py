@@ -97,8 +97,8 @@ def motif(b, x, y):
         d, a = math.hypot(x, y), math.atan2(y, x)
         if d < 11: return W if (a / (2 * math.pi) * 5 + d * .19) % 5 % 1.67 < .8 and d > 2.6 else (110, 200, 226) if d > 2.6 else INK
     if b == 4: 
-        if (c := digits(x, y, '5', -9, -6, W)): return c
-        if 1.8 < x < 5.4 and -9 < y < 3 or 3 <= y < 10 and abs(x - 3.6) < (10 - y) * .86: return Y
+        if (c := digits(x, y, '10', -12, -6, W)): return c
+        if 4.8 < x < 8.2 and -8 < y < 3 or 3 <= y < 9 and abs(x - 6.5) < (9 - y) * .86: return Y
     if b == 5:
         if disc(x, y, -1, -1, 9) and not disc(x, y, 4, -4, 8): return Y
         if abs(x - 5) + abs(y + 4) < 3 or (abs(x - 5) < .8 or abs(y + 4) < .8) and abs(x - 5) + abs(y + 4) < 4.6: return W

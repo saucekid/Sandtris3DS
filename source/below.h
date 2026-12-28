@@ -25,7 +25,14 @@ public:
     void arrive() { lone = false; high = 190; fast = 0; }      // and now somebody lands on it
     Mii mii[2];
     bool init(const MiiParts& p);
-    void dress(int k, const MiiLook& l, int cap = -1, int eyes = -1, int suit = -1, int along = -1, int towel = -1) { mii[k].wear(-1, -1); mii[k].make(*parts, l); mii[k].wear(cap, eyes, suit, along, towel); }      // what it wears is fitted to its head
+#ifdef SELFTEST
+    static void cast(int k, MiiLook* l, int& cap, int& eyes, int& suit);        // `set pair 1`: him and her of the trailer; 2: the other way round
+#endif
+    void dress(int k, MiiLook l, int cap = -1, int eyes = -1, int suit = -1, int along = -1, int towel = -1) {
+#ifdef SELFTEST
+        cast(k, &l, cap, eyes, suit);
+#endif
+        mii[k].wear(-1, -1); mii[k].make(*parts, l); mii[k].wear(cap, eyes, suit, along, towel); }      // what it wears is fitted to its head
     void cast(int n);                             // one player, or two facing each other
     void update(bool running);                    // running: sand is on its way, so the valve turns
     void build() { pump.build(); for (int k = 0; k < who(); k++) mii[k].build(); }

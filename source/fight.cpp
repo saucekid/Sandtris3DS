@@ -683,7 +683,7 @@ void Fight::necks(const Boss& q, const Board& b) {
             if (s == 160 + k * 12) snd::play(SFX_CLANK, .7f, .9f + k * .06f, (k - 2) * .3f);
         }
         if (over) out = 1;
-        spray[k].go(on, .06f, .78f);
+        spray[k].go(over ? 0 : on, .06f, .78f);
         swell[k].go(fat, .07f, .82f);
         box[0].x = 0;
         water |= spray[k].x > .3f;
@@ -1029,7 +1029,7 @@ void Fight::lane(const Boss& q, const Board& b) {
         out = s > 130;
         if (s == 1) shutting = false;
     }
-    if (over) out = 1;
+    if (over) out = drives || pulls ? 0 : 1;                              // first out of the sand, then away
     leave.go(out, .022f, .81f);
     y -= 220 * leave.x;
     const bool held_ = stage == FIGHT && (drives || pulls);
@@ -1597,6 +1597,23 @@ void Fight::roller(const Boss& q, const Board& b) {
                 full = 1 - .5f * (q.t - sand::COMES) / 180.f;
                 lean = (q.back_ ? -1 : 1) * .16f;
                 if (on && q.t % 5 == 0) puff(TX + x + (q.back_ ? 9 : -9), TY + q.y - 6, (q.back_ ? 1 : -1) * (.3f + rnd(q.t) * .7f), -.7f - rnd(q.t * 3) * .9f, q.coat, 22);
+            } else if (q.second && q.t < q.touchAt() + 44) {              // off for another colour, and back: a place to aim at, and one short pull through the coat
+                const int u = q.t - q.touchAt();
+                const float top_ = surface(q.touchX);
+                x = stood; y = 13; k = .05f; full = .3f;
+                if (u < -72) { up_ = 0; k = .035f; }
+                else if (u < 0) {
+                    paintOf = (u8)q.second; full = 1; quarter = 1;
+                    x = q.touchX + 9 * std::sin(u * .3f) * (1 - smooth(-50, -26, u)); y = top_ - 32 - 9 * smooth(-22, -9, u); k = .10f;
+                    if (u > -6) y = top_ - 4, k = .24f;
+                    if (u == -60) snd::play(SFX_CREAK, .7f, 1.5f);
+                } else if (u < 20) {
+                    paintOf = (u8)q.second; quarter = 1; x = q.touchX; y = std::min(top_ + u, VISIBLE - NAP); k = .28f; full = 1 - u / 34.f; on = true;
+                    if (u == 0) {
+                        squeeze.v += .30f; tank->bump(1.4f); snd::play(SFX_PRESS, .8f, 1.05f); snd::play(SFX_SPLAT, .7f, 1.1f);
+                        for (int i = 0; i < 16; i++) { const float s_ = i & 1 ? 1 : -1; puff(TX + x + s_ * (6 + 4 * rnd(i)), TY + top_ + 2, s_ * (.4f + 1.4f * rnd(i * 3 + s)), -.5f - 1.6f * rnd(i * 5 + s), q.second, 26); }
+                    }
+                } else { quarter = 1 - smooth(20, 34, u); if (u == 20) snd::play(SFX_PEEL, .6f, 1.35f); }
             } else if (q.t <= q.dries()) {                                // it hangs under the hatch, out of the way, and waits for its coat to dry
                 x = stood; y = 13 + 1.5f * std::sin(t * 1.7f); k = .022f;
                 full = .5f - .4f * std::clamp(q.drying(), 0, 100) / 100.f;
@@ -1733,7 +1750,7 @@ void Fight::marks(const Boss& q, const std::function<void(int, int, u16)>& dot) 
     }
     if (!board || !coated) return;
     const bool act = stage == FIGHT && !over && q.phase == Boss::ACT;
-    if (act && q.t >= sand::COMES) for (int c = 0; c < W; c++) if (q.bare(c)) {      // a dashed line in the paint's colour: it belongs here
+    if (act && q.t >= sand::COMES) for (int c = 0; c < W; c++) if (q.bare(c) || q.touched(c)) {      // a dashed line in the paint's colour: it belongs here
         const int dry = q.drying();
         if (q.shut > 85 || (dry > 20 && q.t / (dry > 60 ? 6 : 12) % 2) || (c + q.t / 6) % 6 > 3) continue;
         const int r = q.surface(*board, c);
@@ -1768,11 +1785,13 @@ void Fight::marks(const Boss& q, const std::function<void(int, int, u16)>& dot) 
 // The coat, painted over the grains that are in it. Wet it is one smooth skin, thick at its lower edge; then plate after plate of it
 // goes dull, comes apart along its borders, curls up, and falls off (rules: core/crack.h).
 void Fight::enamel(int dry, const std::function<void(int, int, u16)>& dot) const {
-    static u16 ink[5][16];                                                // how dull, how light: 8 is the paint as it is
-    static int mixed = 0;
-    if (mixed != coated) {
-        mixed = coated;
-        const u16 own = kGrain[coated | 2 << 3];
+    static u16 inks[2][5][16];                                            // the coat and what it was touched up with; how dull, how light: 8 is the paint as it is
+    static int mixed[2] = {};
+    const int other = paints && paints->kind == ROLLER && paints->second ? paints->second : coated;
+    const auto& ink = inks[0];
+    for (int w = 0; w < 2; w++) if (const int c_ = w ? other : coated; mixed[w] != c_) {
+        mixed[w] = c_;
+        const u16 own = kGrain[c_ | 2 << 3];
         for (int d = 0; d < 5; d++) for (int l = 0; l < 16; l++) {
             u16 o = 1;
             for (int at : {1, 6, 11}) {
@@ -1781,7 +1800,7 @@ void Fight::enamel(int dry, const std::function<void(int, int, u16)>& dot) const
                 v = l < 8 ? v * (.22f + .78f * l / 8) : v + (31 - v) * (l - 8) / 8.2f;
                 o |= (u16)std::clamp((int)(v + .5f), 0, 31) << at;
             }
-            ink[d][l] = o;
+            inks[w][d][l] = o;
         }
     }
     // The nap of the roller: every column has a stroke of its own, long and uneven. 0 to 1.
@@ -1796,7 +1815,7 @@ void Fight::enamel(int dry, const std::function<void(int, int, u16)>& dot) const
     int run[6] = {};
     if (down_ && paints) for (int i = 0; i < 6; i++) if (const int age = paints->phase == Boss::ACT ? paints->laidFor() - i * 9 : 999; age > 0) run[i] = 3 + (int)((RUN[i].most - 3) * (1 - std::exp(-age / 120.f)));      // quick at first, and slower as it sets
     static s16 from_[W], to_[W];
-    auto mine = [&](int c, int r) { const u8 g = board->cell(c, RIM + r); return g & WET && (g & COLOR) == coated; };
+    auto mine = [&](int c, int r) { const u8 g = board->cell(c, RIM + r); return g & WET && ((g & COLOR) == coated || (g & COLOR) == other); };
     for (int c = 0; c < W; c++) { int r = 0; while (r < VISIBLE && !mine(c, r)) r++; from_[c] = r; int e = r; for (int k = r; k < VISIBLE && k < e + 40; k++) if (mine(c, k)) e = k + 1; to_[c] = e; }
     const int glint = (int)(t * 46) % 210 - 40;
     for (int c = 0; c < W; c++) {
@@ -1849,7 +1868,7 @@ void Fight::enamel(int dry, const std::function<void(int, int, u16)>& dot) const
             }
             const int gape = dry - q.when;
             if (gape > 0 && q.edge <= 1 + gape / 16) l = q.edge <= gape / 20 ? 2 : 4;
-            dot(c, r, ink[d][std::clamp(l, 0, 15)]);
+            dot(c, r, inks[(board->cell(c, RIM + r) & COLOR) != coated][d][std::clamp(l, 0, 15)]);
             k++;
         }
     }

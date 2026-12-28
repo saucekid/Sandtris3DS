@@ -91,6 +91,9 @@ void trim(Mesh& m, int v, int i) {
     m.nv = v; m.ni = i;
 }
 
+#ifdef SELFTEST
+int quarter = -1;
+#endif
 void camera(const C3D_Mtx& v, float fovY, float aspect, float n, float f, float eye, float focus, float lift) {
     if (!open) {
         open = true;
@@ -109,6 +112,9 @@ void camera(const C3D_Mtx& v, float fovY, float aspect, float n, float f, float 
     C3D_Mtx p;
     Mtx_PerspStereoTilt(&p, fovY, aspect, n, f, eye, focus, true);
     for (int k = 0; k < 4; k++) p.r[0].c[k] += lift * p.r[3].c[k];                     // the screens lie on their side: x is up
+#ifdef SELFTEST
+    if (quarter >= 0) for (int k = 0; k < 4; k++) { p.r[0].c[k] = 2 * p.r[0].c[k] + (quarter & 2 ? 1 : -1) * p.r[3].c[k]; p.r[1].c[k] = 2 * p.r[1].c[k] + (quarter & 1 ? 1 : -1) * p.r[3].c[k]; }
+#endif
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uProj, &p);
 }
 void flat(float down) {

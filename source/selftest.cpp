@@ -60,6 +60,7 @@ void frame() {
     done = true;
     if (FILE* f = open("done.txt", "w")) { std::fputs("done\n", f); std::fclose(f); }
 }
+void stop() { if (done) return; done = true; if (FILE* f = open("done.txt", "w")) { std::fputs("done\n", f); std::fclose(f); } }
 u32 down() { return on && !done ? kDown : ::hidKeysDown() | kDown; }          // a script is not disturbed by somebody typing
 u32 held() { return on && !done ? kHeld : ::hidKeysHeld() | kHeld; }
 bool touch(touchPosition& t) { if (touching) { t = spot; return true; } if (on && !done) return false; hidTouchRead(&t); return ::hidKeysHeld() & KEY_TOUCH; }

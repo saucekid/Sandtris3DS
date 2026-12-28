@@ -43,7 +43,8 @@ bool init() {
 
 void quit() { C2D_Fini(); C3D_Fini(); gfxExit(); }
 
-void beginFrame() { C2D_TextBufClear(words); C3D_FrameBegin(C3D_FRAME_SYNCDRAW); C2D_TargetClear(topT[0], test::value("logo", 0) == 1 ? 0xFF000000 : test::value("logo", 0) == 2 ? 0xFFFFFFFF : INK); C2D_TargetClear(botT, INK); }
+u32 ground;
+void beginFrame() { C2D_TextBufClear(words); C3D_FrameBegin(C3D_FRAME_SYNCDRAW); C2D_TargetClear(topT[0], test::value("logo", 0) == 1 ? 0xFF000000 : test::value("logo", 0) == 2 ? 0xFFFFFFFF : test::value("bare", 0) ? 0xFFFF00FF : ground ? ground : INK); C2D_TargetClear(botT, INK); }
 void endFrame() { C3D_FrameEnd(0); }
 float slider() { const int t = test::value("depth", -1); return t < 0 ? osGet3DSliderState() : t / 100.f; }
 int eyes() { return slider() > 0.02f ? 2 : 1; }
@@ -92,6 +93,21 @@ void patch(const Picture& p, float fx, float fy, float w, float h, float x, floa
     C2D_ImageTint t;
     if (dark) C2D_PlainImageTint(&t, (u32)(alpha * 255) << 24 | 0x281400, 1); else C2D_AlphaImageTint(&t, alpha);
     C2D_DrawImageAt({const_cast<C3D_Tex*>(&p.tex), &s}, x + eyeShift * depth, y, Z, &t);
+}
+bool open(Shot& s) {
+    if (s.to) return true;
+    if (!C3D_TexInitVRAM(&s.tex, 512, 256, GPU_RGBA5551)) return false;
+    C3D_TexSetFilter(&s.tex, GPU_NEAREST, GPU_NEAREST);
+    s.to = C3D_RenderTargetCreateFromTex(&s.tex, GPU_TEXFACE_2D, 0, -1);
+    if (!s.to) C3D_TexDelete(&s.tex);
+    return s.to;
+}
+void shoot(Shot& s) { C2D_Flush(); C2D_TargetClear(s.to, 0); C2D_SceneBegin(s.to); }
+void slice(const Shot& s, float fx, float fy, float fw, float h, float x, float y, float w, u32 color, float much) {
+    const Tex3DS_SubTexture q = {(u16)fw, (u16)h, fx / 512, 1 - fy / 256, (fx + fw) / 512, 1 - (fy + h) / 256};
+    C2D_ImageTint t;
+    C2D_PlainImageTint(&t, color, much);
+    C2D_DrawImageAt({const_cast<C3D_Tex*>(&s.tex), &q}, x, y, Z, &t, w / fw, 1);
 }
 void drift(const Picture& p, float x, float y, float w, float h, float u, float v, u32 color) {
     C3D_Tex* tex = const_cast<C3D_Tex*>(&p.tex);
@@ -255,6 +271,21 @@ void canvas(const Canvas& c, float x, float y, float scale) { sane("canvas", {x,
     C2D_DrawImageAt({const_cast<C3D_Tex*>(&c.tex), &s}, x + eyeShift * depth, y, Z, nullptr, scale, scale);
 }
 
+#ifdef SELFTEST
+void append(FILE* f, bool both) {
+    static u8* pool[6]; static int turn;                                        // the emulator remembers what it last wrote to a place
+    for (int k = 0; k < (both ? 2 : 1); k++) {
+        C3D_RenderTarget* t = k ? botT : topT[0];
+        const u16 w = t->frameBuf.width, h = t->frameBuf.height; const u32 n = w * h * 3;
+        u8*& b = pool[turn = (turn + 1) % 6];
+        if (!b) b = (u8*)linearAlloc(400 * 240 * 3);
+        std::memset(b, 0, n); GSPGPU_FlushDataCache(b, n);
+        C3D_SyncDisplayTransfer((u32*)t->frameBuf.colorBuf, GX_BUFFER_DIM(w, h), (u32*)b, GX_BUFFER_DIM(w, h), GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8));
+        GSPGPU_InvalidateDataCache(b, n);
+        std::fwrite(b, 1, n, f);
+    }
+}
+#endif
 bool save(const char* path) {
     FILE* f = std::fopen(path, "wb");
     if (!f) return false;

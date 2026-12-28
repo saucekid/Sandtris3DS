@@ -6,6 +6,7 @@
 #include "clubhouse.h"
 #include "selftest.h"
 #include "stick.h"
+#include <vector>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -24,8 +25,37 @@ void commas(char* out, int v) {
 }
 }
 
+// The toys, for as long as they are at work. The plug and the net have a sound as long as what they do; over it, every stretch of
+// the tank where the net has caught something is a note further up, on the side where it is, as loud as the catch.
+static u32 busy = 0;                               // until when one of them has the floor, in ticks
+static void toys(const Board& b) {
+    static const float scale[10] = {1, 1.125f, 1.25f, 1.5f, 1.6667f, 2, 2.25f, 2.5f, 3, 3.3333f};
+    static int lay = 0, work = 0, left = 0, step = 0; static s32 had = 0; static u32 at = 0;
+    if (b.ticks < at || b.ticks < 2) lay = b.ntoys, work = left = 0, busy = 0;
+    else if (b.ticks == at) return;
+    at = b.ticks;
+    if (b.ntoys > lay) snd::play(SFX_BOB, 1, b.toys[b.ntoys - 1].kind == PLUG ? .9f : b.toys[b.ntoys - 1].kind == NET ? 1 : 1.12f, (b.toys[b.ntoys - 1].x - W / 2) / 160.f);
+    lay = b.ntoys;
+    if (b.workT && (b.work != work || b.workT > left)) {
+        snd::play(b.work == PLUG ? SFX_PLUG : SFX_NET);
+        snd::duck(b.work == PLUG ? 110 : 70);
+        busy = b.ticks + (b.work == PLUG ? 104 : 92);
+        step = 0; had = b.work == NET ? b.by[b.workColor] : 0;
+    }
+    if (b.work == NET && b.workT < SWEEP && b.workT % 4 == 0) {
+        const int got = b.by[b.workColor] - had, x = (SWEEP - b.workT) * W / SWEEP;
+        had = b.by[b.workColor];
+        if (got > 0) snd::play(SFX_BEAD, std::min(1.f, .42f + got / 260.f), scale[std::min(step++, 9)], (x - W / 2) / 90.f);
+    }
+    work = b.workT ? b.work : 0; left = b.workT;
+}
+
 void cue(const Board& b, bool rival) {
     static const float up[7] = {1, 1.125f, 1.25f, 1.5f, 1.6667f, 2, 2.25f};       // the same five notes as the music
+    if (!rival) toys(b);
+    auto has = [&](Ev e) { for (int i = 0; i < b.nevents; i++) if (b.events[i].type == e) return true; return false; };
+    const bool clears = has(Ev::Clear), bare = has(Ev::Bare), won = has(Ev::ToyWon);     // what comes in one moment is heard one after the other
+    int prizes = 0;
     for (int i = 0; i < b.nevents; i++) {
         const Event& e = b.events[i];
         const float side = rival ? .55f : (e.x - W / 2) / 160.f;
@@ -40,13 +70,13 @@ void cue(const Board& b, bool rival) {
         case Ev::Move: snd::play(SFX_MOVE, .9f, 1, side); break;
         case Ev::Rotate: snd::play(SFX_TURN, .9f, e.a > 0 ? 1.06f : .94f, side); break;
         case Ev::Land: snd::play(SFX_LAND, 1, 1, side); break;
-        case Ev::Slam: snd::play(SFX_SLAM, 1, 1, side); break;
+        case Ev::Slam: snd::play(SFX_SLAM, clears ? .75f : 1, 1, side); break;
         case Ev::Hold: snd::play(SFX_HOLD); break;
-        case Ev::Clear: snd::play(SFX_CLEAR, 1, up[std::min<int>(e.b - 1, 6)]); snd::duck(34); break;
-        case Ev::LevelUp: snd::play(SFX_DEEPER, .9f); snd::duck(70); break;
+        case Ev::Clear: snd::play(SFX_CLEAR, 1, up[std::min<int>(e.b - 1, 6)]); snd::duck(34); busy = std::max(busy, b.ticks + 28); break;
+        case Ev::LevelUp: snd::later(SFX_DEEPER, std::max<int>(bare ? 78 : won ? 40 : 1, busy > b.ticks ? busy - b.ticks : 0), bare ? .6f : .9f); snd::duck(bare ? 150 : 70); break;
         case Ev::PourStart: snd::play(SFX_SPLAT, 1, 1, side); break;
         case Ev::PourBlocked: snd::play(SFX_BLOCK, .9f, 1, side); break;
-        case Ev::ToyWon: snd::play(SFX_TOY, 1, 1, side); if (e.a == PLUG) snd::play(SFX_POUR, .7f, .8f); if (e.a == NET) snd::play(SFX_SPLAT, .5f, 1.3f); break;
+        case Ev::ToyWon: snd::later(SFX_TOY, 1 + 9 * prizes, bare ? .7f : 1, prizes ? 1.125f : 1, side); prizes++; if (e.a == DYE) snd::play(SFX_DYE); break;
         case Ev::Bare: snd::play(SFX_BARE); snd::duck(150); break;
         case Ev::Dry: snd::play(SFX_DRY, .8f); break;
         default: break;
@@ -135,8 +165,15 @@ void Play::start(u32 seed, Mode m) {
     else if (m == ENDLESS) b.base = START, b.ramp = SWIM;
     else b.ramp = 62;                                         // a long swim gets faster gently; three minutes do not have the time
 #ifdef SELFTEST
+    if (fighting) foe.hits = test::value("struck", 0);                   // it has been hit so often already
     if (const int k = test::value("gift", 0)) b.next[0].toy = (u8)k;     // the first piece carries one
     if (const int n = test::value("layers", 0)) for (int x = 0; x < W; x++) for (int y = H - n; y < H; y++) b.put(x, y, (u8)(1 + ((H - 1 - y) / 16 + (x < 8 ? 2 : 0)) % 4));      // from wall to wall, not quite joined
+    if (const int k = test::value("game", 0)) if (FILE* f = std::fopen("sdmc:/sandtris/boards.bin", "rb")) {      // the sand of a real game, out of a file
+        std::vector<u8> q(W * H);
+        std::fseek(f, (k - 1) * W * H, SEEK_SET);
+        if (std::fread(q.data(), 1, q.size(), f) == q.size()) for (int i = 0; i < W * H; i++) if (q[i]) b.put(i % W, i / W, q[i]);
+        std::fclose(f);
+    }
     if (const int k = test::value("hill", 0)) for (int x = 0; x < W; x++) {      // uneven ground: 1 low, 2 a slope, 3 a peak beside a valley, 4 high
         const int n = k == 1 ? 46 : k == 2 ? 30 + x * 9 / 10 : k == 3 ? std::max(44, 150 - std::abs(x - 46) * 3 / 2) : 178 - x / 6;
         for (int y = H - n; y < H; y++) b.put(x, y, (u8)((1 + ((H - 1 - y) / 16 + (x < 8 ? 2 : 0)) % 4) | Board::shadeAt(x, y) << 3));
@@ -217,7 +254,7 @@ void Play::end() {
     deepest();
     if (!fixed()) snd::play(mode == TIMED && !b.over ? SFX_WHISTLE : SFX_OVER);
     snd::song(SONG_NONE);
-    if (fighting) { foe.upright(b); tank.upside = false; }
+    if (fighting) { if (!fixed()) foe.lose(b); else foe.upright(b); tank.upside = false; }
     if (mode == REPAIR) {
         if (fixed()) { record = !(save.fixed & 1 << which); save.fixed |= (u16)(1 << which); }
     } else {
@@ -416,7 +453,7 @@ void Play::update(u32 down, u32 held) {
         } else if (fighting) {
 #ifdef SELFTEST
             static int did = 0;                                       // straight to an attack, a hit or the end
-            bool struck = false;
+            bool struck = false, split = false;
             if (const int k = test::value("foe", 0); k != did && fight.ready()) {
                 did = k;
                 if (test::value("plant", 0)) foe.dig = true;
@@ -432,6 +469,7 @@ void Play::update(u32 down, u32 held) {
                 }
                 if (k % 10 == 5) foe.primed = true, foe.phase = Boss::AWAY, foe.t = 1, foe.len = 1;
                 if (k % 10 == 6) foe.mark = 1;
+                if (k % 10 == 8) split = true;
                 if (k % 10 == 3) foe.hits = 3, foe.phase = Boss::LAST, foe.t = 0;
             }
 #endif
@@ -440,6 +478,7 @@ void Play::update(u32 down, u32 held) {
             game.hits += std::max(0, foe.hits - hits);
 #ifdef SELFTEST
             foe.hit |= struck;
+            if (split) foe.cracks = 1, foe.cracked = true, foe.brokeX = W / 2, foe.brokeY = foe.floe[0].y0 - RIM;
 #endif
             if (mode == ENDLESS) b.wait(foe.stays(b));                  // who is at it may finish the job: until then the next depth is only just not reached
             tank.upside = foe.upside;
@@ -486,6 +525,7 @@ void Play::update(u32 down, u32 held) {
     } else {
         // the plug is pulled: the whole board sinks through the grate, and the empty tank shows how it went
         ended++;
+        if (fighting && !fixed()) { if (ended <= 50) foe.ebb(b); else b.sift(); }
         if (fighting) fight.update(foe, b, true);
         if (ended == 20) { b.pieceLive = false; if (!b.over) b.over = true; }
         if (ended > 50 && ended < 170) {

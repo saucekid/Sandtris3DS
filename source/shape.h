@@ -11,8 +11,9 @@ struct Builder {
         if (!m.v) return;
         V3 side = {1, 0, 0};
         const int base = v;
+        const bool ring = n > 3 && len(p[n - 1] - p[0]) < .01f;                    // its ends meet: there it runs on in the same direction, or it would show a crack
         for (int j = 0; j < n; j++) {
-            const V3 dir = norm(p[std::min(j + 1, n - 1)] - p[std::max(j - 1, 0)]);
+            const V3 dir = ring && (!j || j == n - 1) ? norm(p[1] - p[n - 2]) : norm(p[std::min(j + 1, n - 1)] - p[std::max(j - 1, 0)]);
             const V3 out = norm(j ? side - dir * dot(side, dir) : std::fabs(dir.x) > .9f ? cross(dir, {0, 0, 1}) : V3{1, 0, 0} - dir * dir.x);
             const V3 back = cross(dir, out);
             side = out;

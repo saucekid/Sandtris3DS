@@ -78,7 +78,11 @@ little late; your own board never waits.
 - **Buckets** take effect on a tick the *receiver* chooses and reports, so both consoles agree on it whatever the lag.
 - **Checks:** every 120 ticks a hash of the board goes along. If it does not match, the owner sends a snapshot. This has
   not happened in any test; the counter is in the self-test's log as `repairs`.
+- **The end:** whoever hears that the other tank is full while still playing has won, and says so at once. Until 1.2.6 the match went on
+  until the slower console had played up to the same tick, which could take half a minute. The answer is a `DEAD` with the highest
+  number there is, which 1.2.6 understands too, so `PROTOCOL` stayed the same.
 - **Both full at nearly the same time:** the lower tick number loses. Both consoles work that out alike.
+- **Leaving after the end:** whoever fills up and walks out has still lost. The result stays up for five seconds before "THEY LEFT".
 - **Silence:** "WAITING" shows after 1.5 seconds, and the match ends when the other side stays quiet. Leaving is announced, so
   the other player is told at once.
 - **The room's rules:** buckets and toys can be NONE, SOME or MANY. MANY buckets: every drain throws at least one, a big one two

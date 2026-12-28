@@ -67,14 +67,15 @@ void hat(int k, const Head& h, Made& out) {
         const float fy = (y - Y) / R.y, fw = w * grow;
         out.edge = std::atan2(fw, fy); out.room = std::sqrt(fy * fy + fw * fw) * .965f;
     };
-    if (k == JELLYFISH) out.edge = 1.26f, out.room = 1.14f;
+    if (k == JELLYFISH) out.edge = 1.26f, out.room = 1.07f;
     if (k == DIVER) out.edge = 3.2f, out.room = 1.16f;
     auto band = [&](float front, float back, float thick, u32 c, V3* keep = nullptr) {              // tight round the hair
-        V3 p[25]; float r[25], far[25], even[25];
-        for (int q = 0; q <= 24; q++) { const float a = 2 * PI * q / 24, th = back + (front - back) * (.5f + .5f * std::cos(a)); p[q] = norm({R.x * std::sin(th) * std::sin(a), R.y * std::cos(th), R.z * std::sin(th) * std::cos(a)}); far[q] = h.reach(p[q]) + thick * .6f; r[q] = thick; }
+        V3 p[26]; float r[26], far[25], even[25];                                               // it starts at the back and laps over itself: no ends to be seen
+        for (int q = 0; q <= 24; q++) { const float a = 2 * PI * q / 24 + PI, th = back + (front - back) * (.5f + .5f * std::cos(a)); p[q] = norm({R.x * std::sin(th) * std::sin(a), R.y * std::cos(th), R.z * std::sin(th) * std::cos(a)}); far[q] = h.reach(p[q]) + thick * .6f; r[q] = thick; }
         for (int n = 0; n < 3; n++) { for (int q = 0; q < 25; q++) even[q] = std::max(far[q], (far[(q + 23) % 24] + far[(q + 1) % 24]) * .5f); std::copy(even, even + 25, far); }
         for (int q = 0; q < 25; q++) p[q] = V3{0, Y, 0} + p[q] * far[q];
-        b.tube(p, r, 25, 6, c);
+        p[25] = p[1]; r[25] = r[1];
+        b.tube(p, r, 26, 6, c);
         if (keep) std::copy(p, p + 25, keep);
     };
     float crest = 0;                                                                            // of the hair, beside the middle: that is where the points of a head meet
@@ -171,7 +172,7 @@ void hat(int k, const Head& h, Made& out) {
         for (int under = 0; under < 2; under++) {
             const int base = b.v;
             for (int q = 0; q <= 16; q++) {
-                const float a = (q / 16.f - .5f) * 2.7f, at = (a / (2 * PI) + 1) * 24;
+                const float a = (q / 16.f - .5f) * 2.7f, at = (a / (2 * PI) + .5f) * 24;
                 const int n = (int)at; const V3 in = mix(p[n % 24], p[(n + 1) % 24], at - n), d = {std::sin(a), 0, std::cos(a)};
                 const float reach = 21 * std::pow(std::max(0.f, std::cos(a * 1.12f)), .55f);
                 for (int e = 0; e < 3; e++) { const float u = e / 2.f; b.m.v[b.v++] = {in + d * (reach * u) + V3{0, -1 - 5.5f * u * u - under * .9f, 0}, norm(V3{d.x * .25f, under ? -1.f : 1.f, d.z * .25f}), .5f, .5f, under ? 0xFF20309C : e == 2 ? blend(RED, WHITE, .25f) : RED}; }
@@ -181,33 +182,40 @@ void hat(int k, const Head& h, Made& out) {
         break; }
     case BOAT: {                                                                                // folded from a page of the pool's paper
         float y, x, z; seat(.43f, y, x, z); x *= 1.04f; z *= 1.04f;
-        constexpr int N = 24;
+        constexpr int N = 40;
+        auto clear = [&](V3 p, float room) {                                                                // a head is round and a fold is flat: the paper bulges where the head would come through
+            const V3 d = p - V3{0, Y, 0}; const float l = len(d); const V3 e = d * (1 / l);
+            const float hair = out.room / std::sqrt(e.x * e.x / (R.x * R.x) + e.y * e.y / (R.y * R.y) + e.z * e.z / (R.z * R.z));
+            return V3{0, Y, 0} + e * std::max(l, std::max(hair, h.skin(e) + .7f) + room);
+        };
         for (int part = 0; part < 2; part++) {                                                  // the crown, and the brim turned up round it
-            const int base = b.v;
+            const int base = b.v, rows = part ? 3 : 9;
             for (int q = 0; q <= N; q++) {
                 const float a = 2 * PI * q / N, s = std::sin(a), c = std::cos(a), side = std::fabs(s), long_ = 1 + .16f * side * side * side;
-                const V3 foot = {x * s * long_, y, z * c}, top = part ? V3{x * s * (long_ + .13f) , y + 9 + 9 * side * side, z * c * 1.10f} : V3{x * s * .92f, y + 4 + 38 * (1 - side), z * c * .03f};
+                const V3 foot = {x * s * long_, y, z * c}, top = part ? V3{x * s * (long_ + .15f) , y + 9 + 9 * side * side, z * c * 1.10f} : V3{x * s * .92f, y + 4 + 38 * (1 - side), 0};
                 const V3 n = norm({s * .5f, part ? -.1f : .45f, c >= 0 ? 1.f : -1.f});
                 const float u = .5f + s * .48f * (c >= 0 ? 1 : -1);
-                b.m.v[b.v++] = {foot, n, u, part ? 0 : .30f, WHITE};
-                b.m.v[b.v++] = {top, n, u, part ? .22f : 1 - .6f * side, part ? WHITE : 0xFFE4ECEC};
+                for (int r = 0; r < rows; r++) {
+                    const float t = r / (rows - 1.f), v0 = part ? 0 : .30f, v1 = part ? .22f : 1 - .6f * side; const V3 p = foot + (top - foot) * t;
+                    b.m.v[b.v++] = {clear(p, part ? 3.6f - 1.2f * t : 2.0f), n, u, v0 + (v1 - v0) * t, !part && r == rows - 1 ? 0xFFE4ECEC : WHITE};
+                }
             }
-            for (int q = 0; q < N; q++) for (int e : {0, 1, 2, 1, 3, 2}) b.m.i[b.i++] = (u16)(base + q * 2 + e);
+            for (int q = 0; q < N; q++) for (int r = 0; r + 1 < rows; r++) for (int e : {0, 1, rows, 1, rows + 1, rows}) b.m.i[b.i++] = (u16)(base + q * rows + r + e);
         }
         out.print = true;
         break; }
     case PARASOL: {
-        band(1.02f, 1.36f, 2.2f, WHITE);
+        V3 ring_[25]; band(1.02f, 1.36f, 2.2f, WHITE, ring_);
         float top = 0;                                                                          // straight up is where the points of a head meet: ask beside it
         for (int q = 0; q < 8; q++) { const V3 d = norm({.16f * std::sin(q * .785f + .2f), 1, .16f * std::cos(q * .785f + .2f)}); top = std::max(top, Y + h.reach(d)); }
-        for (int s = -1; s <= 1; s += 2) { const V3 d = norm({s * .82f, .60f, 0}), a = V3{0, Y, 0} + d * (h.reach(d) + 1); const V3 p[3] = {a, {s * 10.f, top + 2, 0}, {0, top + 6, 0}}; const float r[3] = {1.4f, 1.4f, 1.2f}; b.tube(p, r, 3, 6, WHITE); }
+        for (int s = -1; s <= 1; s += 2) { V3 p[7] = {ring_[s > 0 ? 18 : 6]}; float r[7] = {1.5f}; for (int q = 1; q < 5; q++) { const float g = 1.19f - q * .22f; const V3 d = norm({s * std::sin(g) * R.x, std::cos(g) * R.y, 0}); p[q] = V3{0, Y, 0} + d * (h.reach(d) + 1.2f); r[q] = 1.4f; } p[5] = {s * 7.f, top + 2.5f, 0}; p[6] = {0, top + 6, 0}; r[5] = 1.4f; r[6] = 1.2f; b.tube(p, r, 7, 6, WHITE); }
         const V3 p[2] = {{0, top - 1, 0}, {0, top + 23, 0}}; const float r[2] = {1.5f, 1.5f}; b.tube(p, r, 2, 6, STEEL);
         static const u32 panel[8] = {RED, WHITE, YELLOW, WHITE, BLUE, WHITE, GREEN, WHITE};
-        for (int s = 0; s < 8; s++) {
+        for (int s = 0; s < 8; s++) for (int in = 0; in < 2; in++) {                            // the cloth, and its inner side in its own shade
             const int base = o.v;
             for (int c = 0; c < 4; c++) for (int j = 0; j < 5; j++) {
                 const float a = (s + c / 3.f) * PI / 4, u = j / 4.f, belly = std::sin(c / 3.f * PI), rad = 45 * u * (1 - .05f * belly * u);
-                o.m.v[o.v++] = {{rad * std::sin(a), 17 * (1 - u * u) - 1.8f * (1 - belly) * u * u * u, rad * std::cos(a)}, norm({std::sin(a) * u * .9f, 1, std::cos(a) * u * .9f}), .5f, .5f, j == 4 ? blend(panel[s], 0xFF503010, .16f) : panel[s]};
+                o.m.v[o.v++] = {{rad * std::sin(a), 17 * (1 - u * u) - 1.8f * (1 - belly) * u * u * u - in * .7f, rad * std::cos(a)}, norm(V3{std::sin(a) * u * .9f, 1, std::cos(a) * u * .9f} * (in ? -1.f : 1.f)), .5f, .5f, in ? blend(panel[s], 0xFF503010, .30f) : j == 4 ? blend(panel[s], 0xFF503010, .16f) : panel[s]};
             }
             for (int c = 0; c < 3; c++) for (int j = 0; j < 4; j++) { const int a = base + c * 5 + j; for (int e : {a, a + 1, a + 5, a + 1, a + 6, a + 5}) o.m.i[o.i++] = (u16)e; }
         }
@@ -215,18 +223,18 @@ void hat(int k, const Head& h, Made& out) {
         out.pivot = {0, top + 6, 0}; out.way = Made::TURN;
         break; }
     case CONE: {
-        float y, x, z; seat(.60f, y, x, z); x = std::max(R.x * .96f, x * 1.14f);
+        float y, x, z; seat(.60f, y, x, z); x = std::max(R.x * .96f, x * 1.14f); y += 2.5f; out.edge -= .10f;      // it leans, and its low side stays clear of the hair
         b.box({0, y + 1, 0}, {x * 1.10f, 2.4f, x * 1.10f}, 2.2f, 0xFF1E5EE8);
         static const float p[][2] = {{.88f, 2}, {.80f, 5}, {.66f, 17}, {.66f, 17}, {.52f, 28}, {.52f, 28}, {.42f, 36}, {.42f, 36}, {.32f, 44}, {.32f, 44}, {.19f, 54}, {.16f, 55.5f}, {.10f, 55.5f}, {.08f, 50}};
         lathe(b, {0, y, 0}, x, x, p, 14, 20, [](int j, float) { return j == 3 || j == 4 || j == 7 || j == 8 ? WHITE : j > 12 ? 0xFF1A3C8A : ORANGE; });
-        const float c = std::cos(.13f), s = std::sin(.13f);                                     // it never sits quite straight
+        const float c = std::cos(.10f), s = std::sin(.10f);                                     // it never sits quite straight
         for (int q = 0; q < b.v; q++) { Vert& e = v[q]; const V3 a = e.p - V3{0, y, 0}, n = e.n; e.p = {a.x * c - a.y * s, y + a.x * s + a.y * c, a.z}; e.n = {n.x * c - n.y * s, n.x * s + n.y * c, n.z}; }
         break; }
     case JELLYFISH: {
         constexpr int N = 32, M = 9;
         for (int in = 1; in < 5; in++) {                                                        // the four rings inside show through
             const float a = in * PI / 2 + PI / 4; V3 p[10]; float r[10];
-            for (int q = 0; q < 10; q++) { const float g = a + PI + (q / 9.f - .5f) * 4.6f, th = .50f; p[q] = V3{0, Y, 0} + V3{R.x * (std::sin(th) * std::sin(a) + .24f * std::sin(g)), R.y * 1.13f * std::cos(th) - 1.5f, R.z * (std::sin(th) * std::cos(a) + .24f * std::cos(g))}; r[q] = 2.2f; }
+            for (int q = 0; q < 10; q++) { const float g = a + PI + (q / 9.f - .5f) * 4.6f, th = .50f; const V3 e = norm({std::sin(th) * std::sin(a) + .24f * std::sin(g), std::cos(th), std::sin(th) * std::cos(a) + .24f * std::cos(g)}), on = {e.x * R.x, e.y * R.y, e.z * R.z}; p[q] = V3{0, Y, 0} + on * std::max(1.165f, (h.skin(norm(on)) + 2.6f) / len(on)); r[q] = 1.9f; }
             b.tube(p, r, 10, 6, 0xFF9A5CFF);
         }
         for (int j = 0; j <= M; j++) for (int q = 0; q < N; q++) {
@@ -285,7 +293,7 @@ void hat(int k, const Head& h, Made& out) {
         const V3 s[2] = {{0, y + 34, -2}, {0, y + 58, -2}}; const float r[2] = {.9f, .8f}; b.tube(s, r, 2, 5, WHITE);
         for (int q = 0; q < 5; q++) {                                                           // the flag
             const float a = q / 5.f, d = (q + 1) / 5.f; auto wave = [](float u) { return 1.6f * std::sin(u * 5) * u; };
-            quad(o, {a * 17, 6 - 5.5f * a, wave(a)}, {a * 17, -6 + 5.5f * a, wave(a)}, {d * 17, 6 - 5.5f * d, wave(d)}, {d * 17, -6 + 5.5f * d, wave(d)}, RED, {0, .3f, 1});
+            for (int g : {1, -1}) quad(o, {a * 17, 6 - 5.5f * a, wave(a) + g * .3f}, {a * 17, -6 + 5.5f * a, wave(a) + g * .3f}, {d * 17, 6 - 5.5f * d, wave(d) + g * .3f}, {d * 17, -6 + 5.5f * d, wave(d) + g * .3f}, RED, {0, .3f, (float)g});
         }
         out.pivot = {0, y + 51, -2}; out.way = Made::TURN; out.grain = true;
         break; }
@@ -335,7 +343,7 @@ u32 page(int x, int y) {                              // 64 x 64, y from the top
     if (y < 8) return blend(WHITE, 0xFF705030, n);
     if (y >= 10 && y < 15 && x > 6 && x < 58 && noise(x / 3, 5) > .2f) return 0xFF4048D8;
     if (y > 20 && y < 36 && x > 34 && x < 58) return blend(0xFFA08868, WHITE, noise(x / 3, y / 3) * .6f);
-    if (y > 18 && y < 62 && y % 4 < 2 && x > 4 && x < 60 && x % 28 > 2 && noise(x / 2, y / 4) > .22f) return 0xFFA49A8C;
+    if (y > 18 && y < 62 && y % 6 < 3 && x > 4 && x < 60 && x % 28 > 3 && noise(x / 4, y / 6) > .18f) return 0xFFC0B8AC;      // broad and pale: finer lines flicker on a small screen
     return blend(WHITE, 0xFF705030, n);
 }
 u32 sandy(int x, int y) { return blend(0xFFFFFFFF, 0xFF202830, noise(x, y) > .82f ? .22f : noise(x, y) * .12f); }

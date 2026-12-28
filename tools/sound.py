@@ -5,7 +5,7 @@ guitar, an upright bass, a wooden flute and whatever can be hit. Rewards are pla
 in D, so a chain of clears plays along with the music. Nothing repeats exactly: what is heard often has several takes.
 Method after the MIT licensed skill github.com/owoevan-dev/sfx-skill (transient, body, low, tail; one shared space;
 frequent sounds plain and quiet). None of its code is used.
-Usage: sound.py [fx]   writes romfs/sfx.bin, romfs/*.ima, source/sounds.h, meta/banner.wav and build/audio for listening
+Usage: sound.py [fx|old]   writes romfs/sfx.bin, romfs/*.ima, source/sounds.h, meta/banner.wav and build/audio for listening
 """
 import glob
 import os
@@ -267,12 +267,13 @@ def beep(f, sec):                                         # the electric starter
     return horn(x * np.minimum(1, np.minimum(t / .003, (sec - t) / .012)), int(f))
 
 
-def sfx_count(i):
-    return hall(.5 * beep(hz('D5'), .10), .15)[:int(.7 * SR)]
+def sfx_count(i):                                         # three, two, one: the three drips the theme starts with
+    return hall(mix((0, .55, bubble(880, .11, .12)), (.002, .42, string(hz('A4'), .34, 1245, pos=.13)), (0, .34, flute([(0, hz('A4'))], .16, 1246)), (0, .30, struck(.10, 420, WOOD, 1247, .016, .5))), .17)[:int(.9 * SR)]
 
 
-def sfx_go(i):
-    return hall(mix((0, .5, beep(hz('A5'), .38)), (0, .5, soft(thump(200, 60, .25), 2)), (.05, .3, clap(1250, 5))), .17)[:int(1.2 * SR)]
+def sfx_go(i):                                            # and the leap it makes after them, with everybody in it
+    return hall(mix((0, .40, string(hz('A5'), .5, 1250, pos=.13)), (0, .44, flute([(0, hz('A5'))], .50, 1251)), *strum(('D3', 'A3', 'D4', 'F#4', 'D5'), 1.1, 1252, .010, .32), (.004, .65, upright(hz('D2'), .8, 1258)),
+                    (0, .5, clap(1259, 5)), (0, .5, board(1260, 1.2))), .18)[:int(1.5 * SR)]
 
 
 def sfx_whistle(i):                                       # the attendant's whistle: a pea rattling in a small chamber, blown twice by somebody
@@ -318,8 +319,10 @@ def sfx_back(i):
     return mix((0, .7, struck(.14, 350, WOOD, 1350, .022, .5)), (.05, .4, struck(.10, 300, WOOD, 1351, .016, .4)), (.012, .36, string(hz('A4'), .22, 1352, pos=.14)))
 
 
-def sfx_no(i):                                            # a kickboard, twice, with the flat of the hand
-    return mix((0, .8, soft(thump(150, 96, .13, .03, .035), 1.6)), (0, .9, struck(.1, 390, FOAM, 1360, .018, .4)), (.115, .7, soft(thump(138, 86, .18, .03, .05), 1.6)), (.115, .9, struck(.12, 350, FOAM, 1361, .022, .4)))
+def sfx_no(i):                                            # somebody tries a locker, and it is locked: the door gives a little, twice, and hangs on its bolt
+    def tug(k, g):
+        return mix((0, .75 * g, struck(.16, 148 - 9 * k, (1, 1.47, 2.31, 3.4), 1360 + k, .034, .45)), (.004, .42 * g, steel(.12, 735 - 40 * k, 1363 + k, .018)), (.026, .30 * g, steel(.10, 610 - 30 * k, 1366 + k, .014)), (0, .5 * g, thump(128, 82, .10, .02, .03)))
+    return mix((0, 1, tug(0, 1)), (.118, 1, tug(1, .82)))
 
 
 def sfx_flick(i):                                         # a fingernail
@@ -330,10 +333,24 @@ def sfx_knock(i):                                         # the sign: hollow pla
     return hall(struck(.4, (210, 236, 262)[i], (1, 1.9, 2.7, 4.4), 1380 + i, .065, .35), .2)[:int(1.0 * SR)]
 
 
-def sfx_dive(i):                                          # air rushing past, and sand coming after
-    t = T(1.5)
-    x = noise(1.5, 130, 250, 5000) * np.sin(np.pi * np.clip(t / 1.5, 0, 1)) ** 2 * drift(1.5, 1390, 9, .5)
-    return mix((0, .55, x), (.45, .8, grit(1.6, 131, 34000, 700, 8000, np.sin(np.pi * T(1.6) / 1.6) ** 1.5) * drift(1.6, 1391, 6, .5)), (.35, .5, thump(120, 40, .7, .1, .22)))
+def sfx_leap(i):                                          # title to menu: two feet push off the block, and for the second it is in the air the water comes up after it
+    s = .92
+    u = T(s) / s
+    swell = np.sin(np.pi * u ** .8) ** 1.6
+    water = noise(s, 1407, 260, 5200)
+    rise = filt(water, 200, 900) * (1 - u) + filt(water, 500, 3600) * u               # it opens up as it rises
+    up = [(.05 + .115 * k, .26 + .03 * k, harmonic(hz(n), .75, 1408 + k)) for k, n in enumerate(('D5', 'A5', 'D6'))]
+    return hall(mix((0, .55, soft(thump(172, 88, .14, .02, .04), 1.8)), (0, .5, struck(.09, 262, FOAM, 1411, .014, .3)), (.022, .35, struck(.09, 288, FOAM, 1412, .014, .3)),
+                    (.02, .55, rise * swell), (.12, .42, bubbles(.75, 1413, 70, 300, 1300, lambda v: np.sin(np.pi * v))), *up), .13)[:int(1.3 * SR)]
+
+
+def sfx_dive(i):                                          # into a game: the view moves in, and a whole wall of sand comes down over it
+    s = 2.0
+    t = T(s)
+    fall = np.interp(t, (0, .25, .60, .85, 1.15, s), (0, .05, .40, 1, .62, 0)) ** 1.3
+    sand = grit(s, 1405, 42000, 600, 7000) * drift(s, 1406, 7, .35)
+    deep = noise(s, 1401, 70, 420) * drift(s, 1402, 5, .3)
+    return hall(mix((0, .85, sand * fall), (0, .50, deep * fall), (.52, .45, crunch(.9, 1403, 420, 1.5) * np.minimum(1, T(.9) / .25)), (.80, .70, soft(thump(104, 38, .55, .06, .16), 2)), (.02, .10, noise(.6, 1404, 200, 1300) * np.sin(np.pi * T(.6) / .6) ** 2)), .10)[:int(2.2 * SR)]
 
 
 def sfx_hop(i):                                           # two small shoes on a starting block
@@ -387,8 +404,56 @@ def sfx_best(i):                                          # a record: the end of
     return hall(mix(*tag(.82, 1461), *hands), .22)[:int(3.3 * SR)]
 
 
-def sfx_toy(i):                                           # a dive toy comes up, in a rush of its own air
-    return hall(mix((0, .5, bubbles(.32, 1480, 120, 260, 1200, lambda u: u ** .7)), (.26, .7, bubble(300, .14, 1.2)), (.28, .3, noise(.09, 1481, 900, 6000) * env(.09, .003, .02)), (.33, .5, harmonic(hz('A5'), .9, 1482)), (.42, .5, harmonic(hz('D6'), 1.1, 1484)), (.36, .22, bubbles(.5, 1486, 60, 900, 3000, lambda u: 1 - u))), .2)[:int(1.5 * SR)]
+def sfx_toy(i):                                           # a dive toy is loose: it shoots up in its own air and breaks the surface, and a string answers
+    return hall(mix((0, .42, bubbles(.20, 1480, 170, 320, 1500, lambda u: u ** .8)), (0, .40, glide(.17, 210, 620, .11) * np.sin(np.pi * T(.17) / .17) ** 1.4), (.16, .75, bubble(392, .12, 1.3)), (.165, .30, noise(.08, 1481, 900, 6000) * env(.08, .002, .018)),
+                    (.17, .50, harmonic(hz('A5'), .7, 1482)), (.235, .42, harmonic(hz('D6'), .8, 1483))), .16)[:int(1.15 * SR)]
+
+
+def sfx_bob(i):                                           # one drops in with a piece: hollow, light, and wet
+    return hall(mix((0, .8, struck(.14, 372, (1, 1.83, 2.9, 4.6), 1484, .026, .35)), (.012, .45, bubble(520, .07, .9)), (.085, .35, struck(.10, 396, (1, 1.83, 2.9), 1485, .018, .3)), (.092, .2, bubble(690, .05, .9))), .12)[:int(.6 * SR)]
+
+
+def sfx_plug(i):                                          # its chain runs out and pulls tight (0.6 s, as long as the plug shows what it will take), it lets go, and the tank goes down the hole
+    r = np.random.default_rng(1600)
+    links, at = [], 0.0
+    for k in range(15):                                    # link after link over the edge, then the last ones slowly, higher and higher
+        at = .40 * (k / 14) ** .8 if k < 12 else at + .055
+        links.append((at + r.uniform(0, .004), (.16 + .016 * k) * r.uniform(.8, 1.1), steel(.10, 1180 + 46 * k + r.uniform(-60, 60), 1601 + k, .014 + .001 * k)))
+    tight = rubber(.20, 1620, 70, 150, (330, 900, 1900)) * np.linspace(.2, 1, int(.20 * SR))
+    s = .92                                                # the whirl: it turns faster as there is less of it, and narrower
+    t = T(s)
+    u = t / s
+    spin = 2 * np.pi * np.cumsum(6.5 + 15 * u ** 1.7) / SR
+    whirl = np.sin(2 * np.pi * np.cumsum(128 + 205 * u ** 2.2 + 16 * np.sin(spin)) / SR) * (.55 + .45 * np.sin(spin)) * (.35 + .65 * u) + .4 * tube(noise(s, 1621, 160, 1900) * (.4 + .6 * np.maximum(0, np.sin(spin))), 150, .72)
+    whirl *= np.minimum(1, t / .05) * np.minimum(1, (s - t) / .06)
+    glugs = [(.66 + .112 * k * (1 - .03 * k), .62 * (1 - .05 * k), bubble(206 * 1.07 ** k, .13, .9)) for k in range(7)]
+    last = tube(bubbles(.30, 1622, 240, 420, 2300, lambda v: np.sin(np.pi * v) ** .6), 610, .62) * np.linspace(1, .5, int(.30 * SR))
+    return hall(mix(*links, (.39, .30, tight), (.60, 1.0, soft(thump(118, 46, .34, .03, .09), 3)), (.598, .85, glide(.15, 150, 430, .035) * env(.15, .001, .030)), (.60, .35, noise(.03, 1623, 700, 6000) * env(.03, .0004, .006)),
+                    (.63, .50, whirl), *glugs, (.64, .30, crunch(.9, 1624, 380)), (1.42, .42, last / np.abs(last).max()), (1.69, .5, bubble(330, .10, 1.4))), .15)[:int(2.3 * SR)]
+
+
+def sfx_net(i):                                           # it slaps onto the water and waits, is drawn from wall to wall (0.6 s to 1.27 s), and comes up heavy and running
+    s = .74
+    t = T(s)
+    mesh = noise(s, 1631, 700, 5200) * (.5 + .5 * np.sin(2 * np.pi * np.cumsum(20 + 26 * t / s) / SR) ** 2) * np.sin(np.pi * np.clip(t / s, 0, 1)) ** .7 * np.linspace(.5, 1, len(t))
+    pull = tube(noise(s, 1632, 120, 1200) * np.sin(np.pi * np.clip(t / s, 0, 1)), 172, .7)
+    fall = [(1.44 + .5 * k ** .8 / 5, .34 * .84 ** k, bubble(620 + 170 * ((k * 5) % 4), .05, .8)) for k in range(9)]
+    return hall(mix((0, .5, noise(.10, 1630, 500, 5000) * env(.10, .002, .020)), (0, .45, thump(170, 90, .12, .02, .035)), (.03, .30, bubbles(.35, 1633, 60, 500, 1700, lambda u: 1 - u)), (.58, .50, mesh), (.58, .45, pull / np.abs(pull).max()),
+                    (1.26, .75, soft(thump(140, 66, .24, .03, .06), 2)), (1.265, .55, crunch(.22, 1634, 130)), (1.27, .30, rubber(.12, 1635, 210, 330, (520, 1200, 2300))), *fall), .15)[:int(2.4 * SR)]
+
+
+def sfx_bead(i):                                          # what the net catches, a stretch at a time: a wooden bar with a wet grain in it. The game goes up the scale with it
+    return hall(mix((0, .80, bar(hz('D5'), .5, 1640 + i)), (0, .30, bubble(hz('D6'), .045, .3)), (0, .22, crunch(.05, 1645 + i, 22, .7))), .13)[:int(.75 * SR)]
+
+
+def sfx_dye(i):                                           # a splash of colour goes over to the next three pieces: a drop on each, and each spreads out in its water
+    when = (POUR_AT, POUR_AT + POUR_STEP, POUR_AT + 2 * POUR_STEP)
+    x = [(0, .45, bubbles(.30, 1650, 90, 420, 1500, lambda u: 1 - u)), (.05, .28, glide(when[0] - .05, 330, 760, .16) * np.sin(np.pi * T(when[0] - .05) / (when[0] - .05)) ** 2)]
+    for k, (at, n) in enumerate(zip(when, ('D5', 'F#5', 'A5'))):
+        s = .62
+        fizz = bubbles(s, 1651 + k, 190, 2300, 6400, lambda u: (1 - u) ** 1.8)
+        x += [(at, .62, bubble(hz(n), .13, .18)), (at, .44, harmonic(hz(n), .8, 1655 + k)), (at + .015, .17, fizz), (at, .30, thump(170 + 22 * k, 92, .10, .02, .03))]
+    return hall(mix(*x), .20)[:int(2.2 * SR)]
 
 
 # ---- the bosses. Each is made from what really makes the noise: air in a ringed hose, bubbles, struck pipe, rubber on glass
@@ -557,10 +622,16 @@ def sfx_box(i):                                           # a heavy lid comes do
     return hall(mix((0, .7, soft(thump(190, 62, .34, .02, .08), 4)), (0, 1.1, modes(.3, 285, ((1, 1, .06), (1.63, .8, .045), (2.41, .6, .03), (3.9, .4, .018), (6.2, .2, .01)), 350)), (0, .5, noise(.03, 351, 500, 5000) * env(.03, .0003, .006)), (.012, .35, noise(.2, 352, 120, 900) * env(.2, .004, .05)), (.075, .6, modes(.2, 310, ((1, 1, .04), (1.63, .7, .03), (2.9, .4, .015)), 353))), .16)[:int(1.0 * SR)]
 
 
-def sfx_toss(i):                                          # something flies past, turning
-    s = .42
+def sfx_toss(i):                                          # a rope of floats comes past, turning: each end of it cuts the air, and the floats whistle a little
+    s = .52
     t = T(s)
-    return shut(noise(s, 360, 350, 2600) * (.55 + .45 * np.sin(2 * np.pi * 15 * t)), s, .09, .10) + .25 * glide(s, 240, 420, .12) * np.sin(np.pi * t / s) ** 2
+    near = np.exp(-((t - .20) / .13) ** 2)
+    f = 1.09 - .17 / (1 + np.exp(-(t - .20) / .035))       # it is lower once it has gone by
+    turn = 2 * np.pi * np.cumsum(13.5 * f) / SR
+    cut = np.maximum(0, np.sin(turn)) ** 3 + .7 * np.maximum(0, np.sin(turn + np.pi)) ** 3
+    whistle = np.sin(2 * np.pi * np.cumsum(505 * f * (1 + .05 * cut)) / SR) + .5 * np.sin(2 * np.pi * np.cumsum(742 * f * (1 + .05 * cut)) / SR)
+    x = tube(noise(s, 360, 250, 3000) * cut * near, 205, .62)
+    return mix((0, .9, x / np.abs(x).max()), (0, .20, whistle * (.25 + .75 * cut) * near), *[(.05 + .074 * k, .16 * g, struck(.07, 640 + 70 * (k % 3), WOOD, 361 + k, .010, .6)) for k, g in enumerate((.4, .8, 1, .7, .4))]) * np.minimum(1, (s - np.minimum(s, np.arange(int(s * SR)) / SR)) / .1)
 
 
 def sfx_tumble(i):                                        # it lands among everything else in the box
@@ -674,11 +745,13 @@ def sfx_breath(i):                                        # a loop: cold air out
     return around(mix((0, .8, low / np.abs(low).max()), (0, .5, noise(s, 1932, 1500, 6000) * drift(s, 1933, 4, .5))))
 
 
+POUR_AT, POUR_STEP = .72, .117                           # when tank.cpp's splash of dye reaches the first of them, and the next
+OLD = ()                                                    # names of sounds to take from sound_old.py instead
 LOOPS = ('breath', 'roll', 'pour', 'vacuum', 'shower', 'sip', 'leak', 'gush')
 SFX = {'move': (-14, 5), 'turn': (-11, 4), 'land': (-8, 5), 'slam': (-3, 4), 'hold': (-9, 3), 'clear': (-1, 3), 'pour': (-12, 1), 'deeper': (-2, 1),
-       'near': (-10, 1), 'over': (-2, 1), 'count': (-8, 1), 'go': (-4, 1), 'whistle': (-6, 1), 'bucket': (-6, 1), 'warn': (-7, 1), 'splat': (-2, 1),
+       'near': (-10, 1), 'over': (-2, 1), 'count': (-7, 1), 'go': (-4, 1), 'whistle': (-6, 1), 'bucket': (-6, 1), 'warn': (-7, 1), 'splat': (-2, 1),
        'dry': (-15, 2), 'block': (-5, 1), 'step': (-11, 5), 'yes': (-6, 1), 'back': (-8, 1), 'no': (-6, 1), 'flick': (-10, 1), 'knock': (-8, 3),
-       'dive': (-4, 1), 'hop': (-15, 2), 'join': (-5, 1), 'win': (-1, 1), 'lose': (-3, 1), 'best': (-1, 1), 'toy': (-3, 1),
+       'leap': (-7, 1), 'dive': (-4, 1), 'hop': (-15, 2), 'join': (-5, 1), 'win': (-1, 1), 'lose': (-3, 1), 'best': (-1, 1), 'toy': (-5, 1), 'bob': (-12, 1), 'plug': (-3, 1), 'net': (-6, 1), 'bead': (-8, 3), 'dye': (-4, 1),
        'gulp': (-6, 2), 'hack': (-3, 2), 'pop': (-8, 3), 'clank': (-6, 3), 'burst': (-2, 1), 'strain': (-8, 2), 'press': (-6, 1), 'squirt': (-8, 2), 'latch': (-6, 1),
        'slurp': (-9, 2), 'drip': (-11, 3), 'pump': (-8, 2), 'slap': (-3, 1), 'squeak': (-13, 2), 'rattle': (-8, 2), 'box': (-3, 1), 'toss': (-10, 1), 'tumble': (-5, 1),
        'valve': (-6, 1), 'heave': (-4, 2), 'ebb': (-5, 1), 'vacuum': (-10, 1), 'shower': (-13, 1), 'sip': (-14, 1), 'leak': (-10, 1), 'gush': (-9, 1), 'bare': (-3, 1), 'creak': (-7, 1), 'bore': (-8, 2), 'roll': (-12, 1), 'dip': (-6, 1), 'peel': (-4, 1), 'flake': (-8, 1),
@@ -695,15 +768,21 @@ def loud(x):
 
 def one(a):
     name, i = a
-    x = globals()['sfx_' + name](i).astype(float)
+    old = name in OLD
+    if old:
+        import sound_old
+    x = (getattr(sound_old, 'sfx_' + name) if old else globals()['sfx_' + name])(i).astype(float)
     x -= x.mean()
-    x *= 10 ** ((-13 + SFX[name][0] - loud(x)) / 20)
+    x *= 10 ** ((-13 + (sound_old.LOUD[name] if old else SFX[name][0]) - loud(x)) / 20)
     pk = np.abs(x).max()
     if pk > .89:                                           # rounds off the few peaks that stick out
         x = np.where(np.abs(x) > .6, np.sign(x) * (.6 + .3 * np.tanh((np.abs(x) - .6) / .3)), x)
     if name not in LOOPS:                                   # those go round; the rest must start and end on silence
         x[:32] *= np.linspace(0, 1, 32)
-        x[-160:] *= np.linspace(1, 0, 160)
+        rms = np.sqrt(np.convolve(x ** 2, np.ones(320) / 320, 'same'))
+        x = x[:min(len(x), np.nonzero(rms > .0004)[0][-1] + 160)]                       # nobody hears what comes after that
+        n = max(160, min(int(len(x) * (.16 if len(x) < .2 * SR else .34)), int(.40 * SR)))   # where a sound had to be cut it goes out slowly, not all at once
+        x[-n:] *= np.cos(np.linspace(0, np.pi / 2, n)) ** 2
     return name, i, np.round(x * 32767).astype('<i2')
 
 
@@ -1112,6 +1191,14 @@ def banner():
 def main():
     for d in (OUT, ROM, META):
         os.makedirs(d, exist_ok=True)
+    if 'old' in sys.argv:
+        global OLD
+        import sound_old
+        OLD = tuple(sound_old.LOUD)
+        os.makedirs(OUT + 'old', exist_ok=True)
+        for n in OLD:
+            wav(OUT + f'old/{n}.wav', one((n, 0))[2][:, None])
+        return
     fx = 'fx' in sys.argv                                  # only the effects: the music and the banner stay as they are
     with Pool() as pool:
         songs = None if fx else pool.map_async(song, STYLES, 1)
@@ -1134,6 +1221,7 @@ def main():
             f.write('#pragma once\n// Written by tools/sound.py\n#include <cstdint>\nenum Sfx {\n' + ''.join(f'    SFX_{n.upper()},\n' for n in SFX) + '    SFX_KINDS\n};\n')
             f.write('struct Take { uint32_t at, n; };                 // samples into sfx.bin\nconstexpr Take kTakes[] = {' + ', '.join('{%d, %d}' % t for t in table) + '};\n')
             f.write('struct Group { uint8_t first, count; };\nconstexpr Group kGroups[] = {' + ', '.join('{%d, %d}' % (first[n], SFX[n][1]) for n in SFX) + '};\n')
+            f.write('constexpr bool endless(Sfx s) { return ' + ' || '.join('s == SFX_' + n.upper() for n in LOOPS) + '; }      // made to go round: played once, it has to be faded\n')
             f.write('enum Song { SONG_NONE, ' + ', '.join('SONG_' + n.upper() for n in STYLES) + ' };\nconstexpr const char* kSongs[] = {"", ' + ', '.join(f'"romfs:/{n}.ima"' for n in STYLES) + '};\nconstexpr int kStreams[] = {0, ' + ', '.join('1' if n == 'menu' else '3' for n in STYLES) + '};          // blocks of each in turn: base; beat and tune; joy and heat\n')
         print('sfx.bin', len(blob) // 1024, 'K')
         for s in songs.get() if songs else ():

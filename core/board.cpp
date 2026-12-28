@@ -774,10 +774,20 @@ void Board::stepWork() {
     if (--workT <= 0) { deeper(); startWork(); }                       // what a toy takes out counts, too
 }
 
+void Board::sift() {
+    nevents = 0;
+    if (clearT || workT) return;
+    ticks++;
+    if (hang) hang--;
+    if (rush) rush--;
+    stepSand();
+}
+
 void Board::drain(int rows) {
     if (rows <= 0 || rows >= H) return;
     std::memmove(g + rows * W, g, (size_t)(H - rows) * W);
     std::memset(g, 0, (size_t)rows * W);
+    for (int y = H - 1; y >= 0; y--) lo[y] = y < rows ? W : lo[y - rows], hi[y] = y < rows ? -1 : hi[y - rows];      // what was falling goes on falling
     for (int i = 0; i < ntoys;) { toys[i].y = (s16)(toys[i].y + rows); if (toys[i].y - TOY >= H) toys[i] = toys[--ntoys]; else i++; }
     work = NO_TOY; workT = clearT = 0;
     ticks++;

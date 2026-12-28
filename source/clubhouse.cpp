@@ -184,12 +184,63 @@ int seat(int b) { return b >= 18 && b < 24 ? b + 6 : b >= 24 && b < 30 ? b - 6 :
 int row(int b) { return seat(b) / 6; }
 int outline(int b) { return b >= 24 && b < 28 ? 2 : b / 6; }          // all repairs are shields
 constexpr float TX = 8, TY = 5, CW = 49, CH = 45; float bx(int b) { return TX + 5 + b % 6 * CW + (CW - 36) / 2; } float by(int b) { return TY + 12 + row(b) * CH + (CH - 36) / 2; } constexpr float FALL = 316, LONG = clubart::TOWEL.h - 208.f; constexpr u64 FRONT = (1ull << club::BADGES) - 1; float sx(int s) { return TX + 45 + s % 3 * 89; } float sy(int s) { return TY + 44 + s / 3 * 76; } }
-void Towel::open() { t = 0; sewing = -1; at = 0; fresh = 0; for (int b = 0; b < club::BADGES + (int)club::SECRETS; b++) if (save.club.isFresh(b)) fresh |= 1ull << b;
+void Towel::open() { t = 0; sewing = wave = -1; grains = 0; shown = 1; aim = false; at = 0; fresh = 0; for (int b = 0; b < club::BADGES + (int)club::SECRETS; b++) if (save.club.isFresh(b)) fresh |= 1ull << b;
     side = (fresh & ~FRONT) != 0; roll = side; down_ = low = row(pick) > 3 ? LONG : 0;                                         // what was found is shown first
     if (!(save.club.secrets() >> odd & 1) && save.club.secrets()) odd = __builtin_ctz(save.club.secrets());
     frame = side ? Corners{sx(odd) - 3, sy(odd) - 3, 42, 42} : Corners{bx(pick) - 3, by(pick) - 3, 42, 42};
 }
-float Towel::sway(float y) const { return (y - TY) / clubart::TOWEL.h * (1.8f * std::sin(t * .031f - y * .012f) + .8f * std::sin(t * .053f - y * .02f)); }
+static gfx::Shot shots[2];                                             // its two sides, for as long as it turns
+void Towel::flip() {
+    side = !side; sewing = -1; shown = 0;
+    snd::play(SFX_SLAP, .5f, side ? 1.1f : 1.3f);
+    if (!gfx::open(shots[0]) || !gfx::open(shots[1])) return;            // no room: it is pulled over the rope instead
+    if (wave < 0) { for (int i = 0; i < ROWS; i++) turn[i] = side ? 0 : 1, spin[i] = 0; aim = true; grains = 0; }
+    wave = 0;
+}
+void Towel::twist() {
+    static const u32 c[4] = {0xFF3A4BFF, 0xFF1FC6FF, 0xFFFF6D3D, 0xFF5AD63C};
+    for (int i = 0; i < grains;) { Grain& g = grain[i]; g.vy += .16f; g.vx *= .985f; g.x += g.vx; g.y += g.vy; if (g.y > 244) g = grain[--grains]; else i++; }
+    if (wave < 0) { shown += (1 - shown) * .22f; return; }
+    wave++;
+    bool rest = wave > 40;
+    float sum = 0, last = turn[ROWS - 1];
+    for (int i = ROWS - 1; i >= 0; i--) {                                 // from the edge that was tugged up to the rope
+        const float u = std::clamp((wave - 2 - (ROWS - 1 - i) * .17f) / 9, 0.f, 1.f), to = side ? u * u * (3 - 2 * u) : 1 - u * u * (3 - 2 * u), above = i ? turn[i - 1] : turn[i], was = turn[i];
+        spin[i] = (spin[i] + (to - was) * .06f + ((last + above) / 2 - was) * .24f) * (.80f - .05f * (1 - i / (float)ROWS));
+        turn[i] += spin[i];
+        last = was;
+        sum += turn[i];
+        rest &= std::fabs(turn[i] - side) < .004f && std::fabs(spin[i]) < .002f;
+        if (std::fabs(spin[i]) > .052f && grains < 56 && (i * 7 + wave * 13) % 53 == 0) {      // there is always some sand in a towel
+            const float q = (i & 1 ? 1 : -1) * std::cos(turn[i] * (float)M_PI);
+            grain[grains++] = {TX + 152 + q * 150, TY + (float)i * ROW, q * (1.2f + i % 5 * .3f), -1.2f - i % 7 * .25f, c[(i * 5 + wave) % 4]};
+        }
+    }
+    if (wave == 17) snd::play(SFX_SLAP, .35f, side ? .8f : .95f);           // it has got to the rope
+    roll = std::clamp(sum / ROWS, 0.f, 1.f);
+    if (rest) roll = side, wave = -1, frame = side ? Corners{sx(odd) - 3, sy(odd) - 3, 42, 42} : Corners{bx(pick) - 3, by(pick) - 3, 42, 42};
+}
+// Every row of it seen from the front, as far round as it is. Edge on, it is only as wide as it is thick.
+void Towel::twisted() const {
+    constexpr float HALF = clubart::TOWEL.w / 2.f, FAR = 620;
+    struct Strip { float x0, x1, x2, dark; bool back; } s[ROWS];
+    for (int i = 0; i < ROWS; i++) {
+        const float a = turn[i] * (float)M_PI, co = std::cos(a), si = std::sin(a), kink = std::fabs((i ? turn[i] - turn[i - 1] : 0)) + std::fabs(i < ROWS - 1 ? turn[i + 1] - turn[i] : 0);
+        const float w = std::max(1.5f, HALF * std::fabs(co) * (1 - std::min(.30f, kink * 3.2f)));      // where it is wrung, it draws together
+        const float near_ = FAR / (FAR - HALF * si), far = FAR / (FAR + HALF * si);
+        const float mid = TX + HALF + sway(TY + i * ROW) + 5 * spin[i] * i;
+        const bool back_ = co < 0;
+        s[i] = {mid - w * (back_ ? near_ : far), mid, mid + w * (back_ ? far : near_), std::min(.62f, .10f * std::fabs(si) + .55f * std::max(0.f, back_ ? -si * co : si * std::fabs(co)) + .34f * si * si), back_};
+    }
+    for (int i = 0; i < ROWS; i++) gfx::rect(s[i].x0 + 4, TY + i * ROW + 5, s[i].x2 - s[i].x0, ROW, 0x38281400);
+    for (int i = 0; i < ROWS; i++) {
+        const gfx::Shot& p = shots[s[i].back];
+        const float y = TY + i * ROW;
+        gfx::slice(p, TX, y, HALF, ROW, s[i].x0, y, s[i].x1 - s[i].x0, 0xFF281400, s[i].dark);
+        gfx::slice(p, TX + HALF, y, HALF, ROW, s[i].x1, y, s[i].x2 - s[i].x1, 0xFF281400, s[i].dark);
+    }
+}
+float Towel::sway(float y) const { return flat ? 0 : (y - TY) / clubart::TOWEL.h * (1.8f * std::sin(t * .031f - y * .012f) + .8f * std::sin(t * .053f - y * .02f)); }
 bool Towel::update(u32 down) {
     t++;
     if (sewing >= 0 && ++at > 34) sewing = -1;
@@ -200,14 +251,15 @@ bool Towel::update(u32 down) {
         if (side) odd = sewing - club::BADGES; else pick = sewing;
         fresh &= ~(1ull << sewing); }
     }
-    roll += (side - roll) * .13f;
-    if (std::fabs(roll - side) < .002f) roll = side;
+    twist();
+    if (wave < 0) { roll += (side - roll) * .13f; if (std::fabs(roll - side) < .002f) roll = side; }
     if (sewing >= 0 && at == 9) snd::play(SFX_KNOCK, .9f, 1.2f);
     if (sewing >= 0 && at == 30) snd::play(SFX_JOIN, .7f);
     const u32 got = save.club.secrets();
     touchPosition tp;
     const bool corner = got && down & KEY_TOUCH && test::touch(tp) && tp.px > 268 && tp.py > 172 && tp.py < 214 && !side && low > 0;
-    if (got && (down & KEY_X || corner || (side && down & KEY_B))) { side = !side; sewing = -1; snd::play(SFX_SLAP, .5f, side ? 1.1f : 1.3f); return false; }
+    if (got && (down & KEY_X || corner || (side && down & KEY_B))) { flip(); return false; }
+    if (wave >= 0 && !(down & KEY_B)) return false;                        // nothing is picked on a side that cannot be seen yet
     if (side) {
         const int before = odd;
         bool wear = down & KEY_A;
@@ -237,7 +289,7 @@ bool Towel::update(u32 down) {
 // Its cloth, dy lower than where it hangs.
 void Towel::face(float dy) const {
     const Rect& c = clubart::TOWEL;
-    for (int k = 0; k < c.h; k += 4) if (const float y = TY + k + dy; y > -4 && y < 240) gfx::rect(TX + 4 + std::round(sway(TY + k)), y + 5, c.w, 4, 0x38281400);
+    if (!flat) for (int k = 0; k < c.h; k += 4) if (const float y = TY + k + dy; y > -4 && y < 240) gfx::rect(TX + 4 + std::round(sway(TY + k)), y + 5, c.w, 4, 0x38281400);
     for (int k = 0; k < c.h; k += 4) if (const float y = TY + k + dy; y > -4 && y < 240) gfx::patch(clubArt, c.x, c.y + k, c.w, 4, TX + std::round(sway(TY + k)), y, 1);
 }
 // A badge on it, or on its way there: laid down, and then the needle goes round it once.
@@ -258,28 +310,39 @@ void Towel::back(float dy) const {
         if (save.locker.odd == s + 1) gfx::label(FONT_TEXT, "ON", x + 18, y + 38, GOLD, .5f, .8f);
     }
 }
+void Towel::front(float up) const {
+    face(up);
+    for (int b = 0; b < club::BADGES; b++) {
+        const float x = std::round(bx(b) + sway(by(b) + 18)), y = by(b) + up;
+        const bool wait = fresh >> b & 1, now = b == sewing;
+        if (y < -40 || y > 240) continue;
+        if (!save.club.has(b) || wait || (now && at < 9)) art(clubart::THREADS[outline(b)], x, y);
+        if (save.club.has(b) && !wait) sewn(clubart::BADGE[b], x, y, now ? at : -1);
+    }
+    if (save.club.secrets()) {                                              // one corner has turned up: there is something behind it
+        const float x = TX + 304 + sway(TY + clubart::TOWEL.h - 4), y = TY + clubart::TOWEL.h + up, s = 20 + 1.5f * std::sin(t * .05f);
+        gfx::tri(x + 1, y + 1, x - s, y + 1, x + 1, y - s, 0xFF7E5A24);
+        gfx::tri(x - s, y, x, y - s, x - s, y - s, 0xFFB08A48); gfx::tri(x - s - 2, y + 2, x - s, y - s, x - s, y, 0x40281400);
+    }
+}
 void Towel::draw(const gfx::Picture& wall) const {
+    if (aim) {
+        aim = false; flat = true;
+        gfx::shoot(shots[0]); front(std::round(-down_));
+        gfx::shoot(shots[1]); back(0);
+        flat = false;
+        gfx::bottom();
+    }
     gfx::picture(wall);
     gfx::rect(0, 0, 320, 240, 0x40503C10);
     const float up = std::round(-down_ - FALL * roll), low = std::round(FALL * (1 - roll));
-    if (roll < 1) {
-        face(up);
-        for (int b = 0; b < club::BADGES; b++) {
-            const float x = std::round(bx(b) + sway(by(b) + 18)), y = by(b) + up;
-            const bool wait = fresh >> b & 1, now = b == sewing;
-            if (y < -40 || y > 240) continue;
-            if (!save.club.has(b) || wait || (now && at < 9)) art(clubart::THREADS[outline(b)], x, y);
-            if (save.club.has(b) && !wait) sewn(clubart::BADGE[b], x, y, now ? at : -1);
-        }
-        if (save.club.secrets()) {                                              // one corner has turned up: there is something behind it
-            const float x = TX + 304 + sway(TY + clubart::TOWEL.h - 4), y = TY + clubart::TOWEL.h + up, s = 20 + 1.5f * std::sin(t * .05f);
-            gfx::tri(x + 1, y + 1, x - s, y + 1, x + 1, y - s, 0xFF7E5A24);
-            gfx::tri(x - s, y, x, y - s, x - s, y - s, 0xFFB08A48); gfx::tri(x - s - 2, y + 2, x - s, y - s, x - s, y, 0x40281400);
-        }
-    }
-    if (roll > 0) back(low);
-    gfx::rope(0, 320, 3, t / 60.f, 1, .8f);
-    Corners f = frame; f.x += sway(f.y + 20); f.y += side ? low : up; if (std::fabs(roll - side) < .3f) f.draw(t);
+    if (wave >= 0) twisted();
+    else if (roll < 1) front(up);
+    if (wave < 0 && roll > 0) back(low);
+    float pull = 0; for (int i = 0; wave >= 0 && i < ROWS; i++) pull += std::fabs(spin[i]);
+    gfx::rope(0, 320, 3 + std::min(3.f, pull * .8f), t / 60.f, 1, .8f);
+    for (int i = 0; i < grains; i++) gfx::rect(grain[i].x, grain[i].y, 2, 2, grain[i].c);
+    Corners f = frame; f.x += sway(f.y + 20); f.y += side ? low : up; const float o = 16 * (1 - shown); f.x -= o; f.y -= o; f.w += 2 * o; f.h += 2 * o; if (wave < 0 && shown > .15f && std::fabs(roll - side) < .3f) f.draw(t);
     if (side) bar(save.locker.odd == odd + 1 ? "\1TAKE OFF" : "\1PUT ON", "\3TURN OVER"); else if (save.club.secrets()) bar("\3TURN OVER", "\2BACK"); else bar("\2BACK");
 }
 

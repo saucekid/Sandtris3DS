@@ -20,6 +20,7 @@ const char* wantShot();
 void tookShot();
 void log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 bool finished();
+void stop();                     // a film is over
 #else
 inline void init() {}
 inline void frame() {}

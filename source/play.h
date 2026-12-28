@@ -47,7 +47,7 @@ public:
     sand::Bot bot;
     sand::Boss foe;
     int which = 0;                                // which boss, in REPAIR
-    bool fixed() const { return mode == REPAIR && fight.ready() && foe.phase == sand::Boss::BEATEN; }
+    bool fixed() const { return mode == REPAIR && fight.ready() && foe.phase == sand::Boss::BEATEN && !foe.going; }
     int lesson = 0, round = 0;                    // which one is being shown, and for the how manieth time
     bool swum() const { return mode == FIRST && swim.stage == sand::Lessons::DONE && swim.at == sand::Lessons::COUNT - 1 && swim.t > 200; }
     static float veil(int t, int length);         // a show starts out of the dark and ends in it

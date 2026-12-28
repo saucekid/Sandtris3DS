@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 COUNTS = [4, 264, 12, 264, 1, 264, 12, 18, 18, 132, 62, 24, 3, 12, 12, 9, 2, 37, 6, 18]
-CY, R, TALL = 35.0, 28.0, 1.25          # middle of the head, its half width, how much taller it is; the origin is under the chin
+CY, R, TALL = 34.3, 28.0, 1.225         # middle of the head, its half width, how much taller it is; the origin is under the chin
 
 
 def mesh(pos, nrm, uv, idx, head=b'', rects=False):
@@ -49,9 +49,9 @@ def surface(f, us, vs):
     return np.array(pos), np.array(nrm), np.array(uv), idx
 
 
-# How wide, how tall, how much narrower at the chin; the first is the usual egg.
-FACES = [(1, 1, .2), (1, 1, .05), (1, 1.04, .13), (1.03, .99, -.24), (1, 1, .1), (1.02, 1, .0), (.97, 1.03, .0), (1, 1.02, -.08),
-         (1, 1.02, .3), (1.02, .92, .03), (1, 1, .12), (.98, 1.05, .02)]
+# How wide, how tall, how much narrower at the chin; the first is the usual egg. Sizes measured on a console's heads, the shapes are ours.
+FACES = [(0.97, 1, 0.18), (0.96, 1, 0.05), (0.96, 1.04, 0.18), (0.93, 0.99, -0.3), (0.95, 1, -0.03), (0.91, 1, -0.23), (0.96, 1.03, 0.06),
+         (0.94, 1.02, -0.09), (0.98, 1.02, 0.26), (0.93, 0.92, -0.16), (0.98, 1, 0.22), (0.93, 1.05, 0.02)]
 
 
 def head_at(face, lon, lat, grow=0.0):
@@ -63,7 +63,8 @@ def head_at(face, lon, lat, grow=0.0):
     q = 2.1                                           # a little squarer than a ball
     ring = (1 - abs(y) ** q) ** (1 / q) if abs(y) < 1 else 0
     r = R + grow
-    return (r * wide * ring * math.sin(a) * k, CY + (R * TALL + grow) * tall * y, (r * .95) * ring * math.cos(a) * (.4 + .6 * k))
+    deep = .93 if math.cos(a) > 0 else 1.14           # it reaches further back than forward
+    return (r * wide * ring * math.sin(a) * k, CY + (R * TALL + grow) * tall * y, r * deep * ring * math.cos(a) * (.4 + .6 * k))
 
 
 def face_mesh(face):
@@ -257,7 +258,7 @@ def tex(w, h, paint, flat=False, ss=8):
     return struct.pack('<2H4B', w, h, 1, 2 if flat else 10, 0, 0) + bytes(data)
 
 
-RED, GREEN, BLUE = (255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255)
+RED, GREEN, BLUE, BLACK = (255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255), (0, 0, 0, 255)
 
 
 def el(d, w, h, cx, cy, rx, ry, c):
@@ -323,23 +324,28 @@ def eye(kind):
 def mouth(kind):
     def p(d, w, h):
         if kind == 0:
-            arc(d, w, h, .5, .3, .4, .42, 25, 155, .11, GREEN)
+            arc(d, w, h, .5, .3, .4, .42, 25, 155, .11, BLACK)
         elif kind == 1:    # open smile
-            d.pieslice((w * .1, h * -.35, w * .9, h * .9), 0, 180, fill=GREEN); el(d, w, h, .5, .78, .2, .14, RED); d.rounded_rectangle((w * .2, h * .27, w * .8, h * .4), h * .05, fill=BLUE)
+            d.pieslice((w * .1, h * -.35, w * .9, h * .9), 0, 180, fill=BLACK); el(d, w, h, .5, .78, .2, .14, RED); d.rounded_rectangle((w * .2, h * .27, w * .8, h * .4), h * .05, fill=BLUE)
         elif kind == 2:    # flat
-            d.rounded_rectangle((w * .16, h * .45, w * .84, h * .56), h * .05, fill=GREEN)
+            d.rounded_rectangle((w * .16, h * .45, w * .84, h * .56), h * .05, fill=BLACK)
         elif kind == 3:    # lips
-            el(d, w, h, .36, .43, .2, .15, RED); el(d, w, h, .64, .43, .2, .15, RED); el(d, w, h, .5, .58, .3, .18, RED); d.rounded_rectangle((w * .14, h * .47, w * .86, h * .54), h * .03, fill=GREEN)
+            el(d, w, h, .36, .43, .2, .15, RED); el(d, w, h, .64, .43, .2, .15, RED); el(d, w, h, .5, .58, .3, .18, RED); d.rounded_rectangle((w * .14, h * .47, w * .86, h * .54), h * .03, fill=BLACK)
         elif kind == 4:    # grin
-            d.rounded_rectangle((w * .1, h * .3, w * .9, h * .72), h * .2, fill=GREEN); d.rounded_rectangle((w * .16, h * .37, w * .84, h * .65), h * .13, fill=BLUE); d.line((w * .16, h * .51, w * .84, h * .51), fill=GREEN, width=int(h * .03))
+            d.rounded_rectangle((w * .1, h * .3, w * .9, h * .72), h * .2, fill=BLACK); d.rounded_rectangle((w * .16, h * .37, w * .84, h * .65), h * .13, fill=BLUE); d.line((w * .16, h * .51, w * .84, h * .51), fill=BLACK, width=int(h * .03))
         elif kind == 5:    # unhappy
-            arc(d, w, h, .5, .82, .38, .4, 210, 330, .11, GREEN)
+            arc(d, w, h, .5, .82, .38, .4, 210, 330, .11, BLACK)
         elif kind == 6:    # surprised
             el(d, w, h, .5, .5, .19, .34, GREEN); el(d, w, h, .5, .62, .12, .17, RED)
         elif kind == 8:    # a short straight line
-            d.rounded_rectangle((w * .2, h * .44, w * .8, h * .56), h * .03, fill=GREEN)
+            d.rounded_rectangle((w * .2, h * .44, w * .8, h * .56), h * .03, fill=BLACK)
         elif kind == 7:    # crooked
-            arc(d, w, h, .42, .22, .44, .46, 20, 120, .11, GREEN)
+            arc(d, w, h, .42, .22, .44, .46, 20, 120, .11, BLACK)
+        elif kind == 9:    # wavering
+            for k in range(41):
+                el(d, w, h, .12 + .019 * k, .5 + .07 * math.sin(k / 40 * 5 * math.pi), .05, .05, BLACK)
+        elif kind == 10:   # wide open
+            el(d, w, h, .5, .5, .36, .3, BLACK); el(d, w, h, .5, .62, .22, .13, RED)
     return p
 
 
@@ -371,12 +377,12 @@ def glasses(kind):
         t = int(h * .055)
         for s in (0, 1):
             x0, x1 = (.05, .44) if s == 0 else (.56, .95)
-            box = (x0 * w, h * .28, x1 * w, h * .72)
+            box = (x0 * w, h * (.36 if kind == 2 else .28), x1 * w, h * (.64 if kind == 2 else .72))
             fill = (90, 90, 90, 215) if kind >= 6 else (255, 255, 255, 46)
-            if kind in (1, 4, 6, 8):
-                d.ellipse((box[0], h * .24, box[2], h * .76), fill=fill, outline=(255, 255, 255, 255), width=t)
+            if kind in (3, 4, 8):
+                d.ellipse((box[0], h * (.31 if kind == 4 else .24), box[2], h * (.69 if kind == 4 else .76)), fill=fill, outline=(255, 255, 255, 255), width=t)
             else:
-                d.rounded_rectangle(box, h * (.08 if kind in (2, 5) else .2), fill=fill, outline=(255, 255, 255, 255), width=t)
+                d.rounded_rectangle(box, h * (.08 if kind in (1, 2, 7) else .2), fill=fill, outline=(255, 255, 255, 255), width=t)
         d.line((w * .43, h * .44, w * .57, h * .44), fill=(255, 255, 255, 255), width=t)
     return p
 
@@ -423,9 +429,10 @@ def dots(d, w, h):
 
 
 # Which of the kinds above stands in for each number.
-EYE = [1, 6, 8, 1, 3, 9, 2, 2, 3, 1, 3, 8, 8, 10, 12, 1, 9, 2, 6, 6, 3, 12, 7, 4, 3, 8, 12, 2, 3, 3, 2, 2, 8, 1, 10, 3, 7, 2, 2, 2, 3, 9, 3, 2, 1, 3, 1, 11, 7, 7, 7, 2, 7, 3, 3, 1, 1, 8, 3, 8, 5, 4]
+# Which of these stands for which number on a console: compared with the real ones, so that a face means the same with either.
+EYE = [3, 6, 8, 1, 8, 9, 7, 1, 1, 8, 3, 8, 8, 10, 12, 7, 9, 2, 6, 1, 8, 12, 7, 12, 3, 8, 12, 7, 3, 3, 7, 7, 8, 1, 10, 3, 7, 2, 2, 7, 3, 9, 3, 2, 2, 3, 3, 11, 2, 7, 7, 2, 7, 7, 3, 7, 1, 8, 3, 3, 4, 1]
 BROW = [2, 1, 3, 2, 4, 5, 6, 0, 0, 3, 7, 1, 6, 8, 6, 0, 2, 1, 3, 3, 3, 6, 0, None]
-MOUTH = [3, 3, 6, 8, 3, 3, 6, 3, 7, 0, 5, 5, 7, 3, 4, 0, 8, 4, 5, 0, 7, 0, 1, 8, 3, 0, 6, 3, 2, 1, 5, 8, 6, 0, 4, 4, 1]
+MOUTH = [3, 3, 6, 2, 3, 3, 6, 3, 9, 0, 5, 3, 9, 3, 1, 7, 2, 4, 5, 0, 8, 0, 1, 8, 3, 0, 6, 3, 2, 1, 5, 8, 6, 0, 4, 9, 10]
 
 
 def section(items):

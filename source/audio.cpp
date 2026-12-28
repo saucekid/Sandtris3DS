@@ -9,13 +9,19 @@
 
 namespace snd {
 namespace {
-constexpr int RATE = 32000, MUSIC = 0, LAYERS = 5, POUR = 5, FIRST = 6, VOICES = 12, HUM = 18;     // channels 0-4: the music's layers
+constexpr int RATE = 32000, MUSIC = 0, LAYERS = 5, POUR = 5, FIRST = 6, VOICES = 17, HUM = 18;     // channels 0-4: the music's layers
 constexpr int BLOCK = 1024, FRAMES = 1017, BLOCKS = 1, BUFS = 16;    // a packed block; blocks to a buffer; 16 buffers are half a second
 bool ok = false;
 s16* fx = nullptr;
 ndspWaveBuf voice[VOICES], rush, hum, stream[BUFS][LAYERS];
 float gain[LAYERS] = {1, 1, 1, 0, 0}, goal[LAYERS] = {1, 1, 1, 0, 0}, speed = 1, pace = 1;
-u32 born[VOICES], now = 0;
+u32 now = 0;                                      // frames
+// What each voice is doing. Nothing is cut: a voice that is wanted for something else goes out within six frames, and three are
+// always being kept free that way, so what has just happened is heard at once.
+struct Said { u8 kind; bool loops; s16 left; float v, pan, pitch, out; u32 at; } said[VOICES] = {};
+struct Later { u8 kind; s16 in; float v, pitch, pan; } later_[6] = {};
+constexpr int voiceAt(int i) { return i < HUM - FIRST ? FIRST + i : FIRST + i + 1; }     // around the one that hums
+constexpr float GOES = 1 / 6.f;
 s16* pcm = nullptr;
 Sfx humming = SFX_KINDS, hummed = SFX_KINDS;
 float humLevel = 0, humWant = 0, humRate = 1, humTo = 1;
@@ -178,7 +184,8 @@ bool init() {
     std::fclose(f);
     if (!read) { linearFree(fx); linearFree(pcm); ndspExit(); return false; }
     DSP_FlushDataCache(fx, n);
-    for (int c = 0; c <= HUM; c++) {
+    ndspSetClippingMode(NDSP_CLIP_SOFT);
+    for (int c = 0; c <= FIRST + VOICES; c++) {
         ready(c);
     }
     const Take& t = kTakes[kGroups[SFX_POUR].first];
@@ -215,26 +222,64 @@ bool working() { return ok; }
 
 void play(Sfx s, float v, float pitch, float pan) {
     if (!ok || fxGain <= 0) return;
-    int best = 0;
-    for (int i = 0; i < VOICES; i++) {
-        if (idle(voice[i])) { best = i; break; }
-        if (born[i] < born[best]) best = i;
-    }
     const Group& g = kGroups[s];
+    int same = 0, first = -1, best = -1, least = 0;
+    auto worth = [](int i) { return said[i].v * said[i].out * std::min(1.f, said[i].left / 40.f); };
+    for (int i = 0; i < VOICES; i++) {
+        Said& q = said[i];
+        if (idle(voice[i])) { if (best < 0) best = i; continue; }
+        if (worth(i) < worth(least) || idle(voice[least])) least = i;
+        if (q.kind != s || q.out < 1) continue;
+        // the same thing twice in one moment is one thing, a little louder; two would only blur each other
+        if (now - q.at < 3 && std::fabs(q.pitch - pitch) < .02f && std::fabs(q.pan - pan) < .3f) {
+            q.v = std::min(1.2f, std::max(q.v, v) + .15f * std::min(q.v, v));
+            mix(voiceAt(i), q.v * fxGain, q.pan);
+            return;
+        }
+        same++;
+        if (first < 0 || q.at < said[first].at) first = i;
+    }
+    if (same >= (kTakes[g.first].n > RATE ? 2 : 4)) said[first].out = 1 - GOES;         // an echo of an echo of an echo: the oldest makes room
+    if (best < 0) { if (worth(least) > v) return; best = least; }
     static int last[SFX_KINDS];
     int k = g.count > 1 ? std::rand() % g.count : 0;
     if (g.count > 1 && k == last[s]) k = (k + 1) % g.count;
     last[s] = k;
     const Take& t = kTakes[g.first + k];
     ndspWaveBuf& w = voice[best];
-    ndspChnWaveBufClear(FIRST + best);
+    const int c = voiceAt(best);
+    ndspChnWaveBufClear(c);
     std::memset(&w, 0, sizeof w);
     w.data_pcm16 = fx + t.at;
     w.nsamples = t.n;
-    ndspChnSetRate(FIRST + best, RATE * pitch);
-    mix(FIRST + best, v * fxGain, pan);
-    ndspChnWaveBufAdd(FIRST + best, &w);
-    born[best] = ++now;
+    ndspChnSetRate(c, RATE * pitch);
+    mix(c, v * fxGain, pan);
+    ndspChnWaveBufAdd(c, &w);
+    said[best] = {(u8)s, endless(s), (s16)(t.n * 60 / (RATE * pitch)), v, pan, pitch, 1, now};
+    if (test::value("ears", 0)) test::log("ear %lu %d %d %.3f %.3f %.2f", (unsigned long)now, (int)s, g.first + k, v, pitch, pan);
+}
+void later(Sfx s, int in, float v, float pitch, float pan) {
+    if (Later* q = std::find_if(later_, later_ + 6, [](const Later& l) { return !l.in; }); q != later_ + 6) *q = {(u8)s, (s16)std::max(1, in), v, pitch, pan};
+}
+static void voices() {
+    now++;
+    for (auto& q : later_) if (q.in && !--q.in) play((Sfx)q.kind, q.v, q.pitch, q.pan);
+    int spare = 0, least = -1;
+    for (int i = 0; i < VOICES; i++) {
+        Said& q = said[i];
+        if (idle(voice[i])) { spare++; continue; }
+        if (q.left > 0) q.left--;
+        if (q.out < 1) {
+            q.out -= GOES;
+            if (q.out <= 0) { ndspChnWaveBufClear(voiceAt(i)); voice[i].status = NDSP_WBUF_DONE; }
+            else mix(voiceAt(i), q.v * q.out * fxGain, q.pan);
+            spare++;
+        } else {
+            if (q.loops && q.left < 30) mix(voiceAt(i), q.v * (q.left / 30.f) * fxGain, q.pan);     // half a second to run out in
+            if (now - q.at > 12 && (least < 0 || q.v * std::min(1.f, q.left / 40.f) < said[least].v * std::min(1.f, said[least].left / 40.f))) least = i;
+        }
+    }
+    if (spare < 3 && least >= 0) { said[least].out = 1 - GOES; if (test::value("ears", 0)) test::log("ear %lu away %d", (unsigned long)now, said[least].kind); }
 }
 // Lasts for this frame only: whoever has sand running says so every frame, and it falls silent by itself.
 void pour(float l) { want = std::clamp(l, 0.f, 1.f); }
@@ -254,6 +299,7 @@ void volumes(int m, int e) { static const float k[6] = {0, .12f, .28f, .5f, .75f
 
 void frame() {
     if (!ok) return;
+    voices();
     level += (want - level) * (want > level ? .25f : .08f);
     want = 0;
     if (level < .002f) level = 0;

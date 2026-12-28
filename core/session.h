@@ -69,7 +69,8 @@ private:
     struct Mark { u32 tick, hash; } marks[HASHES];
     int nmarks = 0;
     u32 myDead = 0, theirDead = 0, endedAt = 0, now = 0;
-    bool wantSnapshot = false, told = false;
+    Why parting = Why::None;                       // they are gone, but how it went is still being shown
+    bool wantSnapshot = false, won = false;        // won: they filled up while this side still played, and have been told
     Bot bot;
     u32 seedNext = 1;
 
@@ -79,6 +80,7 @@ private:
     void message(u8 type, const u8* p, size_t n);
     void settle();
     void finish(Outcome o);
+    Outcome lower() const { return myDead == theirDead ? Outcome::Draw : myDead < theirDead ? Outcome::Lose : Outcome::Win; }
     void lose(Why w);
 };
 
