@@ -160,6 +160,8 @@ public:
     void frosting() const { if (kind == sand::CHILL) drawIced(); }      // goes on after the piece, which lies over the limbs
 private:
     void drawIced() const;                        // the frost on the piece that is still falling: over the piece, so not in the tank's picture
+    s16 soilAt[sand::W] = {}, grew[sand::W] = {};   // the row the ground begins at in each column; when the frost got there (0: not yet)
+    void feel(const sand::Board& b); float soil(float c) const; float downhill(float c) const { return (soil(c + 5) - soil(c - 5)) * .1f; }      // the ground, evened out a little; how steeply it goes down to the right
     float dirX = 0, dirY = 1; int aimSide = 1, icedT = 0; s16 chilledAt = 0; Soft frostOn;      // where the bell points, which side of the piece it is on, how long the piece has been ice
     float hitX = 24, hitY = 12, jetL = 0;         // where the jet meets it, from the piece's own corner; and how far it is from the bell
     void frozen(const sand::Boss& q, const std::function<void(int, int, u16)>& dot) const;

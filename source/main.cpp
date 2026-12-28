@@ -79,6 +79,8 @@ Curtain curtain;
 
 Screen now = TITLE, next = TITLE, back = VERSUS;
 Play::Mode mode = Play::ENDLESS;
+constexpr int BUCKETS = 4, SHOWN = 620;       // the last page of how to play, and how long its show runs
+int bucket = 0;
 int skill = 0, page = 0, since = 0, dive = 0, leaving = 0, looked = 0, keep[19] = {}, holding = 0;
 bool paused = false;
 // From the title to the menu and back is one move: this counts its frames, up or down.
@@ -204,10 +206,18 @@ void call(const char* want) {
 }
 void giveUp(const char* why, Screen to) { net::close(); std::snprintf(trouble, sizeof trouble, "%s", why); back = to; go(TROUBLE); }
 
+// How to play: five shows that run by themselves. The last one is a match.
+constexpr int PAGES = 5;
+void turnTo(int p) {
+    if (page == BUCKETS && versus.showing) versus.leave(), below.cast(1), below.pump.reset(), dressYou(save.hasMii == 1 ? MiiLook::of(save.mii) : MiiLook{});
+    page = p; since = 0;
+    if (p == BUCKETS) versus.show(bucket = 0); else play.lesson = p, play.round = 0, play.start(3, Play::LESSON);
+}
 // The curtain has closed over both screens: change what is behind it.
 void arrive() {
     paused = false;
     const bool wasOut = !inHall(now);
+    if (versus.showing) versus.leave(), dressYou(save.hasMii == 1 ? MiiLook::of(save.mii) : MiiLook{});      // the last page of how to play
     now = next;
     since = 0;
     hall.sense(inHall(now));
@@ -230,7 +240,7 @@ void arrive() {
     hall.home(); hall.pile(test::value("drained", save.drained));
     if (now == SOLO || now == HOWTO) below.cast(1);
     if (now == SOLO) play.start(fate(), mode);
-    if (now == HOWTO) { play.lesson = page = 0; play.start(3, Play::LESSON); }
+    if (now == HOWTO) turnTo(page);
     if (now == DUEL) { if (net::link()) versus.online(net::link(), net::hosting(), fate()); else versus.computer(skill, fate()); }
     snd::song(now == HOWTO ? SONG_MENU : SONG_NONE);
 }
@@ -282,7 +292,7 @@ void chosen(int i) {
     case OPTIONS:
         if (out) { storeSave(); go(MENU); }
         else if (i == 2) { pickMii(); listLanes(true); }
-        else if (i == 3) curtainTo(HOWTO);
+        else if (i == 3) page = 0, curtainTo(HOWTO);
         else if (i == 4) { setServer(); listLanes(true); }
         else if (i == 5) keep[ERASE] = holding = 0, go(ERASE);
         break;
@@ -393,6 +403,7 @@ void step(u32 down, u32 held) {
             snd::play(SFX_YES);
             hall.knock(.02f);
             if (!save.hasMii && !test::value("nomii", 0)) pickMii();
+            if (!save.taught) { mode = Play::FIRST; play.again = false; curtainTo(SOLO); break; }      // the pool is still shut: see Play::wake
             hall.menu = true;
             hall.heave();
             go(MENU);
@@ -416,9 +427,13 @@ void step(u32 down, u32 held) {
     case TOWEL: if (towel.update(down)) go(MENU); if (towel.changed) towel.changed = false, redress = true; break;
     case KIOSK: if (curtain.t < 0 || curtain.t >= 38) { if (kiosk.update(curtain.t >= 0 ? 0 : down, held, below.mii[0], below.mii[1])) curtainTo(MENU); } break;
     case HOWTO:
-        play.update(0, 0);
-        if (down & (KEY_A | KEY_TOUCH)) { if (++page > 4) { page = 4; curtainTo(OPTIONS); } else { snd::play(SFX_FLICK); play.lesson = std::min(page, 3); play.start(3, Play::LESSON); since = 0; } }
-        if (down & KEY_B) { snd::play(SFX_BACK); curtainTo(OPTIONS); }
+        if (page == BUCKETS) { versus.update(0, 0, false); if (versus.shown() > SHOWN) versus.leave(), versus.show(bucket ^= 1); }
+        else play.update(0, 0);
+        if (curtain.t >= 0) break;
+        if (down & (KEY_A | KEY_RIGHT | KEY_TOUCH)) { if (page < PAGES - 1) snd::play(SFX_FLICK), turnTo(page + 1); else if (!(down & KEY_RIGHT)) snd::play(SFX_YES), curtainTo(OPTIONS); }
+        else if (down & KEY_LEFT && page) snd::play(SFX_FLICK), turnTo(page - 1);
+        else if (down & KEY_X) { snd::play(SFX_YES); mode = Play::FIRST; play.again = true; curtainTo(SOLO); }
+        else if (down & KEY_B) { snd::play(SFX_BACK); curtainTo(OPTIONS); }
         break;
     case SOLO:
         if (paused || curtain.t >= 0) break;
@@ -426,6 +441,15 @@ void step(u32 down, u32 held) {
             play.update(0, 0);
             if (down & KEY_A) { snd::play(SFX_YES); curtainTo(SOLO); }
             if (down & KEY_B) { snd::play(SFX_BACK); curtainTo(home()); }
+        } else if (play.mode == Play::FIRST) {
+            play.update(down, held);
+            const bool skip = down & KEY_START;
+            if (skip) snd::play(SFX_BACK);
+            if (skip || play.swum()) {                                   // and straight on into the first real game
+                if (!save.taught) save.taught = 1, storeSave();
+                mode = Play::ENDLESS;
+                curtainTo(play.again ? HOWTO : skip ? MENU : SOLO);
+            }
         } else if (down & KEY_START && !play.ending()) { paused = true; keep[now] = 0; listLanes(true); snd::play(SFX_FLICK); snd::muffle(true); }
         else play.update(down, held);
         break;
@@ -493,7 +517,7 @@ void words() {
     case SKILL: p = who[i]; break;
     case NEARBY: p = near[i]; break;
     case ONLINE: p = wide[i]; if (save.server[0]) std::snprintf(s, sizeof s, "ON YOUR OWN SERVER"); else if (!net::everybodys()) std::snprintf(s, sizeof s, "NEEDS A SERVER: SEE OPTIONS"); break;
-    case OPTIONS: p = {"OPTIONS", i < 2 ? "LEFT AND RIGHT CHANGE IT." : i == 2 ? "WHO STANDS ON THE BLOCK." : i == 3 ? "FOUR SHORT LESSONS." : i == 4 ? "WHERE TO MEET PEOPLE ONLINE." : i == 5 ? "START AGAIN FROM NOTHING." : "BACK TO THE FIRST MENU.", i == 3 ? "THE TANK PLAYS, YOU WATCH." : i == 4 ? save.server[0] || !net::everybodys() ? "THE README SAYS HOW TO RUN ONE." : "LEAVE IT EMPTY FOR THE DEFAULT." : ""}; if (!snd::working()) std::snprintf(s, sizeof s, "NO SOUND: DSPFIRM.CDC IS MISSING"); break;
+    case OPTIONS: p = {"OPTIONS", i < 2 ? "LEFT AND RIGHT CHANGE IT." : i == 2 ? "WHO STANDS ON THE BLOCK." : i == 3 ? "WATCH IT, OR TRY IT." : i == 4 ? "WHERE TO MEET PEOPLE ONLINE." : i == 5 ? "START AGAIN FROM NOTHING." : "BACK TO THE FIRST MENU.", i == 3 ? "THE TANK PLAYS, YOU WATCH." : i == 4 ? save.server[0] || !net::everybodys() ? "THE README SAYS HOW TO RUN ONE." : "LEAVE IT EMPTY FOR THE DEFAULT." : ""}; if (!snd::working()) std::snprintf(s, sizeof s, "NO SOUND: DSPFIRM.CDC IS MISSING"); break;
     case ERASE: p = i ? Page{"RESET", "SCORES, SAND, ITEMS, BADGES", "AND REPAIRS ARE ERASED."} : Page{"RESET", "NOTHING IS ERASED.", ""}; std::snprintf(s, sizeof s, "SETTINGS AND YOUR MII STAY"); break;
     case HOSTING: p = {"NEARBY", "YOUR POOL IS OPEN.", "WAITING FOR SOMEBODY TO FIND IT."}; break;
     case LOOKING: p = {"NEARBY", net::found() ? "CHOOSE WHOSE POOL TO JOIN." : "LOOKING FOR OPEN POOLS...", ""}; break;
@@ -504,23 +528,26 @@ void words() {
     signs.say(p.title, p.a, p.b, s, now == MENU && i == Rack::ENDLESS ? test::value("deepest", save.deepest) : 0);
 }
 
+// Under a show: the pump room, where what is drained up there comes down. One word says what it is about.
 void lesson() {
-    static const char* const t[5] = {"MOVE", "DRAIN", "CHAIN", "DIVE", "THROW"};
-    static const char* const w[5][5] = {
-        {"\10 OR A STICK MOVES IT. LEAN A LITTLE TO CREEP.", "\1 AND \2 TURN IT. UP DROPS IT AT ONCE.", "\5 OR \6 PUTS IT ASIDE FOR LATER.", "WHEN IT LANDS IT CRUMBLES INTO SAND.", ""},
-        {"SAND OF ONE COLOUR DRAINS AWAY", "WHEN IT TOUCHES BOTH WALLS.", "IT DOES NOT NEED TO BE LEVEL.", "ONE PIECE ALONE IS TOO THIN:", "IT TAKES TWO OR MORE."},
-        {"SAND ABOVE FALLS INTO THE GAP.", "IF THAT JOINS ANOTHER COLOUR,", "THE CHAIN SCORES MORE EACH TIME.", "DRAIN WITH YOUR NEXT PIECE, TOO,", "AND THE CHAIN GOES ON."},
-        {"A TOY COUNTS AS SAND OF ITS COLOUR.", "DRAIN PLENTY OF ITS COLOUR ROUND IT.", "PLUG: THE SAND SINKS BY TWO BLOCKS.", "NET: ALL OF ITS COLOUR IS FISHED OUT.", "DYE: YOUR NEXT THREE PIECES MATCH."},
-        {"IN VERSUS, WHAT YOU DRAIN FILLS A BUCKET", "FOR THE OTHER TANK. IT HANGS THERE FIRST.", "DRAIN SOMETHING WHILE A BUCKET HANGS", "OVER YOU, AND IT GETS SMALLER.", "WET SAND STICKS UNTIL IT DRIES."}};
-    lanes.backdrop();
-    gfx::rect(0, 0, 320, 240, 0xA0503C10);
-    const float k = 1 + .5f * std::exp(-since * .16f) * std::cos(since * .4f);
-    gfx::label(FONT_BIG, t[page], 18, 38 - 20 * k, gfx::WHITE, 0, k);
-    for (int i = 0; i < 5; i++) if (since > i * 5) gfx::label(FONT_TEXT, w[page][i], 20, 80 + i * 21);
-    char s[16];
-    std::snprintf(s, sizeof s, "%d/5", page + 1);
-    gfx::label(FONT_NUMBER, s, 304, 28, gfx::SOFT, 1);
-    bar(page < 4 ? "\1NEXT" : "\1DONE", "\2BACK");
+    static const char* const word[PAGES] = {"MOVE", "DRAIN", "CHAIN", "TOYS", "BUCKETS"};
+    static const char* const toy[3] = {"PLUG", "NET", "DYE"};
+    const char* w = word[page];
+    if (page == BUCKETS) versus.drawBottom(); else play.drawBottom();
+    gfx::over();
+    if (page == 0) { const u8 k = play.coach.shown(); w = k & sand::IN_SLAM ? "DROP" : k & (sand::IN_CW | sand::IN_CCW) ? "TURN" : k & sand::IN_HOLD ? "HOLD" : "MOVE"; }
+    if (page == 3) w = toy[play.round % 3];
+    static const char* said = nullptr; static int t = 0;
+    if (said != w) said = w, t = 0;
+    t++;
+    const float k = 1 + .35f * std::exp(-t * .16f) * std::cos(t * .4f);
+    gfx::label(FONT_HEAD, w, 108, 30 - 11 * k, gfx::WHITE, 0, k);
+    for (int i = 0; i < PAGES; i++) {                                                            // where you are: beads on a line
+        const float x = 306 - (PAGES - 1 - i) * 14;
+        gfx::sprite(i == page ? SPR_BEAD_RED : SPR_BEAD_WHITE, x - 4, i == page ? 14 : 16, 1, i == page ? 1 : .7f);
+    }
+    if (page == BUCKETS) if (const float v = Play::veil(versus.shown(), SHOWN); v > 0) gfx::rect(0, 0, 320, 240, 0x1E1206 | (u32)(v * 200) << 24);
+    bar(page < PAGES - 1 ? "\1NEXT" : "\1DONE", "\3TRY IT   \2BACK");
 }
 
 #ifdef SELFTEST
@@ -597,6 +624,7 @@ void drawTop(int e) {
         if (test::value("lineup", 0)) gfx::label(FONT_TEXT, "LINEUP", 4, 4);
 #endif
     } else if (now == DUEL) versus.drawTop(e);
+    else if (now == HOWTO && page == BUCKETS) versus.drawTop(e);
     else play.drawTop(e, paused);
     gfx::over();
     gfx::near(4);

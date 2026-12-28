@@ -121,11 +121,11 @@ bool Play::init(Below* q, Wall* w) {
 void Play::start(u32 seed, Mode m) {
     leave();
     mode = m;
-    if (m != LESSON) game.start(m == ENDLESS ? club::ENDLESS : m == TIMED ? club::TIMED : club::REPAIR);
+    if (m != LESSON && m != FIRST) game.start(m == ENDLESS ? club::ENDLESS : m == TIMED ? club::TIMED : club::REPAIR);
     b.start(seed, false, test::value("level", 1));
     took = 0; prompt = 0; deep = b.level; below->omen.clear();
     tank.tip = 0;
-    tank.behind(m == LESSON ? 0 : save.locker.worn(locker::VIEWS));
+    tank.behind(m == LESSON || m == FIRST ? 0 : save.locker.worn(locker::VIEWS));
     fighting = mode == REPAIR;
     if (mode == ENDLESS) Fight::load();
     due = std::max(5, (b.level + 4) / 5 * 5);
@@ -136,6 +136,10 @@ void Play::start(u32 seed, Mode m) {
 #ifdef SELFTEST
     if (const int k = test::value("gift", 0)) b.next[0].toy = (u8)k;     // the first piece carries one
     if (const int n = test::value("layers", 0)) for (int x = 0; x < W; x++) for (int y = H - n; y < H; y++) b.put(x, y, (u8)(1 + ((H - 1 - y) / 16 + (x < 8 ? 2 : 0)) % 4));      // from wall to wall, not quite joined
+    if (const int k = test::value("hill", 0)) for (int x = 0; x < W; x++) {      // uneven ground: 1 low, 2 a slope, 3 a peak beside a valley, 4 high
+        const int n = k == 1 ? 46 : k == 2 ? 30 + x * 9 / 10 : k == 3 ? std::max(44, 150 - std::abs(x - 46) * 3 / 2) : 178 - x / 6;
+        for (int y = H - n; y < H; y++) b.put(x, y, (u8)((1 + ((H - 1 - y) / 16 + (x < 8 ? 2 : 0)) % 4) | Board::shadeAt(x, y) << 3));
+    }
     if (test::value("bare", 0)) for (int x = 0; x < W; x++) for (int y = H - 40; y < H; y++) b.put(x, y, y == H - 40 && x > 8 ? 2 + x / 40 : 1);       // about to be emptied to the last grain
     b.score = test::value("score", 0);
     b.grains = test::value("gone", 0);                                 // this much has already been drained
@@ -164,10 +168,14 @@ void Play::start(u32 seed, Mode m) {
         fight.start((BossKind)which, &tank, below, false);
         host();
     }
+    if (m == FIRST) { swim.start(b, test::value("swim", 0), test::value("swim", 0) == 0); lit = swim.at; strikes = 999; dusk = 2 - lit * .6f; for (float& l : lamps) l = 0; below->mii[0].mood(Mii::IDLE); }
+    coach.reset(); aired = 0; freeze = false;
+    if (m == FIRST) below->clear();                              // nothing leaves the room while you are looking for what to do
+    below->aside = m == FIRST || m == LESSON;                     // the clock and the scale make room for the button
     clock = 0;
 }
 
-void Play::leave() { if (mode != LESSON) deepest(), bank(b), settle(); }               // before the board is wiped: what was drained counts, finished or not
+void Play::leave() { if (mode != LESSON && mode != FIRST) deepest(), bank(b), settle(); }               // before the board is wiped: what was drained counts, finished or not
 
 void Play::host() {
     below->guest = &fight;
@@ -228,22 +236,31 @@ void Play::end() {
 
 // The lessons play themselves: a board is set up, and the buttons are pressed by hand here.
 u8 Play::teach() {
-    const u32 t = b.ticks;
+    const int t = aired++;
     if (lesson == 0) {                                                 // moving, turning, dropping
-        static const struct { u16 at; u8 in; } script[] = {{40, IN_LEFT}, {60, IN_LEFT}, {80, IN_LEFT}, {110, IN_RIGHT}, {130, IN_RIGHT}, {150, IN_RIGHT}, {170, IN_RIGHT}, {205, IN_CW}, {235, IN_CW}, {265, IN_CCW}, {310, IN_SLAM}, {390, IN_HOLD}, {450, IN_SLAM}};
-        if (t > 560) { start(3, LESSON); return 0; }
-        for (auto& s : script) if (s.at == t) return s.in;
-        return 0;
+        static const struct { int at; u8 in; } script[] = {{40, IN_LEFT}, {60, IN_LEFT}, {80, IN_LEFT}, {110, IN_RIGHT}, {130, IN_RIGHT}, {150, IN_RIGHT}, {170, IN_RIGHT}, {205, IN_CW}, {235, IN_CW}, {265, IN_CCW}, {310, IN_SLAM}, {390, IN_HOLD}, {450, IN_SLAM}};
+        if (t > airs()) { round++; start(3, LESSON); return 0; }
+        u8 now = 0, soon = 0;
+        for (auto& s : script) { if (s.at == t) now = s.in; if (s.at >= t && s.at < t + 26 && !soon) soon = s.in; }
+        coach.show(soon ? soon : coach.shown(), now);
+        return now;
     }
-    if (t == 1) {
-        auto lay = [&](int x0, int x1, int y0, int y1, int c) { for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) b.put(x, y, (u8)(c | Board::shadeAt(x, y) << 3)); };
-        lay(0, W, H - 24, H, 4);
-        for (int x = 48; x < 60; x++) for (int y = H - 24; y < H; y++) b.put(x, y, 3 | 16);          // a different colour in the way below
-        lay(0, 48, H - 48, H - 24, 1); lay(72, W, H - 48, H - 24, 1);
-        if (lesson == 2) { lay(0, 48, H - 72, H - 48, 2); lay(72, W, H - 72, H - 48, 2); lay(48, 72, H - 84, H - 72, 2); }
-        b.piece = {3, 1, 0};
-        b.py = RIM + 24; b.px = 36;
+    if (lesson == 2) {                                                 // a moment of a real game, with the buttons that were pressed in it
+        static u8 file[16384]; static sand::shows::Moment real;
+        if (!real.m) if (FILE* f = std::fopen("romfs:/chain.bin", "rb")) { const size_t n = std::fread(file, 1, sizeof file, f); std::fclose(f); real.open(file, n); }
+        constexpr int LOOK = 50;                                       // first there is time to see what lies there
+        if (t == 0 && (!real.m || !b.load(real.snap, real.n))) { real.m = 0; b.start(3, false); b.tick(0); sand::shows::gap(b, false); }
+        if (t == 0) deep = b.level, shownScore = b.score;
+        if (t > airs()) { round++; start(3, LESSON); return 0; }
+        freeze = t < LOOK;
+        if (!real.m) { coach.show(t < 100 ? IN_SLAM : 0, t == 70 ? IN_SLAM : 0); return t == 70 ? IN_SLAM : 0; }
+        const u8 now = real.at(t - LOOK), key = now & (IN_LEFT | IN_RIGHT);
+        u8 soon = 0;
+        for (int k = t; k < t + 22 && !soon; k++) soon = real.at(k - LOOK);
+        coach.show(b.clears && t > LOOK + 70 ? 0 : soon ? soon & (IN_LEFT | IN_RIGHT) ? soon & (IN_LEFT | IN_RIGHT) : soon : coach.shown(), key ? key : now);
+        return now;
     }
+    if (t == 1) { if (lesson == 3) sand::shows::toy(b, PLUG + round % 3); else sand::shows::gap(b, false); }      // plug, net and dye take turns
 #ifdef SELFTEST
     if (test::value("roll", 0)) {                                      // toys on a slope, and a stream of sand on one that lies still
         if (t == 1) { for (int x = 0; x < W; x++) for (int y = H - 84 + x * 3 / 4; y < H; y++) b.put(x, y, 1 + (x / 12 + y / 12) % 4); b.addToy(PLUG, 1, 10, H - 100); b.addToy(DYE, 4, 104, H - 30); }
@@ -252,15 +269,105 @@ u8 Play::teach() {
         return 0;
     }
 #endif
-    if (t == 1 && lesson == 3) { b.addToy(test::value("toy", DYE), 1, 24, H - 36); }
+    coach.show(t < 100 ? IN_SLAM : 0, t == 70 ? IN_SLAM : 0);
     if (t == 70) return IN_SLAM;
-    if (t > 420) start(3, LESSON);
+    if (t > airs()) { round++; start(3, LESSON); }
     return 0;
+}
+float Play::veil(int t, int length) { return std::max(0.f, std::max(1 - t / 16.f, 1 - (length - t) / 16.f)); }
+
+// The first swim. The pool is shut and dark; each lesson wakes a part of it, and one more voice of the music.
+void Play::wake(u8 in) {
+    if (swim.stage == Lessons::ASK && swim.t == 1) snd::play(SFX_JOIN, .5f);
+    if (swim.no == 20) snd::play(SFX_KNOCK, .6f), tank.bump(.5f);
+    if (swim.stage == Lessons::DONE && swim.t == 60 && lit == Lessons::COUNT) below->mii[0].hop(1.8f);
+    coach.show(swim.stage == Lessons::ASK ? swim.wants(b) : 0, in, true);
+    if (swim.stage == Lessons::DONE && swim.t == 1) {
+        lit = swim.at + 1; strikes = 0;
+        snd::play(SFX_LATCH); below->mii[0].hop(1.4f);
+        if (lit == Lessons::COUNT && !tank.emptied()) b.nevents = 1, b.events[0] = {Ev::Bare, 0, 0, 0, 0}, cue(b, false), tank.tick(b);
+    }
+    if (swim.stage == Lessons::DONE && swim.t > 70 && swim.at < Lessons::COUNT - 1) swim.start(b, swim.at + 1);
+    static constexpr float ON[Lessons::COUNT + 1][3] = {{0, 0, 0}, {.10f, 1, 0}, {.75f, 1, 0}, {1, 1, .45f}, {1, 1, 1}};
+    static constexpr float SOUND[Lessons::COUNT + 1][3] = {{0, .4f, 0}, {0, 1, 0}, {.55f, 1, 0}, {1, 1, .35f}, {1, 1, 1}};
+    strikes++;
+    for (int i = 0; i < 3; i++) {
+        const float to = ON[lit][i];
+        const bool gap = strikes < 34 && to - (lit ? ON[lit - 1][i] : 0) > .2f && ((strikes > 5 && strikes < 11) || (strikes > 16 && strikes < 26));      // a tube tries twice before it burns
+        lamps[i] += ((gap ? to * .25f : to) - lamps[i]) * (gap ? .5f : .22f);
+    }
+    snd::mood(SOUND[lit][0], SOUND[lit][1], SOUND[lit][2], 0);
+}
+void Play::dark() const {
+    const float all = .62f * (1 - lamps[2]), side = std::clamp(all + .30f * (1 - lamps[0]), 0.f, 1.f);
+    constexpr u32 NIGHT = 0x1E1206;                                    // BGR
+    auto a = [](float v) { return NIGHT | (u32)(std::clamp(v, 0.f, 1.f) * 255) << 24; };
+    gfx::over(); gfx::near(0);
+    constexpr float L = TX - 6, R = TX + W + 6;
+    gfx::rect(0, 0, L - 12, 240, a(side)); gfx::rect(R + 12, 0, 400 - R - 12, 240, a(side));
+    for (int i = 0; i < 6; i++) { const float v = side * (1 - (i + .5f) / 7); gfx::rect(L - 12 + i * 3, 0, 3, 240, a(v)); gfx::rect(R + 9 - i * 3, 0, 3, 240, a(v)); }      // the tank has a light of its own
+}
+// While it rains: grains jump where the curtain meets what lies there already, and it can be heard. On the hill a slam throws sand down both sides.
+void Play::splash() {
+    if (swim.stage == Lessons::RAIN) {
+        int hits = 0;
+        for (int k = 0; k < 14; k++) {
+            const int x = (clock * 37 + k * 71) % W;
+            int y = H - 1; while (y > RIM + 8 && b.cell(x, y)) y--;
+            int up = y; while (up > y - 7 && !b.cell(x, up)) up--;
+            if (up <= y - 7) continue;                                 // nothing on its way down here
+            hits++;
+            if (k % 3 == 0) tank.spray(x, y - RIM, b.cell(x, up) & COLOR, 1, .5f);
+        }
+        pouring += (std::min(1.f, hits / 5.f) - pouring) * .15f;
+        if (pouring > .05f) { snd::pour(.75f * pouring); if (clock % 3 == 0) tank.bump(.10f * pouring); }
+        return;
+    }
+    pouring = 0;
+    for (int i = 0; i < b.nevents; i++) if (swim.at == Lessons::HILL && (b.events[i].type == Ev::Slam || b.events[i].type == Ev::Land)) tank.spray(b.events[i].x, b.events[i].y - RIM - 6, b.events[i].a, 40, 1.6f), tank.bump(.8f);
+}
+// Where the piece belongs: its outline, drawn in short strokes that walk round it, and full of light once you are over it.
+void Play::place() const {
+    if (swim.stage != Lessons::ASK || !b.pieceLive) return;
+    const u8 want = swim.wants(b);
+    const float in = std::min(1.f, swim.t / 14.f), beat = .5f + .5f * std::sin(clock * .13f);
+    gfx::near(0);
+    if (want == IN_HOLD) {                                             // the two shelves instead
+        for (float x : {49.f, 280.f}) if (x < 100 || swim.at == Lessons::HOLD) for (int k = 0; k < 2; k++) { const float beat = .5f + .5f * std::sin(clock * .10f - (x < 100 ? 0 : 1.8f)), w = x < 100 ? 73 : 67, y = 34, h = x < 100 ? 38 : 37; gfx::rect(x + k * w, y, 2, h, gfx::WHITE & 0xFFFFFF | (u32)((90 + 150 * beat) * in) << 24); gfx::rect(x, y + k * (h - 2), w + 2, 2, gfx::WHITE & 0xFFFFFF | (u32)((90 + 150 * beat) * in) << 24); }
+        return;
+    }
+    const Piece p = swim.goal(b);
+    const float x0 = TX + swim.goalX(b), y0 = TY + swim.goalY(b) - RIM;
+    const bool there = want == IN_SLAM;
+    const u32 line = 0xF0FCFA | (u32)((there ? 255 : 200 + 55 * beat) * in) << 24, inside = (kInk[p.color] & 0xFFFFFF) | (u32)((there ? 90 + 90 * beat : 95) * in) << 24;
+    auto has = [&](int r, int c) { return r >= 0 && r < 4 && c >= 0 && c < 4 && p.at(r, c); };
+    if (swim.at == Lessons::HILL) {                                    // and where it goes from there: down on both sides, along the hill
+        const int mid = swim.middle();
+        auto ground = [&](int x) { int y = RIM; while (y < H && !b.cell(std::clamp(x, 0, W - 1), y)) y++; return y - RIM; };
+        for (int side = -1; side <= 1; side += 2) for (int k = 0; k < 3; k++) {
+            const float u = std::fmod(clock / 52.f + k / 3.f, 1.f), far = 13 + u * 30, a = std::sin(u * 3.14159f) * in * (there ? 1.f : .6f);
+            const int x = mid + (int)(side * far), y = ground(x), y2 = ground(x - side * 5);
+            const float q = TX + x, w = TY + y - 6, back = TY + y2 - 6, len = std::max(1.f, std::hypot(5.f, w - back)), dx = side * 5 / len, dy = (w - back) / len;
+            gfx::tri(q + dx * 5, w + dy * 5, q - dx * 3 - dy * 5, w - dy * 3 + dx * 5, q - dx * 3 + dy * 5, w - dy * 3 - dx * 5, 0xF0FCFA | (u32)(std::clamp(a, 0.f, 1.f) * 255) << 24);
+        }
+    }
+    const int walk = there ? 0 : clock / 6 % 6;
+    for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) if (has(r, c)) {
+        const float x = x0 + c * CELL, y = y0 + r * CELL;
+        gfx::rect(x, y, CELL, CELL, inside);
+        for (int i = 0; i < CELL; i++) {
+            if (!there && (i + walk) % 6 > 2) continue;
+            if (!has(r - 1, c)) gfx::rect(x + i, y, 1, 1, line);
+            if (!has(r + 1, c)) gfx::rect(x + CELL - 1 - i, y + CELL - 1, 1, 1, line);
+            if (!has(r, c + 1)) gfx::rect(x + CELL - 1, y + i, 1, 1, line);
+            if (!has(r, c - 1)) gfx::rect(x, y + CELL - 1 - i, 1, 1, line);
+        }
+    }
 }
 
 void Play::update(u32 down, u32 held) {
     clock++;
-    const float hour = mode == REPAIR ? (which < 2 ? 0 : which < 5 ? 1 : 2) : b.level < 4 ? 0 : b.level < 8 ? 1 : 2;
+    const float hour = mode == FIRST ? 2 - .6f * lit - (lit == Lessons::COUNT ? 1 : 0) : mode == REPAIR ? (which < 2 ? 0 : which < 5 ? 1 : 2) : b.level < 4 ? 0 : b.level < 8 ? 1 : 2;
     dusk += std::clamp(hour - dusk, -.004f, .004f);                   // the light changes over four seconds
     Pump& pump = below->pump;
     Mii& mii = below->mii[0];
@@ -276,15 +383,17 @@ void Play::update(u32 down, u32 held) {
         fight.update(foe, b, false);
         if (fight.ready()) foe.begin();
     } else if (!ended) {
-        if (mode != LESSON) score(b, mode == TIMED ? std::max(left, 0) : -1);
-        if (mode != LESSON) snd::song(hour == 0 ? SONG_DAY : hour == 1 ? SONG_EVENING : SONG_NIGHT);
+        if (mode != LESSON && mode != FIRST) score(b, mode == TIMED ? std::max(left, 0) : -1);
+        if (mode == FIRST) snd::song(SONG_DAY); else if (mode != LESSON) snd::song(hour == 0 ? SONG_DAY : hour == 1 ? SONG_EVENING : SONG_NIGHT);
         u8 in = stick::steer(held);
         if (down & (KEY_A | KEY_X)) in |= IN_CW;
         if (down & (KEY_B | KEY_Y)) in |= IN_CCW;
         if (down & KEY_UP) in |= IN_SLAM;
         if (down & (KEY_L | KEY_R)) in |= IN_HOLD;
         if (test::bot() != botSkill) { botSkill = test::bot(); if (botSkill >= 0) bot.start(botSkill, 5); }
+        freeze = false;
         if (mode == LESSON) in = teach();
+        else if (mode == FIRST) { const u8 raw = in; in = swim.step(b, in); wake(raw); }
         else if (botSkill >= 0) in = bot.think(b);
         if (fighting && tank.upside && botSkill < 0) in = (u8)((in & ~(IN_CW | IN_CCW)) | (in & IN_CW ? IN_CCW : 0) | (in & IN_CCW ? IN_CW : 0));      // it still turns the way the button says
         if (fighting && foe.phase == Boss::LAST && !b.pieceLive) {
@@ -295,8 +404,11 @@ void Play::update(u32 down, u32 held) {
         if (fighting && foe.phase == Boss::BEATEN && !foe.going) in = 0;
         const bool had = b.pieceLive;
         const int lx = b.px + 18, lc = b.piece.color;
-        b.tick(in);
-        game.see(b);
+        if (mode == FIRST && swim.stage == Lessons::RAIN) b.tick(in), tank.tick(b), in = swim.step(b, 0);      // it pours twice as fast as sand falls
+        if (freeze) b.nevents = 0; else b.tick(in);
+        if (mode == FIRST) splash();
+        if (mode == FIRST && swim.at < Lessons::COUNT - 1) for (int i = 0; i < b.nevents; i++) if (b.events[i].type == Ev::Bare) b.events[i] = b.events[--b.nevents], i--;      // the sun is kept for the end
+        if (mode != FIRST && mode != LESSON) game.see(b);
         cue(b, false);
         if (mode == ENDLESS && !fighting) {
             if (b.base < START) b.base++;                               // back to the usual speed, bit by bit
@@ -368,7 +480,7 @@ void Play::update(u32 down, u32 held) {
             if (left > 0 && left <= 600 && left % 60 == 0) snd::play(SFX_COUNT, .9f, left <= 180 ? 1.25f : 1);
         }
         // a clear that is running when the time is up still counts, and so does what a toy won by it does
-        if (mode == REPAIR ? (b.over && foe.phase < Boss::LAST) || (fixed() && fight.done()) : b.over || (mode == TIMED && left <= 0 && !b.clearT && !b.workT)) { if (mode == LESSON) start(3, LESSON); else end(); }
+        if (mode == REPAIR ? (b.over && foe.phase < Boss::LAST) || (fixed() && fight.done()) : b.over || (mode == TIMED && left <= 0 && !b.clearT && !b.workT)) { if (mode == LESSON) round++, start(3, LESSON); else end(); }
         joy = b.clearT || tank.loose || pump.falling() > 60 ? joy + 1 : 0;
         mii.mood(joy > 45 ? Mii::CHEER : deep ? Mii::BRACE : joy ? Mii::LOOK : Mii::IDLE);
         if (fighting && !foe.going) mii.mood(joy > 45 ? Mii::CHEER : foe.phase == Boss::WARN || foe.phase == Boss::ACT ? Mii::BRACE : fight.unseen() ? Mii::BRACE : foe.phase >= Boss::HURT || fight.glad() ? Mii::CHEER : Mii::LOOK);
@@ -429,6 +541,13 @@ void Play::results() {
 
 void Play::drawBottom() {
     below->draw();
+    if (mode == FIRST) {                                              // asleep: only the button has a lamp over it
+        const float n = .80f * (1 - lamps[1]);
+        if (n > .01f) gfx::rect(0, 0, 320, 240, 0x1E1206 | (u32)(n * 255) << 24);
+        coach.draw(216, 150, 1);
+        const float k = std::min(1.f, clock / 60.f) * (lit < Lessons::COUNT ? 1 : std::max(0.f, 1 - swim.t / 20.f));
+        if (k > 0) gfx::over(), gfx::text(FONT_SMALL, again ? "START: BACK" : "START: SKIP", 312, 226, gfx::SOFT & 0xFFFFFF | (u32)(170 * k) << 24, 1);
+    } else if (mode == LESSON) coach.draw(228, 158, .35f);
     if (prompt <= 0) return;
     const float u = prompt * prompt * (3 - 2 * prompt);
     gfx::shake(30 * (1 - u));                                         // the water comes up with what to press in it
@@ -524,6 +643,8 @@ void Play::drawTop(int eye, bool paused) {
         scene::end();
         gfx::over();
     }
+    if (mode == FIRST) dark(), place();
+    if (mode == LESSON) if (const float v = veil(aired, airs()); v > 0) gfx::over(), gfx::rect(TX, TY, W, VISIBLE, 0x1E1206 | (u32)(v * 255) << 24);
     static float dim = 0;                                                   // it is still, and a little darker: the game waits
     if (!eye) dim += ((paused ? 1.f : 0.f) - dim) * .18f;
     if (dim > .02f) { gfx::over(); gfx::near(0); gfx::rect(0, 0, 400, 240, 0x2A1804 | (u32)(dim * 0x70) << 24); }

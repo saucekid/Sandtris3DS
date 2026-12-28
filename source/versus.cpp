@@ -1,3 +1,4 @@
+#include "shows.h"
 #include "versus.h"
 #include "audio.h"
 #include "kiosk.h"
@@ -71,6 +72,7 @@ bool Versus::init(Below* b, Wall* w) {
     return tank[0].init() && tank[1].init() && pail.init() && gear.init() && gfx::load(frame, "romfs:/duel.t3x");
 }
 void Versus::begin() {
+    showing = false;
     below->cast(2);
     below->pump.reset();
     for (int k = 0; k < 2; k++) { tank[k].reset(); tank[k].sunk = 0; sample[k].forget(); sample[k].clean(); tank[k].sample = &sample[k]; tank[k].nextAt(HX[k], 100, 25); pours[k] = saidT[k] = joy[k] = 0; }
@@ -98,6 +100,11 @@ void Versus::computer(int skill, u32 seed) {
     for (int i = 0; i < 11; i++) theirName[i] = (u8)n[std::min<int>(i, std::strlen(n))];
     if (test::value("long", 0)) for (int i = 0; i < 10; i++) theirName[i] = test::value("long", 0) > 1 ? 0x3042 + i * 2 : 'W';
     dressed = true;
+}
+void Versus::show(int which) {
+    computer(0, 3);
+    showing = true; turn = which;
+    s.setReady(true);
 }
 void Versus::online(Link* link, bool host, u32 seed) {
     sand::Profile p;
@@ -152,7 +159,7 @@ void Versus::update(u32 down, u32 held, bool away) {
     clock++;
     s.update((u32)osGetTime());
     if (!dressed && s.phase >= Phase::Lobby && s.phase != Phase::Lost) meet();
-    if (waiting() && !away) {
+    if (waiting() && !away && !showing) {
         if (down & KEY_A && !s.ready) { s.setReady(true); snd::play(SFX_YES); }
         const int q = down & KEY_X ? 0 : down & KEY_Y ? 1 : down & KEY_L ? 2 : down & KEY_R ? 3 : -1, e = q < 0 ? -1 : 4 + save.locker.key[q] - locker::FIRST[locker::MOVES];      // the keys move, a finger takes down a float
         touchPosition at;
@@ -175,8 +182,8 @@ void Versus::update(u32 down, u32 held, bool away) {
     if (s.phase != was) {
         test::log("versus: phase %d, outcome %d, why %d, ticks %lu/%lu, repairs %lu, lag %d ms", (int)s.phase, (int)s.outcome, (int)s.why, (unsigned long)s.mine.ticks, (unsigned long)s.theirs.ticks, (unsigned long)s.repairs, (int)s.lagMs);
         if (s.phase == Phase::Countdown) { for (auto& t : tank) t.reset(), t.sunk = 0; for (auto& q : sample) q.forget(), q.leave(); below->pump.reset(); after = 0; pours[0] = pours[1] = 0; game.start(club::VERSUS); game.person = !s.cpu; game.skill = s.cpu ? rival : -1; snd::song(SONG_NONE); }
-        if (s.phase == Phase::Playing) { snd::play(SFX_GO); snd::song(SONG_VERSUS); for (Tank& q : tank) q.say("GO!", W / 2, 92, 4, Tank::QUICK, 40, 74); }
-        if (s.phase == Phase::Lobby) snd::song(SONG_EVENING);
+        if (s.phase == Phase::Playing && !showing) { snd::play(SFX_GO); snd::song(SONG_VERSUS); for (Tank& q : tank) q.say("GO!", W / 2, 92, 4, Tank::QUICK, 40, 74); }
+        if (s.phase == Phase::Lobby && !showing) snd::song(SONG_EVENING);
         if (s.phase == Phase::Result) {
             snd::song(SONG_NONE);
             for (int k = 0; k < 2; k++) {
@@ -198,7 +205,7 @@ void Versus::update(u32 down, u32 held, bool away) {
     }
     if (live()) {
         if (s.phase == Phase::Countdown) {
-            const int n = (s.count + 49) / 50;
+            const int n = showing ? 0 : (s.count + 49) / 50;
             if (n != lastCount && n && n < 4) { snd::play(SFX_COUNT); const char d[2] = {(char)('0' + n), 0}; for (Tank& q : tank) q.say(d, W / 2, 92, n, Tank::QUICK, 66, 60); }
             lastCount = n;
         }
@@ -216,9 +223,17 @@ void Versus::update(u32 down, u32 held, bool away) {
         if (const int k = s.phase == Phase::Playing && s.mine.ticks == 5 && s.cpu ? test::value("past", 0) : 0) sample[0].pretend(s.mine, k), sample[1].pretend(s.theirs, k * 2 / 3);
         if (test::value("stop", 0) && s.phase == Phase::Playing && s.cpu) (test::value("stop", 0) > 1 ? s.theirs : s.mine).over = true;
 #endif
+        if (showing && s.phase == Phase::Countdown) s.count = 1;
+        if (showing && s.phase == Phase::Playing) {
+            const u32 t = s.mine.ticks;
+            if (t == 1) { shows::gap(s.mine, false); shows::gap(s.theirs, false, 2); s.theirs.piece = {1, 3, 0}; }
+            if (t == 6 && turn) s.mine.addPour({2, 230, 1500, 0});
+            in = t == (turn ? 110u : 60u) ? IN_SLAM : 0;
+            press = in;
+        }
         s.tick(in);
-        if (s.phase != Phase::Countdown) game.see(s.mine);
-        if (s.phase != Phase::Countdown) { cue(s.mine, false); score(s.mine); tank[0].tick(s.mine); sample[0].see(s.mine); }
+        if (s.phase != Phase::Countdown && !showing) game.see(s.mine);
+        if (s.phase != Phase::Countdown) { cue(s.mine, false); if (!showing) score(s.mine); tank[0].tick(s.mine); sample[0].see(s.mine); }
         for (int k = 0; k < 2; k++) {              // a bucket thrown at somebody
             const Board& b = k ? s.theirs : s.mine;
             if (b.npours > pours[k]) { below->toss(k == 1, b.pours[b.npours - 1].color); snd::play(k ? SFX_BUCKET : SFX_WARN, .9f, 1, k ? .4f : -.4f); }
@@ -263,7 +278,7 @@ void Versus::update(u32 down, u32 held, bool away) {
     below->update(tank[0].loose || below->pump.falling());
 }
 
-void Versus::leave() { bank(s.mine); settle(); s.leave(); for (Mii& m : below->mii) m.act(-1); }
+void Versus::leave() { if (!showing) bank(s.mine), settle(); showing = false; s.leave(); for (Mii& m : below->mii) m.act(-1); }
 const char* Versus::reason() const {
     return s.why == Why::Left ? "THEY LEFT THE POOL." : s.why == Why::Version ? "THE OTHER GAME IS A DIFFERENT VERSION." : s.why == Why::Garbage ? "THE CONNECTION WAS GARBLED." : "THE CONNECTION WAS LOST.";
 }

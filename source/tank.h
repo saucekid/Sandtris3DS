@@ -63,6 +63,7 @@ public:
     bool frozen(int c, int r) const { for (const Word& w : words) if (w.t && r >= w.y && r < w.y + w.h && c >= w.x && c < w.x + w.w) { const u8 v = w.cell[r - w.y][c - w.x]; if (v != 255 && v >= 2 + 24) return true; } return false; }      // a letter stands there, and it is ice
     void tint(int x0, int x1, int color, int y0 = 0, int y1 = 999);
     void bump(float v) { vjolt += v; }
+    void spray(float x, float y, int color, int n, float hard);                 // grains that jump up and to the sides
     float sway = 0;                                                            // how far the sand wavers while it works itself loose
     void pieceOver(const sand::Board& b, float x, float y) const;               // the falling piece once more, in front of a limb
     void behind(int view) { shaft.view = view < 0 ? 0 : view; }      // the view from the kiosk

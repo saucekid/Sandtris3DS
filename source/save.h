@@ -16,6 +16,7 @@ struct Save {
     locker::Kept locker;                          // the kiosk. Whatever comes later goes after this
     club::Kept club;                              // badges and today's plan
     s32 deepest;                                  // the depth you got to in Endless; 0 before the first swim that was counted
+    s32 taught;                                   // the first swim has been done, or passed over
     u32 sum;                                      // last: checks everything before it
 };
 extern Save save;

@@ -96,6 +96,8 @@ public:
     Piece piece, held, next[3];
     int px = 0, py = 0;                // the piece's 4x4 box, in grains from the hidden top
     bool pieceLive = false, holdUsed = false, over = false;
+    void rest() { pieceLive = false; spawnT = gap = 1 << 28; }      // no piece comes until one is handed over
+    void hand(Piece p) { spawn(p); holdUsed = false; }
     int ghostY() const;
     int speed() const { return gravity(); }      // of the piece, in 1/256 grain a tick
     static u8 shadeAt(int gx, int gy); // the shade a block's grain gets

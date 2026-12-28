@@ -39,12 +39,14 @@ void loadSave() {
     if (save.music > 5) save.music = 4;
     if (save.effects > 5) save.effects = 5;
     if (save.skill > 2) save.skill = 0;
+    if (save.drained || save.best[0] || save.best[1] || save.wins || save.losses) save.taught = 1;      // from before there was a first swim
     if (!save.locker.ready) save.locker.first(save.drained);
     save.locker.tidy();
     save.club.tidy();
     save.locker.found = (u8)save.club.secrets(); save.locker.tidy();
     save.club.today(theDay());
 #ifdef SELFTEST
+    if (test::value("fresh", 0)) save.taught = 0;
     if (const int w = test::value("rich", 0)) { static constexpr s32 HAS[2][5] = {{0, 42568, 13310, 58582, 81400}, {0, 391250, 88400, 152300, 61200}}; for (int c = 1; c < 5; c++) save.locker.sand[c] = HAS[w > 1][c]; }
     if (const int b = test::value("own", 0)) for (int i = 0; i < locker::THINGS; i++) if (i % 3 == b % 3 && locker::COST[i].a) save.locker.get(i);
     for (int r = 0; r < locker::ROWS; r++) { char k[4] = {'o', 'n', (char)('0' + r), 0}; if (const int w = test::value(k, 0)) save.locker.on(r) = (s8)(locker::FIRST[r] + w - 1), save.locker.get(save.locker.on(r)), save.locker.odd = 0; }
@@ -74,6 +76,7 @@ void eraseSave() {
     std::memcpy(save.server, s.server, sizeof save.server);
     save.locker.first(0); save.locker.tidy();
     save.club.tidy(); save.club.today(theDay());
+    save.taught = 1;                               // whoever erases knows how to play
     game = {};
     redress = true;
     storeSave();

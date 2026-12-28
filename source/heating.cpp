@@ -66,7 +66,23 @@ bool Fight::snap(int x, int y) {                  // on the lower screen: they c
     return false;
 }
 
+// Where the ground is. It moves a little at a time, so each column is looked for from where it was; a few are looked for from the top.
+void Fight::feel(const Board& b) {
+    auto solid = [&](int c, int r) { return b.cell(c, RIM + r) && (r + 1 >= VISIBLE || b.cell(c, RIM + r + 1)); };
+    for (int c = 0; c < W; c++) {
+        int r = (c + s) % 24 && s > 2 ? std::min<int>(soilAt[c], VISIBLE) : 0;
+        while (r < VISIBLE && !solid(c, r)) r++;
+        while (r > 0 && r < VISIBLE && solid(c, r - 1)) r--;
+        soilAt[c] = (s16)r;
+    }
+}
+float Fight::soil(float c) const {
+    int sum = 0;
+    for (int i = -4; i <= 4; i += 2) sum += soilAt[std::clamp((int)c + i, 0, W - 1)];
+    return sum * .2f;
+}
 void Fight::chill(const Boss& q, const Board& b) {
+    feel(b);
     float toX = 0, toY = 1; bool jets = false; float far_ = 0;      // the row it blows at, when that is no piece
     float x = TX + 100, y = -40, blows = 0, frost = .35f, warm = 0, k = .03f;
     if (stage == INTRO) {
@@ -82,8 +98,9 @@ void Fight::chill(const Boss& q, const Board& b) {
         if (s > 300) y = -40;
     } else if (stage == FIGHT) {
         const int R = q.icing();
-        if (q.phase == Boss::WARN) { x = TX + q.x + 8 * std::sin(q.t * .05f); y = TY + std::min(q.y - 44.f, 92.f); blows = q.t > 60 ? .35f : 0; frost = .4f + .6f * smooth(20, 110, q.t); }
-        if (q.phase == Boss::ACT && !q.blow && q.t <= Boss::FROZEN) { x = TX + q.x + .85f * R * std::sin(q.t * .13f); y = TY + std::min(q.y - 42.f, 94.f); blows = 1; frost = 1; k = .05f; jets = q.t > 14; toX = -.30f * std::cos(q.t * .13f); toY = std::sqrt(1 - toX * toX); far_ = q.y + 1; }
+        if (q.phase == Boss::WARN) { x = TX + q.x + 8 * std::sin(q.t * .05f); y = TY + std::clamp(soil(x - TX) - 46, 12.f, 142.f); blows = q.t > 60 ? .35f : 0; frost = .4f + .6f * smooth(20, 110, q.t); }
+        if (q.phase == Boss::ACT && !q.blow && q.t <= Boss::FROZEN) { x = TX + q.x + .85f * R * std::sin(q.t * .13f); y = TY + std::clamp(soil(x - TX) - 40, 12.f, 146.f); blows = 1; frost = 1; k = .085f; jets = q.t > 14;      // up over a peak, and down into a valley
+            toX = -.30f * std::cos(q.t * .13f); toY = std::sqrt(1 - toX * toX); far_ = q.y + 1; }
         else if (q.phase == Boss::ACT) {                                   // it draws back, but it still sees to the pieces
             x = TX + W / 2.f + 34; y = q.cold ? 6.f : -30.f; frost = 1;
             if (q.cold && b.pieceLive && q.chilled && !q.iced()) {         // beside it, a little higher, and pointing at it
@@ -100,6 +117,16 @@ void Fight::chill(const Boss& q, const Board& b) {
             }
         }
         if (q.phase == Boss::ACT && q.t == Boss::SPREADS) snd::play(SFX_FROST);
+        if (!q.floe[0].id) for (s16& g : grew) g = 0;
+        else if (q.phase == Boss::ACT && !q.blow && q.t <= Boss::FROZEN + 2) {      // the edge of the frost: the air over it freezes, too, and rolls ahead of it
+            const Boss::Floe& f = q.floe[0];
+            for (int c = f.x0; c <= f.x1; c++) if (!grew[c]) grew[c] = (s16)s;
+            if (q.t < Boss::FROZEN) for (int e = 0; e < 2; e++) {
+                const float c = e ? f.x1 : f.x0, way_ = e ? 1 : -1, high = 1 - soil(c) / VISIBLE;
+                if ((s + e) % 3 == 0) fizz[nextFizz = (nextFizz + 1) % 150] = {TX + c, TY + soil(c) - 3, way_ * (.35f + .3f * rnd(s + e)), 50, 50, 4, 0};
+                if ((s + e) % 7 == 0) puff(TX + c, TY + soil(c) - 2, way_ * .5f + downhill(c) * 1.4f + (rnd(s * 3) - .5f), -.7f - (.5f + 1.5f * high) * rnd(s * 7), 0, 18 + (int)(14 * high));
+            }
+        }
         if (q.phase == Boss::ACT && !q.blow && (q.t == 58 || q.t == 90)) snd::play(SFX_FROST, .7f, 1.15f);
         if (q.phase == Boss::HURT || pain < 130) {                         // the shock goes up the pipe: the frost jumps off it, and for a moment it is warm
             x = TX + q.brokeX + 14 * std::exp(-pain * .03f) * std::sin(pain * .5f); y = 4 - 40 * smooth(70, 120, pain);
@@ -141,12 +168,20 @@ void Fight::chill(const Boss& q, const Board& b) {
     // its breath: mist that sinks, and rolls along whatever it meets
     const V3 m = up[0].p[6];
     if (breath.x > .2f && !over && !jets) for (int n = 0; n < 2; n++) if (rnd(s * 7 + n) < breath.x) fizz[nextFizz = (nextFizz + 1) % 150] = {acrossOf(m) + (rnd(s * 3 + n) - .5f) * 18, downOf(m) + 7, (rnd(s * 5 + n) - .5f) * .7f, 64, 64, 4, 0};
+    for (Fizz& f : fizz) if (f.life && f.kind == 5) {                      // cold that runs along the ground: faster downhill, and over an edge it falls
+        f.life--;
+        f.sway = std::clamp((f.sway + .16f * downhill(f.x - TX)) * .975f, -3.2f, 3.2f);
+        f.x += f.sway;
+        if (f.x < TX + 1 || f.x > TX + W - 2) { f.life = 0; continue; }
+        const float on = TY + soilAt[std::clamp((int)f.x - (int)TX, 0, W - 1)] - 1;
+        f.y = f.y < on - 3 ? std::min(on, f.y + 2.6f) : on;
+    }
     for (Fizz& f : fizz) if (f.life && f.kind == 4) {
         f.life--;
         const int c = (int)f.x - TX, r = (int)f.y - TY;
         const bool sits = r >= 0 && r < VISIBLE - 4 && c >= 0 && c < W && b.cell(c, RIM + r + 4);
         if (stage == WIN) f.y += f.life > 40 ? 1.1f : -.5f, f.x += f.sway * .6f;
-        else if (sits) f.x += f.sway * 2.6f, f.y -= .1f; else f.y += .5f + .02f * std::max(0.f, (r < 0 ? 0 : (float)(q.y - r))), f.x += f.sway * .5f;
+        else if (sits) f.sway = std::clamp(f.sway + .035f * downhill(f.x - TX), -.9f, .9f), f.x += f.sway * 2.6f, f.y -= .1f + .5f * std::max(0.f, -downhill(f.x - TX) * (f.sway < 0 ? -1 : 1)); else f.y += .5f + .02f * std::max(0.f, (r < 0 ? 0 : (float)(q.y - r))), f.x += f.sway * .5f;
         if (f.x < TX + 1 || f.x > TX + W - 2) f.sway = -f.sway;
     }
     // the piece it is after: the frost starts where the jet meets it, and closes over it
@@ -159,9 +194,13 @@ void Fight::chill(const Boss& q, const Board& b) {
     if (jets && far_ > 0) {                                               // at the title, or at the heap it is about to freeze
         const float mx = acrossOf(m) - TX, my = downOf(m) - TY;
         jetL = std::clamp((far_ - my) / std::max(.3f, dirY), 8.f, 70.f);
-        if (stage == FIGHT) for (jetL = 5; jetL < 74; jetL += 1) { const int c = (int)(mx + dirX * jetL), r = (int)(my + dirY * jetL); if (c < 0 || c >= W || r >= VISIBLE || (r >= 0 && b.cell(c, RIM + r))) break; }      // as far as the first sand
+        if (stage == FIGHT) for (jetL = 5; jetL < 88; jetL += 1) { const int c = (int)(mx + dirX * jetL), r = (int)(my + dirY * jetL); if (c < 0 || c >= W || r >= VISIBLE || (r >= 0 && b.cell(c, RIM + r))) break; }      // as far as the first sand
         if (s % 2 == 0) { const float side = rnd(s * 3) > .5f ? 1.f : -1.f; puff(TX + mx + dirX * jetL, TY + my + dirY * jetL, side * (.6f + 1.3f * rnd(s * 5)), -.5f - .7f * rnd(s * 7), 0, 16 + (int)(10 * rnd(s))); }
         if (s % 5 == 0) fizz[nextFizz = (nextFizz + 1) % 150] = {TX + mx + dirX * jetL, TY + my + dirY * jetL, (rnd(s * 5) - .5f) * 1.2f, 50, 50, 4, 0};
+        if (stage == FIGHT && s % 2 == 0) {                               // it splashes both ways, harder from close by
+            const float hard = 1.1f + 1.5f * (1 - jetL / 88), side = s % 4 ? 1 : -1;
+            fizz[nextFizz = (nextFizz + 1) % 150] = {TX + mx + dirX * jetL, TY + my + dirY * jetL, side * hard * (.6f + .6f * rnd(s * 11)) + dirX, 34, 34, 5, 0};
+        }
     } else if (jets && b.pieceLive) {
         const float mx = acrossOf(m) - TX, my = downOf(m) - TY;
         for (float d = 4; d < 70 && jetL == 0; d += 1) {
@@ -271,6 +310,7 @@ void Fight::drawBoiler() {
 // How ice looks, wherever it is: the grain under it keeps its colour, seen through blue glass, with needles of frost grown across it.
 // Nothing here goes white all over: which colour lies where has to stay readable.
 constexpr u16 GLASS[5] = {rgb(16, 26, 31), rgb(31, 15, 19), rgb(27, 30, 16), rgb(13, 21, 31), rgb(14, 30, 24)};      // red, yellow, blue and green as ice: one blue over all of them made mud of the red
+int grainy(int x, int y) { u32 h = (u32)x * 374761393u + (u32)y * 668265263u; h = (h ^ h >> 13) * 1274126177u; return (int)(h >> 16 & 15); }      // 0 to 15, scattered: no rows or columns in it
 bool needle(int c, int r) {
     const int a = c + r + 400, b = c * 2 - r + 800, d = c - r * 2 + 800;
     return (a % 11 == 0 && rnd(a / 11 * 31 + (b >> 4) * 7) > .42f) || (b % 23 == 0 && rnd(b / 23 * 57 + (a >> 3)) > .50f) || (d % 29 < 2 && (d + r) % 2 == 0 && rnd(d / 29 * 13 + (a >> 4) * 3) > .60f);
@@ -313,6 +353,23 @@ void Fight::frozen(const Boss& q, const std::function<void(int, int, u16)>& dot)
             }
             dot(c, y, v);
         }
+        if (sheet) for (int k = 0; k < 17; k++) {                             // crystals stand on it: they shoot up where the frost arrives, higher on a peak, and lean out from a slope
+            const int c = 2 + k * 7 + (int)(5 * rnd(k * 29 + 5));
+            if (c < f.x0 || c > f.x1 || !grew[c]) continue;
+            int r = f.y0; while (r <= f.y1 && Boss::whose(c, r) != f.id) r++;
+            if (r > f.y1) continue;
+            const float age = s - grew[c], down_ = downhill(c), crown = std::clamp((soil(c - 11) + soil(c + 11)) * .5f - soil(c), -2.f, 5.f), high = 1 - (r - RIM) / (float)VISIBLE;
+            const float pop = age < 7 ? age / 5.6f : 1 + .25f * std::exp(-(age - 7) * .16f) * std::cos((age - 7) * .5f);
+            const float l = (3 + 5 * rnd(k * 13 + 1) * (.6f + .8f * high) + crown) * pop * (1 - .45f * smooth(60, 140, age)) * std::min(1.f, .25f + ripe);
+            for (int i = 0; i < l; i++) {
+                const float half = 2.3f * (1 - i / l), mid_ = c + std::clamp(down_, -1.1f, 1.1f) * .8f * i;
+                for (int x = (int)std::ceil(mid_ - half); x <= (int)std::floor(mid_ + half); x++) {
+                    const int y = r - RIM - 1 - i;
+                    if (x < 0 || x >= W || y < 0 || !board || board->cell(x, RIM + y)) continue;
+                    dot(x, y, x < mid_ - .3f || i > l - 2 ? SHEEN : x > mid_ + .6f ? COLD : RIME);
+                }
+            }
+        }
         if (sheet && ripe > .3f) for (int k = 0; k < 9; k++) {                // now and then a crystal catches the light
             const int c = f.x0 + (int)(rnd(k * 7 + 1) * (f.x1 - f.x0)), a = (s + k * 53) % 170, l = a < 14 ? 2 - std::abs(a - 7) / 3 : -1;
             if (l < 0 || c >= W) continue;
@@ -340,10 +397,20 @@ void Fight::frozen(const Boss& q, const std::function<void(int, int, u16)>& dot)
             }
         }
     }
+    for (const Fizz& f : fizz) if (f.life && f.kind == 5) {                   // a streak that lies on the ground, as long as it is fast
+        const int x = (int)f.x - (int)TX, n = 2 + (int)(2.4f * std::fabs(f.sway)), way_ = f.sway > 0 ? 1 : -1, y = (int)f.y - (int)TY;
+        const bool airy = x >= 0 && x < W && y < soilAt[x] - 3;
+        for (int i = 0; i < n; i++) {
+            const int c = airy ? x : x - i * way_; if (c < 0 || c >= W) break;
+            const int r = airy ? y - i : soilAt[c] - 1;
+            if (airy && i > 2) break;
+            if (r >= 0 && r < VISIBLE && std::abs(r - y) < 12 && (f.life > 8 || (i + s) % 2)) dot(c, r, airy ? COLD : i < n / 2 ? SHEEN : i < n - 1 ? RIME : COLD);
+        }
+    }
     for (const Fizz& f : fizz) if (f.life && f.kind == 4) {                   // mist: a loose ball of dots that thins as it spreads
         const float u = 1 - f.life / (float)f.whole;
         const int x = (int)f.x - TX, y = (int)f.y - TY, R = 2 + (int)(3 * u), n = (int)(13 * (1 - u) * std::min(1.f, u * 8));
-        for (int j = -R; j <= R; j++) for (int i = -R; i <= R; i++) if (i * i + j * j <= R * R + 1 && (int)((((x + i) * 73856093u ^ (y + j) * 19349663u) >> 7) & 15) < n - (i * i + j * j) * 6 / (R * R + 1) && x + i >= 0 && x + i < W && y + j >= 0 && y + j < VISIBLE) dot(x + i, y + j, u < .3f ? SHEEN : RIME);
+        for (int j = -R; j <= R; j++) for (int i = -R; i <= R; i++) if (i * i + j * j <= R * R + 1 && grainy(x + i, y + j) < n - (i * i + j * j) * 6 / (R * R + 1) && x + i >= 0 && x + i < W && y + j >= 0 && y + j < VISIBLE) dot(x + i, y + j, u < .2f ? SHEEN : u < .55f ? RIME : COLD);
     }
 }
 

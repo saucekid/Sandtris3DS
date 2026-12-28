@@ -8,6 +8,8 @@
 #include <memory>
 #include <vector>
 
+#include "../core/lessons.h"
+#include "../core/shows.h"
 #include "../core/purse.h"
 #include "../core/release.h"
 #include "../core/release_key.h"
@@ -1343,6 +1345,60 @@ static void purse() {
         CHECK(b->by[1] + b->by[2] + b->by[3] + b->by[4] == b->grains && b->by[0] == 0);
     }
 }
+// The first swim: whoever does as shown gets through, and so does whoever hits every button at once.
+// What how to play shows really happens: nothing drains before the piece is down, and then it does.
+static void shows_() {
+    using namespace shows;
+    static Board b;
+    for (int k = 0; k < 4; k++) for (int slam = 40; slam < 120; slam += 7) {
+        b.start(3, false); b.tick(0);
+        if (k) toy(b, k); else gap(b, false);
+        int clears = 0, landed = 0, big = 0; bool won = false;
+        for (int t = 0; t < 260; t++) {
+            b.tick(t == slam ? IN_SLAM : 0);
+            for (int i = 0; i < b.nevents; i++) { const Event& e = b.events[i]; if (e.type == Ev::Slam && !landed) landed = t; if (e.type == Ev::Clear) { CHECK(landed); clears++; big = std::max(big, (int)e.a); } if (e.type == Ev::ToyWon) won = true; }
+        }
+        CHECK(clears >= 1 && big > BUCKET && won == (k > 0));
+    }
+    FILE* f = std::fopen("romfs/chain.bin", "rb");
+    CHECK(f);
+    if (!f) return;
+    static u8 file[16384]; const size_t n = std::fread(file, 1, sizeof file, f); std::fclose(f);
+    Moment m;
+    for (size_t cut = 0; cut < n; cut += 37) CHECK(!m.open(file, cut));
+    CHECK(m.open(file, n));
+    b.start(3, false); b.tick(0);
+    CHECK(b.load(m.snap, m.n));
+    int colour[4] = {}, clears = 0, landed = 0;
+    for (int t = 0; t < 200; t++) { b.tick(m.at(t)); for (int i = 0; i < b.nevents; i++) { if (b.events[i].type == Ev::Slam && !landed) landed = t; if (b.events[i].type == Ev::Clear) { CHECK(landed); if (clears < 4) colour[clears] = b.clearColor; clears++; } } }
+    CHECK(clears == 3 && b.chain == 3 && colour[0] == 1 && colour[1] == 2 && colour[2] == 3);
+}
+static void lessons() {
+    static Board b;
+    for (int run = 0; run < 400; run++) {
+        Rng r; r.s = 77 + run;
+        Lessons l;
+        b.start(3 + run, false);
+        for (int k = 0; k < Lessons::COUNT; k++) {
+            const s32 was = b.grains;
+            l.start(b, k, k == Lessons::MOVE && run % 4 < 2);
+            int n = 0, chain = 0, presses = 0;
+            for (; l.stage != Lessons::DONE && n < 20000; n++) {
+                u8 in = 0;
+                if (run == 0) { if (l.stage == Lessons::ASK && l.t % 12 == 0) in = l.wants(b), presses++; }
+                else if (run % 2) in = r.below(3) ? 0 : (u8)r.next();
+                else in = r.below(4) ? 0 : (u8)(1 << r.below(8));
+                if (l.stage == Lessons::RAIN) CHECK(!b.pieceLive && !b.clearT);          // nothing drains before you have done anything
+                b.tick(l.step(b, in));
+                for (int i = 0; i < b.nevents; i++) if (b.events[i].type == Ev::Clear) chain = std::max<int>(chain, b.events[i].b);
+                CHECK(!b.over);
+            }
+            CHECK(l.stage == Lessons::DONE && b.topRow() == H && b.grains > was);
+            CHECK(chain == (k == Lessons::CHAIN ? 3 : 1));
+            if (run == 0) CHECK(n < 460 && presses < 8 && l.t == 0);
+        }
+    }
+}
 static void grows() {
     constexpr u32 MAGIC = 0x53444E31;
     u8 file[512]; Rng r; r.s = 9;
@@ -1604,7 +1660,7 @@ static void turns() {
 int main(int argc, char** argv) {
     g_self = argv[0];
     if (argc > 4 && !std::strcmp(argv[1], "some")) { g_real = argc > 5; g_knows = argc > 6; some(std::atoi(argv[2]), (u32)std::atoi(argv[3]), (u32)std::atoi(argv[4])); return 0; }
-    struct { const char* n; void (*f)(); } all[] = {{"falls", falls}, {"bridges", bridges}, {"wet", wet}, {"buckets", buckets}, {"fine", fine}, {"toys", toys}, {"toyEdges", toyEdges}, {"sameSeed", sameSeed},
+    struct { const char* n; void (*f)(); } all[] = {{"falls", falls}, {"lessons", lessons}, {"shows", shows_}, {"bridges", bridges}, {"wet", wet}, {"buckets", buckets}, {"fine", fine}, {"toys", toys}, {"toyEdges", toyEdges}, {"sameSeed", sameSeed},
         {"saves", saves}, {"clean", clean}, {"lossy", lossy}, {"awful", awful}, {"endings", endings}, {"sinks", sinks}, {"depthOfTools", depthOfTools}, {"hanging", hanging}, {"liar", liar}, {"bots", bots}, {"middle", middle}, {"peak", peak}, {"visits", visits}, {"swim", swim}, {"turns", turns}, {"helps", [] { helpers(HOSE, 60); }}, {"favour", [] { helpers(ROLLER, 900); }}, {"plugger", plugger}, {"bulge", bulge}, {"walls", walls}, {"squeezer", squeezer}, {"boss1", [] { bosses(0); }}, {"boss2", [] { bosses(1); }}, {"boss3", [] { bosses(2); }}, {"boss4", [] { bosses(3); }}, {"boss5", [] { bosses(4); }}, {"boss6", [] { bosses(5); }}, {"boss7", [] { bosses(6); }}, {"ice", [] { aimed(CHILL); }}, {"jam", [] { aimed(CLOCK); }}, {"boss8", [] { bosses(7); }}, {"boss9", [] { bosses(8); }}, {"waits", waits}, {"painter", painter}, {"unstuck", unstuck}, {"brimful", brimful}, {"levels", levels}, {"chains", chains}, {"bare", bare}, {"buries", buries}, {"purse", purse}, {"clubs", clubs}, {"notes", notes}, {"frames", frames}, {"grows", grows}, {"bench", bench}};
     for (auto& t : all) {
         if (argc > 1 && std::strcmp(argv[1], t.n)) continue;

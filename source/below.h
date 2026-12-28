@@ -11,6 +11,7 @@ class Fight;
 class Tag;
 class Below {
 public:
+    void clear() { aside = true; up = 1; }      // they are not there to begin with
     bool aside = false;                           // the clock and the depth scale make room
     Fight* guest = nullptr;                       // a boss has a limb down here, too
     const Tag* hung = nullptr;                    // on the title something hangs from the ceiling

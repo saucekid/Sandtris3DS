@@ -415,6 +415,15 @@ void Tank::tick(const Board& b) {
     before = b.level;
 }
 
+void Tank::spray(float x, float y, int color, int n, float hard) {
+    for (int k = 0; k < n; k++) {
+        auto& d = dust[nextDust = (nextDust + 1) % DUST];
+        const float side = rng.below(2) ? 1.f : -1.f;
+        d.x = x + side * rng.below(4); d.y = y - rng.below(3);
+        d.vx = side * hard * (.25f + rng.below(100) * .016f); d.vy = -hard * (.4f + rng.below(100) * .012f);
+        d.c = (u8)color; d.life = (u8)(14 + rng.below(16));
+    }
+}
 void Tank::move(Pump* pump) {
     auto drip = [&](float x, float y, u8 c) { if (loose < MAX && y >= 0 && y < VISIBLE) g[loose++] = {(s16)(std::clamp<float>(x, 1, W - 2) * 16), (s16)(y * 16), (s16)(rng.below(9) - 4), (s16)rng.below(12), c}; };
     if (pull.t && ++pull.t > 96) pull.t = 0;

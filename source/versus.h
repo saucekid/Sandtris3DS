@@ -11,6 +11,10 @@ public:
     int clearing(int k) const { return k ? s.theirs.clearT : s.mine.clearT; }
     bool init(Below* below, Wall* wall);
     void computer(int skill, u32 seed);
+    void show(int which);                          // nobody plays: a bucket goes over (0), or one is coming and is made smaller (1), again and again
+    bool showing = false;
+    u8 press = 0;                                  // what is pressed in the show right now
+    int shown() const { return (int)s.mine.ticks; }
     void online(sand::Link* link, bool host, u32 seed);
     void update(u32 down, u32 held, bool away);   // away: looking at the pause menu
     void drawTop(int eye);
@@ -41,6 +45,7 @@ private:
     int shirt[2] = {};
     static constexpr int MOVE = 130;
     int doing[2] = {}, doT[2] = {}, wear[2][9] = {};      // a move, and for how long; what each has on from the kiosk, -1 for nothing
+    int turn = 0;
     void begin();
     void meet();
     void emote(int k, int e);

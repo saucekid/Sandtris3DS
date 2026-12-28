@@ -2,6 +2,9 @@
 // One player at the tank.
 #include "below.h"
 #include "bot.h"
+#include "coach.h"
+#include "lessons.h"
+#include "shows.h"
 #include "fight.h"
 #include "tally.h"
 #include "sample.h"
@@ -28,7 +31,7 @@ private:
 
 class Play {
 public:
-    enum Mode { ENDLESS, TIMED, LESSON, REPAIR };
+    enum Mode { ENDLESS, TIMED, LESSON, REPAIR, FIRST };      // LESSON plays itself; FIRST is the first swim, see core/lessons.h
     bool init(Below* below, Wall* wall);
     void start(u32 seed, Mode m);
     void update(u32 down, u32 held);
@@ -44,8 +47,15 @@ public:
     sand::Boss foe;
     int which = 0;                                // which boss, in REPAIR
     bool fixed() const { return mode == REPAIR && fight.ready() && foe.phase == sand::Boss::BEATEN; }
-    int lesson = 0;                               // which one is being shown
+    int lesson = 0, round = 0;                    // which one is being shown, and for the how manieth time
+    bool swum() const { return mode == FIRST && swim.stage == sand::Lessons::DONE && swim.at == sand::Lessons::COUNT - 1 && swim.t > 200; }
+    static float veil(int t, int length);         // a show starts out of the dark and ends in it
+    bool again = false;                           // the first swim, for somebody who has had theirs
+    Coach coach;                                  // the one button on the lower screen
+    int airs() const { return lesson == 0 ? 560 : lesson == 1 ? 270 : lesson == 2 ? 275 : 330; }      // how long each show runs
 private:
+    int aired = 0; bool freeze = false;           // how far it is; it stands still for a look
+    void splash(); float pouring = 0;             // sand coming in, in the first swim
     Below* below = nullptr;
     Wall* wall = nullptr;
     Tank tank;
@@ -70,4 +80,10 @@ private:
     void results();
     Sample sample;
     u8 teach();
+    sand::Lessons swim;
+    float lamps[3] = {};                          // how much light is on: beside the tank, in the pump room, everywhere
+    int lit = 0, strikes = 0;                     // lessons done; frames since the last lamp was switched on
+    void wake(u8 in);
+    void dark() const;
+    void place() const;
 };
