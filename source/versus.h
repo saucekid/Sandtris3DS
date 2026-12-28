@@ -28,6 +28,7 @@ public:
     bool lost() const { return s.phase == sand::Phase::Lost; }
     bool canStop() const { return s.cpu || door; }         // only the computer waits for you
     bool waiting() const { return s.phase == sand::Phase::Lobby || (s.phase == sand::Phase::Result && after > 100); }
+    bool back();                                   // B, with the rules open: the floats are back. False: B leaves
     const char* reason() const;
     void leave();
     const class Kiosk* kiosk = nullptr;            // has the towels
@@ -52,7 +53,9 @@ private:
     static constexpr int MOVE = 130;
     int doing[2] = {}, doT[2] = {}, wear[2][9] = {};      // a move, and for how long; what each has on from the kiosk, -1 for nothing
     int turn = 0;
-    int door = 0, gone = 0, peek = 0;              // peek: how long the rules stay up in place of the floats
+    static constexpr int OPEN = -1;
+    int door = 0, gone = 0, peek = 0;              // peek: how long the rules stay up in place of the floats; OPEN: until B
+    bool usual = false;                            // against anyone: the usual rules, and nobody changes them
     bool lit = false, editing = false;             // lit: the empty tank has its words. editing: the buttons are on the rules
     u8 seen = 0xff;                                // the rules as they were a frame ago
     float hush = 0;                                // the light over your tank, turned down while the rules have the buttons

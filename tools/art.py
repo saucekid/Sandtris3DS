@@ -94,51 +94,99 @@ class Atlas:
         self.row = max(self.row, h)
 
 
+def foam(on, colour, side):
+    """A shape cut out of a sheet of foam, its thickness seen from below, a pale edge at the upper left and a dark one at the lower right."""
+    h, w = on.shape
+    a = np.zeros((h + side, w, 4))
+    for d in range(side, 0, -1):
+        a[d:h + d][on] = np.c_[colour[on] * (.50 if d == side else .60), np.full(on.sum(), 255)]
+    p = np.pad(on, 1)
+    up, down, left, right = p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:]
+    face = colour * .97
+    face[~right] = colour[~right] * .72
+    face[~down] = colour[~down] * .80
+    face[~up | ~left] = np.minimum(colour[~up | ~left] * .5 + 134, 255)
+    a[:h][on] = np.c_[face[on], np.full(on.sum(), 255)]
+    return a
+
+
+# The pad's upper arm, from the tip to the middle: o its face, a the arrow. The others are the same, turned.
+PAD = {'PAD': (), 'SIDES': (1, 3)}                 # the arms that are meant: right and left
+ARM = {18: '.ooooo. oooaooo ooaaaoo oaaaaao ooooooo', 13: '.ooo. ooaoo oaaao ooooo'}
+
+
+def cross(name, n):
+    """The control pad: a float cut out as a cross. Light from the upper left, like on the round ones: a pale edge there, a dark one below."""
+    ink, rows = np.array((6, 38, 52.)), ARM[n].split()
+    arm = np.array([[c != '.' for c in r] for r in rows])
+    long, wide = arm.shape
+    w = 2 * long + wide
+    pad = np.pad(np.array([[c == 'a' for c in r] for r in rows]), ((0, w - long), (long, long)))
+    body = np.pad(arm, ((0, w - long), (long, long)))
+    on, marks = np.zeros((w, w), bool), [np.rot90(pad, -k) for k in range(4)]
+    for k in range(4):
+        on |= np.rot90(body, -k)
+    on[long:long + wide, long:long + wide] = True
+    white, meant = np.array((236, 244, 240.)), np.array(v.SAND[1], float)
+    y, x = np.mgrid[0:w, 0:w]
+    colour = np.ones((w, w, 3)) * white
+    for k in PAD[name]:
+        colour[(y < long, x >= w - long, y >= w - long, x < long)[k]] = meant
+    a = foam(on, colour, 2 if n == 18 else 1)
+    c = (w - 1) / 2                                                  # a dent for the thumb
+    r = np.hypot(x - c, y - c)
+    dent = r < (2.6 if n == 18 else 1.5)
+    a[:w][dent] = (*white * .80, 255)
+    a[:w][dent & (x + y > 2 * c + .5)] = (*white * .93, 255)
+    for k in range(4):
+        a[:w][marks[k]] = (*((250, 253, 248) if k in PAD[name] else ink), 255)
+    return a / 255
+
+
+def shoulder(name, n):
+    """L and R: the same foam, cut like the corners of the console: round on the outside, straight on the inside. R is L the other way round."""
+    ink, face = (6, 38, 52.), BOLD if n == 18 else FINE
+    h, w, big = (12, 21, 8) if n == 18 else (9, 15, 6)
+    y, x = np.mgrid[0:h, 0:w] + .5
+    on = ~((x < big) & (y < big) & (np.hypot((x - big) * 1.0, y - big) > big)) & ~((x > w - 1) & ((y < 1) | (y > h - 1))) & ~((x < 1) & (y > h - 1))
+    on = on if name == 'L' else on[:, ::-1]
+    a = foam(on, np.ones((h, w, 3)) * (236, 244, 240.), 2 if n == 18 else 1)
+    m = np.array([[c == '#' for c in row] for row in face[name].split()])
+    r0, c0 = (h - m.shape[0] + 1) // 2, (w - m.shape[1]) // 2 + (1 if name == 'L' else 0)
+    a[r0:r0 + m.shape[0], c0:c0 + m.shape[1]][m] = (*ink, 255)
+    return a / 255
+
+
 def button(name, n):
-    """A control as a float off the lane ropes: A B X Y seen end on, ribbed at the rim; L and R from the side; the pad in steel."""
+    """A control as a float off the lane ropes: A B X Y seen end on, ribbed at the rim; L, R and the pad cut from a sheet of the same foam."""
+    if name in PAD:
+        return cross(name, n)
+    if name in 'LR':
+        return shoulder(name, n)
     ink, col = np.array((6, 38, 52.)), {'A': v.SAND[1], 'B': v.SAND[2], 'X': v.SAND[3], 'Y': v.SAND[4]}.get(name, (236, 244, 240))
-    wide = name in 'LR'
-    w, h = (int(n * 1.3), int(n * .8)) if wide else (n, n)
+    w = h = n
     a = np.zeros((h, w, 4))
     y, x = np.mgrid[0:h, 0:w] + .5
     dx, dy = x - w / 2, y - h / 2
     c = np.array(col, float)
     tone = lambda k: np.minimum(c * min(k, 1) + 255 * max(0, k - 1), 255)
-    if name in ('PAD', 'SIDES'):
-        arm = w * .19
-        on = ((abs(dx) < arm) | (abs(dy) < arm)) & (np.maximum(abs(dx), abs(dy)) < w / 2)
-        rim = on & ~(np.roll(on, 1, 0) & np.roll(on, -1, 0) & np.roll(on, 1, 1) & np.roll(on, -1, 1) & (np.maximum(abs(dx), abs(dy)) < w / 2 - 1))
-        a[on] = (*tone(.86), 255)
-        a[on & (dy + dx < -1)] = (*tone(1), 255)
-        if name == 'SIDES':
-            a[on & (abs(dx) > arm)] = (*v.SAND[1], 255)
-        a[rim] = (*ink, 255)
-    elif wide:
-        on = (abs(dx) < w / 2) & (abs(dy) < h / 2) & ~((abs(dx) > w / 2 - 2) & (abs(dy) > h / 2 - 2))
-        a[on] = (*tone(.84), 255)
-        a[on & (dy < -h * .1)] = (*tone(1), 255)
-        a[on & (dy > h * .28)] = (*tone(.62), 255)
-        for k in (2, w - 3):                                     # the grooves near its ends
-            a[1:h - 1, k] = (*tone(.62), 255)
-    else:
-        r, t = np.hypot(dx, dy), np.arctan2(dy, dx)
-        on = r < n / 2 - .7 * (np.cos(t * 9 + .5) < -.35)
-        a[on] = (*tone(.72), 255)                                  # rim, face, and the light on them
-        a[on & (r > n * .36) & (dx + dy < -n * .22)] = (*tone(1.35), 255)
-        a[on & (r > n * .36) & (dx + dy > n * .3)] = (*tone(.5), 255)
-        a[r < n * .37] = (*tone(1), 255)
-        a[(r < n * .37) & (dy > n * .2)] = (*tone(.86), 255)
-    if name not in ('PAD', 'SIDES'):
-        px = {18: 9, 13: 7}[n] - (1 if wide and n == 18 else 0)
-        g = font.glyph(name, px, False, .24 if n == 18 else .22) > .45
-        gh, gw = g.shape
-        y0, x0 = (h - gh) // 2, (w - gw + 1) // 2
-        m = np.zeros((h, w), bool)
-        m[y0:y0 + gh, x0:x0 + gw] = g
-        pen = (250, 253, 248) if name in 'AX' else ink
-        if name in 'AX':
-            a[np.roll(m, 1, 0) & ~m] = (*tone(.45), 255)
-        a[m] = (*pen, 255)
+    r, t = np.hypot(dx, dy), np.arctan2(dy, dx)
+    on = r < n / 2 - .7 * (np.cos(t * 9 + .5) < -.35)
+    a[on] = (*tone(.72), 255)                                  # rim, face, and the light on them
+    a[on & (r > n * .36) & (dx + dy < -n * .22)] = (*tone(1.35), 255)
+    a[on & (r > n * .36) & (dx + dy > n * .3)] = (*tone(.5), 255)
+    a[r < n * .37] = (*tone(1), 255)
+    a[(r < n * .37) & (dy > n * .2)] = (*tone(.86), 255)
+    px = {18: 9, 13: 7}[n]
+    g = font.glyph(name, px, False, .24 if n == 18 else .22) > .45
+    gh, gw = g.shape
+    y0, x0 = (h - gh) // 2, (w - gw + 1) // 2
+    m = np.zeros((h, w), bool)
+    m[y0:y0 + gh, x0:x0 + gw] = g
+    pen = (250, 253, 248) if name in 'AX' else ink
+    if name in 'AX':
+        a[np.roll(m, 1, 0) & ~m] = (*tone(.45), 255)
+    a[m] = (*pen, 255)
     return a / 255
 
 

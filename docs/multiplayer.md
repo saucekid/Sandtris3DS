@@ -84,7 +84,8 @@ little late; your own board never waits.
 - **The room's rules:** buckets and toys can be NONE, SOME or MANY. MANY buckets: every drain throws at least one, a big one two
   from both sides. MANY toys: one every 3 to 5 pieces. The host decides, between matches (`Session::setRules`, message `RULES`),
   and a change takes back both players' READY. A READY carries the rules it was given for, and the host ignores one for others, so
-  nobody starts under rules they have not seen. The choice is kept in the save. With no buckets, DRY and the like are not earned.
+  nobody starts under rules they have not seen. The choice is kept in the save. Against ANYONE the usual rules (SOME of both)
+  always hold and nobody can change them (`Versus::usual`). There is no board with rules then. Elsewhere the D-pad opens the rules and B puts the floats back. With no buckets, DRY and the like are not earned.
 - **Waiting:** the host waits on the versus screen itself (`Versus::open`). The left tank is yours to warm up in and counts for
   nothing; the right one spells the room code in sand. SELECT hands the buttons to the rules. When somebody comes, the sand of the
   warm-up drains, their towel is let down and their Mii lands on its block; there is no curtain in between.

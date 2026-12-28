@@ -40,7 +40,7 @@ int lettering(Mesh& m, int v, int font, const char* s, float x, float y, float s
     x -= gfx::width(font, s, scale) / 2;
     for (const char* c = s; *c; c++) {
         const bool key = *c < 32;
-        const Rect& r = kRects[key ? SPR_SMALL_A + *c - 1 : f.at[*c - 32]];
+        const Rect& r = kRects[key ? SPR_SMALL_A + gfx::face(*c) : f.at[*c - 32]];
         if (*c != ' ' && v + 4 <= m.nv) {
             const float k = key ? 1 : scale, h = r.h * k, top = key ? y + h / 2 : y + f.px * scale / 2;
             const float u0 = r.x / (float)ATLAS, u1 = (r.x + r.w) / (float)ATLAS, v0 = 1 - r.y / (float)ATLAS, v1 = 1 - (r.y + r.h) / (float)ATLAS;

@@ -169,8 +169,8 @@ void Play::start(u32 seed, Mode m) {
         fight.start((BossKind)which, &tank, below, false);
         host();
     }
-    if (m == FIRST) { swim.start(b, test::value("swim", 0), test::value("swim", 0) == 0); lit = swim.at; strikes = 999; dusk = 2 - lit * .6f; for (float& l : lamps) l = 0; below->mii[0].mood(Mii::IDLE); }
-    coach.reset(); aired = 0; freeze = false;
+    if (m == FIRST) { swim.start(b, test::value("swim", 0), test::value("swim", 0) == 0); lit = swim.at; strikes = 999; dusk = 2 - lit * .48f; for (float& l : lamps) l = 0; below->mii[0].mood(Mii::IDLE); }
+    coach.reset(); coach.stick = false; aired = 0; freeze = false;
     if (m == FIRST) below->clear();                              // nothing leaves the room while you are looking for what to do
     below->aside = m == FIRST || m == LESSON;                     // the clock and the scale make room for the button
     clock = 0;
@@ -282,6 +282,7 @@ void Play::wake(u8 in) {
     if (swim.stage == Lessons::ASK && swim.t == 1) snd::play(SFX_JOIN, .5f);
     if (swim.no == 20) snd::play(SFX_KNOCK, .6f), tank.bump(.5f);
     if (swim.stage == Lessons::DONE && swim.t == 60 && lit == Lessons::COUNT) below->mii[0].hop(1.8f);
+    coach.stick = swim.at == Lessons::HILL;                            // it has to be the very middle: that is what the Circle Pad is good at
     coach.show(swim.stage == Lessons::ASK ? swim.wants(b) : 0, in, true);
     if (swim.stage == Lessons::DONE && swim.t == 1) {
         lit = swim.at + 1; strikes = 0;
@@ -289,8 +290,8 @@ void Play::wake(u8 in) {
         if (lit == Lessons::COUNT && !tank.emptied()) b.nevents = 1, b.events[0] = {Ev::Bare, 0, 0, 0, 0}, cue(b, false), tank.tick(b);
     }
     if (swim.stage == Lessons::DONE && swim.t > 70 && swim.at < Lessons::COUNT - 1) swim.start(b, swim.at + 1);
-    static constexpr float ON[Lessons::COUNT + 1][3] = {{0, 0, 0}, {.10f, 1, 0}, {.75f, 1, 0}, {1, 1, .45f}, {1, 1, 1}};
-    static constexpr float SOUND[Lessons::COUNT + 1][3] = {{0, .4f, 0}, {0, 1, 0}, {.55f, 1, 0}, {1, 1, .35f}, {1, 1, 1}};
+    static constexpr float ON[Lessons::COUNT + 1][3] = {{0, 0, 0}, {.10f, 1, 0}, {.40f, 1, 0}, {.75f, 1, 0}, {1, 1, .45f}, {1, 1, 1}};
+    static constexpr float SOUND[Lessons::COUNT + 1][3] = {{0, .4f, 0}, {0, 1, 0}, {.28f, 1, 0}, {.55f, 1, 0}, {1, 1, .35f}, {1, 1, 1}};
     strikes++;
     for (int i = 0; i < 3; i++) {
         const float to = ON[lit][i];
@@ -339,7 +340,7 @@ void Play::place() const {
     }
     const Piece p = swim.goal(b);
     const float x0 = TX + swim.goalX(b), y0 = TY + swim.goalY(b) - RIM;
-    const bool there = want == IN_SLAM;
+    const bool there = want & (IN_SLAM | IN_DOWN);
     const u32 line = 0xF0FCFA | (u32)((there ? 255 : 200 + 55 * beat) * in) << 24, inside = (kInk[p.color] & 0xFFFFFF) | (u32)((there ? 90 + 90 * beat : 95) * in) << 24;
     auto has = [&](int r, int c) { return r >= 0 && r < 4 && c >= 0 && c < 4 && p.at(r, c); };
     if (swim.at == Lessons::HILL) {                                    // and where it goes from there: down on both sides, along the hill
@@ -368,7 +369,7 @@ void Play::place() const {
 
 void Play::update(u32 down, u32 held) {
     clock++;
-    const float hour = mode == FIRST ? 2 - .6f * lit - (lit == Lessons::COUNT ? 1 : 0) : mode == REPAIR ? (which < 2 ? 0 : which < 5 ? 1 : 2) : b.level < 4 ? 0 : b.level < 8 ? 1 : 2;
+    const float hour = mode == FIRST ? 2 - .48f * lit - (lit == Lessons::COUNT ? 1 : 0) : mode == REPAIR ? (which < 2 ? 0 : which < 5 ? 1 : 2) : b.level < 4 ? 0 : b.level < 8 ? 1 : 2;
     dusk += std::clamp(hour - dusk, -.004f, .004f);                   // the light changes over four seconds
     Pump& pump = below->pump;
     Mii& mii = below->mii[0];
@@ -387,10 +388,7 @@ void Play::update(u32 down, u32 held) {
         if (mode != LESSON && mode != FIRST) score(b, mode == TIMED ? std::max(left, 0) : -1);
         if (mode == FIRST) snd::song(SONG_DAY); else if (mode != LESSON) snd::song(hour == 0 ? SONG_DAY : hour == 1 ? SONG_EVENING : SONG_NIGHT);
         u8 in = stick::steer(held);
-        if (down & (KEY_A | KEY_X)) in |= IN_CW;
-        if (down & (KEY_B | KEY_Y)) in |= IN_CCW;
-        if (down & KEY_UP) in |= IN_SLAM;
-        if (down & (KEY_L | KEY_R)) in |= IN_HOLD;
+        in |= save.keys.play(save.keys.menu(down));                    // (what comes in is as the menus see it)
         if (test::bot() != botSkill) { botSkill = test::bot(); if (botSkill >= 0) bot.start(botSkill, 5); }
         freeze = false;
         if (mode == LESSON) in = teach();

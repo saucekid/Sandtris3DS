@@ -20,6 +20,8 @@ What the HOME Menu asks for, from ports that were tried on a console:
 - pictures on a multiple of 128 bytes;
 - the menu turns a banner once every 10 s about the vertical through the origin. One bone without a mesh, "turn", goes the other way and
   carries everything else (as in GabeSud0/pokeplatinum-3ds, seen on a New 3DS XL).
+- the menu's light dims a lit logo a great deal, so the colours come straight from the picture;
+- the menu cuts everything off along an oval that touches the four edges of the screen, and shows the theme wherever the logo has nothing.
 checked() refuses a file that breaks one of these.
 Only movement and rotation are animated. A part that should be gone waits below the picture.
 """
@@ -202,7 +204,8 @@ def surface(w, k, high):
 
 
 PLAIN = {'white': (250, 252, 246), 'cream': (214, 226, 220), 'red': (232, 58, 44), 'dark': (150, 26, 30), 'deep': (18, 44, 84),
-         'shade': (34, 84, 128), 'r': RED, 'y': YELLOW, 'b': BLUE, 'g': GREEN, 'pale': (255, 232, 140), 'star': (255, 255, 255)}
+         'shade': (34, 84, 128), 'r': RED, 'y': YELLOW, 'b': BLUE, 'g': GREEN, 'pale': (255, 232, 140), 'star': (255, 255, 255),
+         'side': (116, 186, 194)}
 SPOT = {n: ((8 + 16 * (k % 8)) / 256, (224 + 16 * (k // 8)) / 256) for k, n in enumerate(PLAIN)}
 OWN = (RED, BLUE, GREEN, BLUE), (GREEN, RED, BLUE, RED)
 NEXT = (BLUE, GREEN, RED, GREEN), (BLUE, GREEN, RED, GREEN)
@@ -528,9 +531,6 @@ def gltf(parts, tex, groups=None):
                             'channels': channels}]}
 
 
-AMBIENT = .5
-
-
 def straight(table):
     """The HOME Menu of a real console freezes on a picture that does not start on a multiple of 128 bytes; pycgfx only sees to 16.
     Found by gReeD034 with eleven banners on a New 3DS XL: github.com/skyfloogle/pycgfx/issues/2"""
@@ -626,7 +626,12 @@ def convert(parts, tex, pycgfx, work, groups=None):
         json.dump(gltf(parts, tex, groups), f)
     cg = conv.convert_gltf(gltflib.GLTF.load(path, load_file_resources=True))
     colour = cg.data.models['COMMON'].materials['tank'].material_color
-    colour.ambient, colour.diffuse = ColorFloat(AMBIENT, AMBIENT, AMBIENT, 1), ColorFloat(1 - AMBIENT, 1 - AMBIENT, 1 - AMBIENT, 1)
+    # The colours come straight from the picture. Lit by the menu the logo was far too dark on a console (1.2.5), and its light is not ours to set
+    colour.ambient = colour.diffuse = ColorFloat(1, 1, 1, 1)
+    stages = cg.data.models['COMMON'].materials['tank'].fragment_shader.texture_combiners
+    for k, stage in enumerate(stages[:3]):
+        stage.src_rgb, stage.combine_rgb = (0x003 if k == 0 else 0xFFF), 0          # the picture; then what came before, unchanged
+    stages[0].src_alpha, stages[0].combine_alpha = 0x003, 0
     model = cg.data.models['COMMON']
     model.skeleton.bones.dict.regenerate()
     bones = list(model.skeleton.bones)
@@ -664,7 +669,6 @@ def shot(args):
         v = {c: np.interp(frame, *k) for c, k in curves[name].items()}
         m = ry(a) @ ry(v['rot_y']) @ rx(v['rot_x'])
         p = p @ m.T + ry(a) @ np.array([v['pos_x'], v['pos_y'], v['pos_z']])
-        n = n @ m.T
         d = 44.786 - p[:, 2]
         sx, sy = W / 2 + p[:, 0] / d * f, H / 2 - (p[:, 1] - 1) / d * f
         for i in tri:
@@ -686,11 +690,12 @@ def shot(args):
             b = b[on]
             uv = b @ t[i] * 256
             c = tex[np.clip(uv[:, 1], 0, 255).astype(int), np.clip(uv[:, 0], 0, 255).astype(int)].astype(float)
-            nz = b @ n[i]
-            nz = np.clip(nz[:, 2] / np.linalg.norm(nz, axis=1), 0, 1)
-            c = c * (AMBIENT + (1 - AMBIENT) * nz)[:, None] + 255 * .55 * (nz ** (800 / 51))[:, None]
             depth[y0:y1, x0:x1][on] = z[on]
             im[y0:y1, x0:x1][on] = np.minimum(c, 255)
+    # the menu cuts a banner off along an oval that touches the four edges of the screen: measured on a photo of a New 3DS XL
+    yy, xx = np.mgrid[0:H, 0:W] + .5
+    off = ((xx * 2 / W - 1) ** 2 + (yy * 2 / H - 1) ** 2 > 1) & (depth < 1e9)
+    im[off] = im[off] * .25 + np.array((255, 0, 200)) * .75                       # pink: lost on the console
     return np.clip(im, 0, 255).astype('u1')
 
 

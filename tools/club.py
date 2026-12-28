@@ -206,22 +206,22 @@ def motif(b, x, y):
         for q, wd, col in ((-7.4, 3.6, Y), (-1, 5.4, (61, 120, 226)), (6.4, 7.4, R)):
             if abs(y - q) < 3 and abs(x) < wd + (y - q) * .28: return W if abs(y - q) < .8 else col
     if b == 30:                                                                    # the roller, and what it leaves behind
-        if -10 < x < 7 and -10 < y < -4: return light(R, .4) if y < -8.4 else dark(R, .8) if y > -5.6 else R
-        if 7 <= x < 10 and abs(y + 7) < .9 or 8.6 < x < 10.2 and -7 < y < 0 or 1 < x < 10.2 and abs(y) < .9: return STEEL
-        if abs(x - 1.4) < 1.6 and 0 < y < 10: return Y if y > 3 else STEEL
-        if -10 < x < -3 and -3 < y < 6 + 2.4 * math.sin(x * 1.5): return R
+        if -9 < x < 7 and -9 < y < -3: return light((61, 120, 226), .4) if y < -7.4 else dark((61, 120, 226), .8) if y > -4.6 else (61, 120, 226)
+        if 7 <= x < 10 and abs(y + 6) < .9 or 8.6 < x < 10.2 and -6 < y < 1 or 1 < x < 10.2 and abs(y - 1) < .9: return STEEL
+        if abs(x - 1.4) < 1.6 and 1 < y < 11: return Y if y > 4 else STEEL
+        if -9 < x < -2 and -2 < y < 6 + 2.4 * math.sin(x * 1.5): return (61, 120, 226)
     if b == 31:                                                                    # the heater, with ice on it
-        if abs(x) < 9.6 and -5 < y < 7: 
+        if abs(x) < 8.6 and -5 < y < 7: 
             if y < -3 or 5 < y: return W if int(x + 30) % 4 else STEEL
             if int(x + 30) % 4 < 3: return W if int(x + 30) % 4 < 2 else STEEL
-        for q, t in ((-7, 12), (-2.6, 9.4), (2, 13), (6.6, 10)):
+        for q, t in ((-6, 12), (-2.2, 9.4), (2, 13), (6, 10)):
             if 6 <= y < t and abs(x - q) < (t - y) * .42 + .3: return (150, 226, 246)
-        if -8 < y <= -5 and abs(x) < 9 + math.sin(x * 2): return (226, 248, 255)
+        if -8 < y <= -5 and abs(x) < 8 + math.sin(x * 2): return (226, 248, 255)
     if b == 32:                                                                    # both hands off their pin
         d, a = math.hypot(x, y), math.atan2(y, x)
         if d < 1.7: return Y
         if seg(x, y, (0, 0), (-5.6, -5)) < 1.5 or seg(x, y, (0, 0), (7.6, -2.6)) < 1.1: return R if x < 0 else (61, 120, 226)
-        if d < 11: return dark(W, .82) if d > 9.6 else INK if d > 7.8 and abs((a / (2 * math.pi) * 12 + .5) % 1 - .5) < .14 else W
+        if d < 10.2: return dark(W, .82) if d > 9 else INK if d > 7.2 and abs((a / (2 * math.pi) * 12 + .5) % 1 - .5) < .14 else W
     if b == 33:                                                                    # a spanner over a nut
         for s in (0,):
             u, v = (x + y) * .707, (y - x) * .707
@@ -283,7 +283,7 @@ def motif(b, x, y):
         w = y - 5 - .9 * math.sin(x * .7)
         if w > 0 and math.hypot(x, y) < 12.4: return Y if w < 2 else R if w < 4 else (61, 120, 226)
 def badge(b):
-    a = np.zeros((36, 36, 4)); k = b // 6; f = FIELD[k]
+    a = np.zeros((36, 36, 4)); k = 2 if 30 <= b < 34 else b // 6; f = FIELD[k]                  # whatever is about repairs is a shield, the parts that came later too
     for j in range(36):
         for i in range(36):
             x, y = i - 17.5, j - 17.5; s = shape(k, x, y)

@@ -89,7 +89,7 @@ void Versus::begin() {
     tank[0].behind(wear[0][VIEW]); tank[1].behind(0);
     was = Phase::Off;
     dressed = false;
-    door = gone = peek = 0; seen = 0xff; lit = editing = false; cloth = 1; clothV = 0;
+    door = gone = peek = 0; seen = 0xff; lit = editing = usual = false; cloth = 1; clothV = 0;
     s.rules = Session::fair(save.club.spare ^ Session::USUAL) ? save.club.spare ^ Session::USUAL : Session::USUAL;
     below->hooks.reset(s.rules);
     s.onTheirTick = theirTick;
@@ -128,7 +128,7 @@ void Versus::online(Link* link, bool host, u32 seed) {
 void Versus::meet() {                              // the rival's Mii has arrived
     dressed = true;
     below->arrive();
-    below->hooks.set(s.rules); if (s.rules != Session::USUAL) peek = 260; else if (s.host && !s.cpu) peek = 150;      // see what you are in for
+    below->hooks.set(s.rules); if (s.rules != Session::USUAL) peek = 260; else if (s.host && !s.cpu && !usual) peek = 150;      // see what you are in for
     MiiData d;
     std::memcpy(&d, s.them.mii, sizeof d);
     for (int r = 0; r < 9; r++) wear[1][r] = locker::known(ROW[r], s.them.wear[r]);
@@ -144,6 +144,7 @@ void Versus::open(Door d, u32 seed) {
     begin();
     s.leave(); s.cpu = false; s.myWins = s.theirWins = 0; s.ready = s.theirReady = false; s.outcome = Outcome::None;
     door = d;
+    if ((usual = d == ANYONE)) s.rules = Session::USUAL, below->hooks.reset(s.rules);       // what you chose for friends is kept for friends
     below->lone = true; cloth = 0;
     s.mine.buckets = (u8)s.buckets(); s.mine.gives = (u8)s.toys();
     s.theirs.start(1, true); s.mine.start(seed, true);
@@ -156,8 +157,14 @@ void Versus::sign(bool isOpen, const char* code) {
     snd::play(SFX_YES);
 }
 void Versus::rule(u8 r) {
+    if (usual) return;
     if (door) s.rules = r, s.mine.buckets = (u8)s.buckets(), s.mine.gives = (u8)s.toys(); else if (!s.setRules(r)) return;
     save.club.spare = r ^ Session::USUAL;
+}
+bool Versus::back() {
+    if (peek != OPEN || !waiting()) return false;
+    peek = 0;
+    return true;
 }
 bool Versus::runOut() {
     if (!gone) return true;
@@ -175,12 +182,12 @@ bool Versus::runOut() {
 }
 // Nothing counts here: no sand for the kiosk, no badge, no goal.
 void Versus::practise(u32 down, u8 in) {
-    if (down & KEY_SELECT) { editing = !editing; snd::play(editing ? SFX_FLICK : SFX_BACK); }
+    if (down & KEY_SELECT && !usual) { editing = !editing; snd::play(editing ? SFX_FLICK : SFX_BACK); }
     else if (editing && down & (KEY_B | KEY_A)) { editing = false; snd::play(SFX_BACK); in = 0; }
-    below->hooks.show(true); below->hooks.edit(true, editing);
+    below->hooks.show(!usual); below->hooks.edit(true, editing);
     u8 r = s.rules;
     touchPosition at;
-    if ((editing && below->hooks.key(down, r)) || (down & KEY_TOUCH && test::touch(at) && below->hooks.touch(at.px, at.py, r))) rule(r);
+    if ((editing && below->hooks.key(down, r)) || (!usual && down & KEY_TOUCH && test::touch(at) && below->hooks.touch(at.px, at.py, r))) rule(r);
     below->hooks.set(s.rules);
     if (gone) { runOut(); return; }
     if (editing) return;                           // the tank waits
@@ -229,24 +236,24 @@ void Versus::update(u32 down, u32 held, bool away) {
     if (!door) {
         if (gone) runOut();
         cloth += clothV = (clothV + ((dressed ? 1.f : 0.f) - cloth) * .05f) * .80f;
-        if (peek) peek--;
+        if (peek > 0) peek--;
         if (waiting() && !away && !showing && !s.ready && down & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)) {
             u8 r = s.rules;
-            if (peek && below->hooks.key(down, r)) rule(r);
-            peek = 220;
+            if (peek && !usual && below->hooks.key(down, r)) rule(r);
+            if (!usual || s.rules != Session::USUAL) peek = OPEN;      // against anyone there is nothing to see, unless an older version hosts with other rules
         }
-        if (waiting() && seen != s.rules) { if (dressed && seen != 0xff && !s.host) snd::play(SFX_FLICK); if (dressed && seen != 0xff) peek = 260; }
+        if (waiting() && seen != s.rules) { if (dressed && seen != 0xff && !s.host) snd::play(SFX_FLICK); if (dressed && seen != 0xff && peek != OPEN) peek = 260; }
         seen = s.rules;
         if (!waiting()) peek = 0;
-        below->hooks.show((peek || (s.host && !dressed)) && !news::pending());      // it stays where it was while they come in
-        below->hooks.edit(s.host, true); below->hooks.set(s.rules);
+        below->hooks.show((peek || (s.host && !dressed && !usual)) && !news::pending());      // it stays where it was while they come in
+        below->hooks.edit(s.host && !usual, true); below->hooks.set(s.rules);
     }
     if (waiting() && !away && !showing) {
-        if (down & KEY_A && !s.ready && !gone) { s.setReady(true); snd::play(SFX_YES); }
+        if (down & KEY_A && !s.ready && !gone) { s.setReady(true); snd::play(SFX_YES); peek = 0; }
         const int q = down & KEY_X ? 0 : down & KEY_Y ? 1 : down & KEY_L ? 2 : down & KEY_R ? 3 : -1, e = q < 0 ? -1 : 4 + save.locker.key[q] - locker::FIRST[locker::MOVES];      // the keys move, a finger takes down a float
         touchPosition at;
         u8 r = s.rules;
-        if (peek && down & KEY_TOUCH && test::touch(at) && below->hooks.touch(at.px, at.py, r)) rule(r), peek = 220;
+        if (peek && !usual && down & KEY_TOUCH && test::touch(at) && below->hooks.touch(at.px, at.py, r)) rule(r), peek = OPEN;
         const int t = e < 0 && !peek && down & KEY_TOUCH && test::touch(at) ? below->floats.at(at.px, at.py) : e;
         if (t >= 0) { emote(0, t); s.emote((u8)t); }
         if (s.cpu && after == 170) { reply = s.outcome == Outcome::Lose ? (botSay == 2 ? 2 : 0) : s.outcome == Outcome::Win ? (botSay ? 3 : 0) : 1; replyT = 1; }
@@ -257,10 +264,7 @@ void Versus::update(u32 down, u32 held, bool away) {
     u8 in = 0;
     if (!away) {
         in = stick::steer(held);
-        if (down & (KEY_A | KEY_X)) in |= IN_CW;
-        if (down & (KEY_B | KEY_Y)) in |= IN_CCW;
-        if (down & KEY_UP) in |= IN_SLAM;
-        if (down & (KEY_L | KEY_R)) in |= IN_HOLD;
+        in |= save.keys.play(save.keys.menu(down));
     }
     if (test::bot() != botSkill) { botSkill = test::bot(); if (botSkill >= 0) bot.start(botSkill, 5); }
     if (door && !away) practise(down, in);
@@ -435,9 +439,9 @@ void Versus::drawTop(int eye) {
 void Versus::drawBottom() {
     below->draw();
     takings.draw();
-    if (door) { editing ? bar("\7CHANGE", "\1DONE") : bar("\12RULES", "\11STOP"); return; }
+    if (door) { editing ? bar("\7CHANGE", "\1DONE") : bar(usual ? "" : "\12RULES", "\11STOP"); return; }
     if (s.phase == Phase::Hello) bar("SAYING HELLO...");
     else if (waiting()) {
-        bar(s.ready ? "WAITING FOR THEM" : after ? "\1AGAIN" : "\1READY", s.ready || !s.host ? "\2LEAVE" : peek ? "\7CHANGE  \2LEAVE" : "\7RULES  \2LEAVE");
+        bar(s.ready ? "WAITING FOR THEM" : after ? "\1AGAIN" : "\1READY", s.ready ? "\2LEAVE" : !s.host || usual ? peek == OPEN ? "\2BACK" : "\2LEAVE" : peek == OPEN ? "\7CHANGE  \2BACK" : peek ? "\7CHANGE  \2LEAVE" : "\7RULES  \2LEAVE");
     }
 }

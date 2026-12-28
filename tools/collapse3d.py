@@ -1,4 +1,4 @@
-"""A fourth 3D logo for the HOME Menu, not in the build: the name is made of sand. A piece lands on it and all of it
+"""The 3D logo on the HOME Menu, meta/banner.cgfx: the name is made of sand. A piece lands on it and all of it
 comes down in one heap; then the sand runs backwards and is the name again.
 
     python tools/collapse3d.py OUT_DIR [every how many frames] [frame,frame,...]
@@ -194,6 +194,12 @@ def picture():
         ink[max(0, top):top + 2, i] = ink[max(0, top):top + 2, i] * .5 + 125
         ink[top + 2:top + 3, i] = ink[top + 2:top + 3, i] * .8 + 48
     im[:HIGH, :WIDE] = ink
+    for k, c in enumerate(BACK_TILES):           # the tiles behind it all
+        a = np.array(c, float) * np.linspace(1.03, .97, 24)[:, None, None] * np.ones((24, 24, 1))
+        a[3:5], a[:, 3:4] = a[3:5] * .7 + 74, a[:, 3:4] * .7 + 74
+        a[20:22], a[:, 20:22] = a[20:22] * .93, a[:, 20:22] * .93
+        a[:3], a[21:], a[:, :3], a[:, 21:] = (GROUT,) * 4
+        im[1:25, 150 + k * 24:174 + k * 24] = a
     cells = {(int(e[6]), int(e[4]), int(e[5])) for e in g}
     for _, _, col, piece, gx, gy, letter in g:
         if piece:
@@ -226,10 +232,12 @@ def picture():
     stone[8:9] += 12
     stone[12:14] *= .80
     stone[14:15] += 12
+    stone[22:] *= np.linspace(.97, .66, 18)[:, None, None]                         # its nose turns down, away from the light
     im[216:256, 128:256] = stone
     return Image.fromarray(np.clip(im, 0, 255).astype('u1'))
 
 
+BACK_TILES, GROUT = ((168, 226, 226), (158, 218, 220), (180, 234, 232), (146, 210, 216)), (222, 244, 242)
 WIDE, HIGH, STAGES = 148, 58, 6                    # the heap's picture, two texels a grain; how many steps it grows in
 
 
@@ -388,7 +396,7 @@ def spray(k):
 
 
 def tray():
-    """The edge of the pool: eight rounded stones on a tiled wall, and a padded post at each end to hold the sand."""
+    """The edge of the pool: eight rounded stones on a tiled wall."""
     part = Part('tray')
 
     def sheet(rows):
@@ -397,7 +405,7 @@ def tray():
         for a, b in zip(ids, ids[1:]):
             for k in range(len(a) - 1):
                 part.i += [(a[k], a[k + 1], b[k + 1]), (a[k], b[k + 1], b[k])]
-    w, y0, y1 = WALL + 1.0, -13, FLOOR - .75
+    w, y0, y1 = WALL + .1, LOW + .3, FLOOR - .75
     tile = lambda x, y: ((128 + 7.8 * x) / 256, (161 + 8.2 * (y1 - y)) / 256)
     sheet([[((x, y, 1.95), (0, .7, .8), tile(x, y)) for x in (-w, w)] for y in (y0, y1)])
     for s in (-1, 1):
@@ -406,7 +414,7 @@ def tray():
     # the stones, from the back over the nose and under it: height, depth, normal, how far down the picture
     nose = [(0, -2.4, (0, 1, .7), 1), (0, 1.8, (0, 1, .7), 19), (-.07, 2.2, (0, .8, .8), 22), (-.27, 2.45, (0, .5, .9), 26),
             (-.55, 2.47, (0, -.4, .8), 31), (-.80, 2.27, (0, -.8, .6), 36), (-.88, 1.95, (0, -1, .25), 38)]
-    many, end = 8, WALL + 1.5
+    many, end = 8, WALL + .1
     for k in range(many):
         a, b = -end + 2 * end * k / many, -end + 2 * end * (k + 1) / many
         u = 128 + 32 * ((k * 3 + 1) % 4)
@@ -419,15 +427,56 @@ def tray():
     for s in (-1, 1):                            # its two outer ends
         rows = [[((s * (end - .04), FLOOR + y - .07, z), (s, .2, .3), SPOT['cream']) for z in ((2.35, -2.4) if s > 0 else (-2.4, 2.35))] for y in (-.8, 0)]
         sheet(rows)
-    # the posts: a rounded box, drawn from its foot up. Height, how much wider, how much it faces up, colour
-    side = [(-.5, -1.4, -1, 0), (-.5, .75, -1, .1), (-.42, 1.08, -.75, .6), (-.2, 1.28, -.3, 1), (.2, 1.28, .3, 1), (.42, 1.08, .75, .6), (.5, .75, 1, .1), (.5, -1.4, 1, 0)]
-    post = [(0, .13, .1, 'white'), (.30, .13, .2, 'white'), (.42, .02, 1, 'cream'), (.42, 0, 0, 'dark'), (.62, 0, .1, 'red'), (2.75, 0, .1, 'red'),
-            (2.75, .03, .1, 'white'), (3.25, .03, .1, 'white'), (3.25, 0, .1, 'red'), (3.98, 0, .1, 'red'), (4.0, .12, .0, 'cream'), (4.22, .14, .4, 'white'), (4.42, .02, .9, 'white'), (4.5, -.22, 2, 'white')]
-    for s in (-1, 1):
-        cx = s * (WALL + .62)
-        sheet([[((cx + x + math.copysign(o, x), FLOOR + y, z + o * (z > 0)), (nx, up, nz + .12), SPOT[c]) for x, z, nx, nz in side] for y, o, up, c in post])
-        lid = [part.put((cx + x * .56, FLOOR + 4.5, z - .22 * (z > 0)), (0, 1, .6), SPOT['white']) for x, z in ((-.5, -1.4), (-.5, 1.2), (.5, 1.2), (.5, -1.4))]
-        part.i += [(lid[0], lid[1], lid[2]), (lid[0], lid[2], lid[3])]
+    return part
+
+
+# The HOME Menu shows a banner only inside an oval about as large as the screen (seen on a New 3DS XL, 1.2.5), and whatever theme is on shows
+# through where there is nothing. So all of it stands in a tank with a back, like those of the game's menu, small enough for the oval.
+LOW, HIGH_, SIDE, ROUND, RIM = FLOOR - 2.2, ROWS[0] + TALL / 2 + 1.5, WALL + 1.15, 2.4, 1.0
+FRONT, BEHIND = 2.6, -2.4
+SIZE, MIDDLE = .85, .6                           # how much smaller than it was made, and how high its middle is
+
+
+def outline(inset):
+    """Once round the tank, from the middle of the top to the right."""
+    r = ROUND - inset
+    pts = [(0, HIGH_ - inset), (2.6, HIGH_ - inset)]
+    for cx, cy, a0 in ((SIDE - ROUND, HIGH_ - ROUND, 90), (SIDE - ROUND, LOW + ROUND, 0), (ROUND - SIDE, LOW + ROUND, -90), (ROUND - SIDE, HIGH_ - ROUND, -180)):
+        pts += [(cx + r * math.cos(math.radians(a0 - k * 15)), cy + r * math.sin(math.radians(a0 - k * 15))) for k in range(7)]
+    return pts + [(-2.6, HIGH_ - inset), (0, HIGH_ - inset)]
+
+
+def basin():
+    """The tank: a white rim, sides, and a tiled back. It has no lid: the piece comes in there."""
+    part = Part('basin')
+
+    def ring(a, za, b, zb, colour):
+        """Between two outlines, a being the outer one or the nearer one."""
+        for k in range(len(a) - 1):
+            c = SPOT[colour(k)]
+            p = [part.put((*q_, z), (0, .5, .8), c) for q_, z in ((a[k], za), (a[k + 1], za), (b[k + 1], zb), (b[k], zb))]
+            part.i += [(p[0], p[2], p[1]), (p[0], p[3], p[2])]
+    n = len(outline(0)) - 1
+    ring(outline(-.22), FRONT - .5, outline(.05), FRONT - .5, lambda k: 'deep')
+    ring(outline(0), FRONT - .3, outline(.28), FRONT, lambda k: 'white')
+    ring(outline(.28), FRONT, outline(.72), FRONT, lambda k: 'white')
+    ring(outline(.72), FRONT, outline(RIM), FRONT - .3, lambda k: 'cream')
+    inner = outline(RIM)
+    for k in range(3, n - 3):                    # its sides, seen from within; none at the top
+        p = [part.put((*q_, z), (0, .5, .8), SPOT['side']) for q_, z in ((inner[k], FRONT - .3), (inner[k + 1], FRONT - .3), (inner[k + 1], BEHIND), (inner[k], BEHIND))]
+        part.i += [(p[0], p[2], p[1]), (p[0], p[3], p[2])]
+    wide, many = SIDE - RIM + .1, 10             # the back: tiles, each one of four
+    size = 2 * wide / many
+    r = np.random.default_rng(8)
+    y, lid = FLOOR - .4, HIGH_ - RIM + .75       # it ends behind the rim
+    while y < lid:
+        full = min(1, (lid - y) / size)
+        for k in range(many):
+            u = 152 + 24 * r.choice(4, p=(.45, .25, .2, .1))
+            x = -wide + k * size
+            p = [part.put((x + a * size, y + b * size, BEHIND), (0, .5, .8), ((u + a * 20) / 256, (4 + (1 - b) * 20) / 256)) for a, b in ((0, 0), (1, 0), (1, full), (0, full))]
+            part.i += [(p[0], p[1], p[2]), (p[0], p[2], p[3])]
+        y += size
     return part
 
 
@@ -482,12 +531,12 @@ def data(show=True):
     o = np.zeros_like(T)
     swap = [int(f_) for k in np.flatnonzero(np.diff((s <= 0).astype(int))) for f_ in (k, k + 1)]
 
-    def add(part, x, y, z, eps, yaw=0):
+    def add(part, x, y, z, eps, yaw=0, lean=0):
         PARTS.append(part)
         p = part.arrays()
         M[part.name] = tuple(v.astype(float) for v in p[:3]) + (p[3],)
         gone = y <= B.AWAY + 1
-        t = {'pos_x': x + o, 'pos_y': y, 'pos_z': z + o, 'rot_x': o, 'rot_y': yaw + o, 'rot_z': o}
+        t = {'pos_x': x + o, 'pos_y': y, 'pos_z': z + o, 'rot_x': lean + o, 'rot_y': yaw + o, 'rot_z': o}
         for c in ('pos_x', 'pos_z'):              # out of sight it need not move
             f = np.flatnonzero(~gone)
             t[c] = np.interp(np.arange(len(T)), f, t[c][f])
@@ -497,6 +546,7 @@ def data(show=True):
     since = T - HIT
     jolt = np.where(since > 0, -.22 * np.exp(-np.clip(since, 0, 9) * 9) * np.sin(np.clip(since, 0, 9) * 34), 0)
     add(tray(), o, jolt, o, .012)
+    add(basin(), o, jolt, o, .012)
     for k, (vx, vy) in enumerate(FLY):           # thrown up by the blow, and gathered in again when it runs back
         y = AT[1] - .4 + vy * s - 17 * s * s
         add(spray(k), AT[0] + vx * s, np.where((s > 0) & (y > FLOOR - 1.5), y, B.AWAY), o - .8, .06)
@@ -510,10 +560,12 @@ def data(show=True):
         add(B.star('star%d' % k), x, y, o + 1.3, .03, yaw)
     h = heights()
     at = np.linspace(.17, 1, STAGES) * LONG
-    for k in range(STAGES):                      # each step of the heap comes up from behind the one before
-        gap = np.max(h[k] - (h[k - 1] if k else 0)) + .1
+    for k in range(STAGES):                      # each step of the heap stands up behind the one before, from lying on its back
         u = np.clip((s - (at[k - 1] if k else at[0] - .2)) / (at[k] - (at[k - 1] if k else at[0] - .2)), 0, 1)
-        add(heap(k, h[k]), o, np.where(u <= 0, -h[k].max() - .3, -gap * (1 - u)), o, .03)
+        part = heap(k, h[k])
+        part.p = [(x_, y_ - FLOOR, z_ - 1.8) for x_, y_, z_ in part.p]            # it turns about its foot
+        low_ = min(.98, h[k - 1].max() / h[k].max() * .9) if k else .1
+        add(part, o, np.where(u <= 0, B.AWAY, FLOOR), o + 1.8, .03, lean=-np.arccos(np.clip(low_ + (1 - low_) * u, 0, 1)))
     cols = -WALL + (np.arange(h.shape[1]) + .5) * 2 * WALL / h.shape[1]
     standing = s <= 0
     down = high < 14.9
@@ -543,6 +595,13 @@ def data(show=True):
         x, y = np.where(standing, 0, x), np.where(standing, B.AWAY, y)
         err.append(np.abs(paths[-1, mine] - paths[-1, mine].mean(0) - (g[mine, :2] - c)).mean())
         add(part, x, y, o, .1)
+    for part in PARTS:                           # all of it smaller, and up to the middle of what the menu shows
+        part.p = [tuple(v * SIZE for v in p) for p in part.p]
+        p = part.arrays()
+        M[part.name] = tuple(v.astype(float) for v in p[:3]) + (p[3],)
+        for c in ('pos_x', 'pos_y', 'pos_z'):
+            f, v = C[part.name][c]
+            C[part.name][c] = [f, tuple(e * SIZE + (MIDDLE - (LOW + HIGH_) / 2 * SIZE) * (c == 'pos_y') for e in v)]
     points, tris, count = sum(len(m[0]) for m in M.values()), sum(len(m[3]) for m in M.values()), sum(len(v[0]) for c in C.values() for v in c.values())
     if show:
         print('collapse3d: %d grains, %d parts, %d points, %d triangles, %d keys; about %d of %d bytes; in the heap a grain is %.2f off' % (
@@ -553,7 +612,7 @@ def data(show=True):
 def groups():
     """Seven parts to a mesh: the menu is slow with many meshes. The word has the most corners and stays by itself, which saves their bones."""
     lone, sand = [p for p in PARTS if p.name[0] != 'c' and p.name != 'word'], [p for p in PARTS if p.name[0] == 'c']
-    lone.sort(key=lambda p: p.name[:4] not in ('tray', 'heap'))
+    lone.sort(key=lambda p: p.name[:4] not in ('tray', 'basi', 'heap'))
     return [some[k:k + 7] for some in (lone, sand) for k in range(0, len(some), 7)]
 
 

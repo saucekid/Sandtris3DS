@@ -3,6 +3,7 @@
 #include <3ds.h>
 #include "purse.h"
 #include "club.h"
+#include "keys.h"
 namespace sand { class Board; }
 
 struct Save {
@@ -17,6 +18,7 @@ struct Save {
     club::Kept club;                              // badges and today's plan
     s32 deepest;                                  // the depth you got to in Endless; 0 before the first swim that was counted
     s32 taught;                                   // the first swim has been done, or passed over
+    keys::Kept keys;                              // what the buttons do
     u32 sum;                                      // last: checks everything before it
 };
 extern Save save;

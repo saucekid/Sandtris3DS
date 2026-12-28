@@ -20,7 +20,7 @@ char shot[24] = "";
 FILE* open(const char* name, const char* mode) { char p[64]; std::snprintf(p, sizeof p, "%s%s", DIR, name); return std::fopen(p, mode); }
 u32 key(const char* n) {
     static const struct { const char* n; u32 k; } m[] = {{"a", KEY_A}, {"b", KEY_B}, {"x", KEY_X}, {"y", KEY_Y}, {"l", KEY_L}, {"r", KEY_R}, {"start", KEY_START},
-        {"select", KEY_SELECT}, {"up", KEY_DUP}, {"down", KEY_DDOWN}, {"left", KEY_DLEFT}, {"right", KEY_DRIGHT}};
+        {"select", KEY_SELECT}, {"up", KEY_DUP}, {"down", KEY_DDOWN}, {"left", KEY_DLEFT}, {"right", KEY_DRIGHT}, {"zl", KEY_ZL}, {"zr", KEY_ZR}};
     for (auto& e : m) if (!std::strcmp(n, e.n)) return e.k;
     return 0;
 }

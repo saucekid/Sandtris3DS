@@ -1,11 +1,14 @@
 """The HOME Menu's pictures: meta/icon.png (48 x 48) and meta/banner.png (256 x 128). Run after tools/art.py, whose letters it uses."""
 import os
 import re
+import sys
 
 import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import font  # noqa: E402
 OBJ, META = HERE + '/../obj/art/', HERE + '/../meta/'
 RED, YELLOW, BLUE, GREEN = (255, 90, 66), (255, 200, 40), (66, 116, 255), (60, 208, 92)
 q = np.random.default_rng(5)
@@ -26,42 +29,41 @@ def heap(im, tops, inks, x0, x1):
                 im[a:b, x, :3], im[a:b, x, 3] = grain(c, b - a), 255
 
 
-def block(im, x, y, s, c, gone=0.0):
-    """One block of a piece, the last share of it already loose."""
-    c = np.array(c, float)
-    b = np.ones((s, s, 1)) * c
-    b[0], b[:, 0] = c * .45 + 140, c * .45 + 140
-    b[-1], b[:, -1] = c * .66, c * .66
-    m = s // 2 - 1
-    b[m:m + 2, 2:s - 2] = c * .35 + 165
-    keep = np.arange(s)[:, None] + q.integers(-1, 2, (s, s)) < s * (1 - gone)
-    im[y:y + s, x:x + s, :3][keep] = b[keep]
-    im[y:y + s, x:x + s, 3][keep] = 255
-
-
-def loose(im, x0, x1, y0, y1, c, n):
-    for x, y in zip(q.integers(x0, x1, n), q.integers(y0, y1, n)):
-        im[y, x, :3], im[y, x, 3] = np.array(c) * q.choice((.85, 1, 1.05)), 255
-
-
 def icon():
-    n = 48
-    im = np.zeros((n, n, 4))
+    """An S of sand in the tank of the 3D logo (tools/collapse3d.py), its foot running out over the sand below. Two pixels a grain, 21 grains across."""
+    n, m = 48, 21
     y, x = np.mgrid[0:n, 0:n]
-    im[..., :3] = np.array((22, 104, 124.)) * (1.12 - .5 * y / n)[..., None]                    # the tank's tiles
-    im[(x % 8 == 7) | (y % 8 == 7), :3] *= .84
-    im[..., 3] = 255
-    c = np.arange(44)
-    cone = lambda mid, top, k: top + np.abs(c - mid) * k
-    lay = [np.minimum(cone(22, 27, .62), 46), np.minimum(cone(12, 34, .5), cone(33, 35, .5)), 39 + 2 * np.sin(c / 7), np.full(44, 44)]
-    heap(im, [np.minimum(lay[0], lay[1] - 2)] + lay[1:], (RED, YELLOW, BLUE, GREEN), 2, 46)      # one colour from wall to wall
-    for k in range(3):
-        block(im, 9 + k * 10, 5, 10, RED)
-    block(im, 19, 15, 10, RED, .45)
-    loose(im, 17, 31, 21, 28, RED, 26)
-    im[:, :2, :3], im[:, 46:, :3] = (236, 246, 240), (236, 246, 240)                            # the walls it has to join
-    im[:, 1, :3], im[:, 46, :3] = (150, 186, 184), (150, 186, 184)
-    Image.fromarray(np.clip(im, 0, 255).astype('u1')).convert('RGB').save(META + 'icon.png')
+    im = np.ones((n, n, 3)) * (164, 224, 224)
+    im *= q.choice((.95, 1, 1, 1.03), (5, 5))[np.clip((y - 3) // 11, 0, 4), np.clip((x - 3) // 11, 0, 4)][..., None]
+    im[((x - 3) % 11 == 0) | ((y - 3) % 11 == 0)] = 224, 246, 244
+    im[3:6] *= np.array((.72, .82, .9))[:, None, None]                                          # the rim's shadow
+    inks = [np.array(k, float) for k in (RED, YELLOW, BLUE, GREEN)]
+    sand = np.full((m, m), -1)
+    for k, h in enumerate((5, 4, 4, 3, 3, 3, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3)):
+        sand[m - h:, k] = 3 if k < 6 else 2 if k < 13 else 1
+    w, strokes, breaks = font.G['S']
+    font.G['S'] = (.9, [(strokes[0][0], .5, .25, .5, .25, 90, 305), (strokes[0][0], .5, .75, .5, .25, -90, 125)], breaks)
+    s = font.glyph('S', 17, False, .27, 0) > .5
+    font.G['S'] = (w, strokes, breaks)
+    at = (m - s.shape[1]) // 2 - 1
+    sand[1:1 + s.shape[0], at:at + s.shape[1]][s] = 0
+    for k in range(13, m):                                                                      # the foot runs out
+        sand[13 + int((k - 13) * .72):m - 3 + (k > 17), k] = 0
+    full = np.zeros((n, n), bool)
+    full[3:45, 3:45] = np.kron(sand >= 0, np.ones((2, 2), bool))
+    edge = np.logical_or.reduce([np.roll(full, d, (0, 1)) for d in ((1, 0), (0, 1), (1, 1), (-1, 0), (0, -1), (2, 1), (2, 2))])
+    im[edge & ~full] = 18, 44, 84
+    for r, k in np.argwhere(sand >= 0):
+        c = inks[sand[r, k]] * q.choice((.84, .93, 1, 1, 1.07))
+        if r == 0 or sand[r - 1, k] < 0:
+            c = c * .5 + 125
+        elif r < m - 1 and sand[r + 1, k] < 0:
+            c = c * .8
+        im[3 + r * 2:5 + r * 2, 3 + k * 2:5 + k * 2] = c
+    out = np.hypot(np.maximum(0, abs(x - 23.5) - 16.5), np.maximum(0, abs(y - 23.5) - 16.5))    # the rim, round at its corners
+    im[out > 4] = 196, 214, 214
+    im[out > 5] = 250, 252, 246
+    Image.fromarray(np.clip(im, 0, 255).astype('u1')).save(META + 'icon.png')
 
 
 def banner():

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../core/lessons.h"
+#include "../core/keys.h"
 #include "../core/shows.h"
 #include "../core/purse.h"
 #include "../core/release.h"
@@ -1414,8 +1415,53 @@ static void shows_() {
     for (int t = 0; t < 200; t++) { b.tick(m.at(t)); for (int i = 0; i < b.nevents; i++) { if (b.events[i].type == Ev::Slam && !landed) landed = t; if (b.events[i].type == Ev::Clear) { CHECK(landed); if (clears < 4) colour[clears] = b.clearColor; clears++; } } }
     CHECK(clears == 3 && b.chain == 3 && colour[0] == 1 && colour[1] == 2 && colour[2] == 3);
 }
+// Whatever is changed in the controls menu, every job keeps a button, and nothing else moves than what was asked for.
+static void buttons() {
+    using namespace keys;
+    Kept k; k.first(); CHECK(k.usual());
+    CHECK(k.play(BIT[A]) == IN_CW && k.play(BIT[Y]) == IN_CCW && k.play(BIT[L] | BIT[UP]) == (IN_HOLD | IN_SLAM) && k.play(1u << 7 | 1u << 3) == 0);
+    CHECK(k.of(DROP, false) == UP && k.of(keys::HOLD, true) == L);
+    CHECK(k.give(UP, keys::HOLD, false) == L && k.job[L] == DROP && k.job[R] == keys::HOLD && k.job[UP] == keys::HOLD);      // the last button of a job: one comes back for it
+    CHECK(k.give(UP, keys::HOLD, false) == -1 && !k.usual());
+    CHECK(k.menu(1) == 1); k.swap = 1; CHECK(k.menu(1) == 2 && k.menu(2) == 1 && k.menu(3) == 3 && k.menu(BIT[X] | 1) == (BIT[X] | 2));
+    for (u32 v = 0; v < 4096; v++) CHECK(k.menu(k.menu(v)) == v);
+    Rng r; r.s = 5;
+    for (int isNew = 0; isNew < 2; isNew++) { k.first(); for (int n = 0; n < 20000; n++) {
+        const Kept was = k; const int b = (int)r.below(there(isNew)), j = (int)r.below(JOBS), other = k.give(b, j, isNew);
+        CHECK(k.job[b] == j); int moved = 0;
+        for (int i = 0; i < BUTTONS; i++) moved += k.job[i] != was.job[i];
+        CHECK(moved == (was.job[b] == j ? 0 : other < 0 ? 1 : 2));
+        for (int q = 0; q < JOBS; q++) CHECK(k.of(q, isNew) >= 0);
+        const Kept same = k; k.tidy(isNew); CHECK(!std::memcmp(&same, &k, sizeof k));
+    } }
+    k.first(); k.give(UP, keys::HOLD, true); k.job[ZL] = DROP; k.job[L] = keys::HOLD; for (int i = 0; i < ZL; i++) if (k.job[i] == DROP) k.job[i] = keys::HOLD;      // only ZL drops: no good on an old console
+    { Kept o = k; o.tidy(true); CHECK(!o.usual()); o = k; o.tidy(false); CHECK(o.usual()); }
+    std::memset(&k, 0, sizeof k); k.tidy(true); CHECK(k.usual());
+    std::memset(&k, 0xFF, sizeof k); k.tidy(false); CHECK(k.usual());
+}
 static void lessons() {
     static Board b;
+    {   // MOVE: a slam is not let through; held down it goes, let go it hangs
+        Lessons l; b.start(5, false); l.start(b, Lessons::MOVE);
+        for (int n = 0; n < 2000 && !(l.stage == Lessons::ASK && l.wants(b) == IN_DOWN); n++) b.tick(l.step(b, l.stage == Lessons::ASK && n % 12 == 0 ? l.wants(b) : 0));
+        for (int n = 0; n < 30; n++) b.tick(l.step(b, 0));
+        CHECK(l.wants(b) == IN_DOWN && !(l.step(b, IN_SLAM) & IN_SLAM) && l.no);
+        const int y0 = b.py; for (int n = 0; n < 10; n++) b.tick(l.step(b, IN_DOWN));
+        const int y1 = b.py; for (int n = 0; n < 60; n++) b.tick(l.step(b, 0));
+        CHECK(y1 > y0 + 20 && b.py == y1 && b.pieceLive && b.px == l.goalX(b));
+    }
+    for (int way = 0; way < 2; way++) for (int off = -6; off <= 6; off++) {          // TURN: standing it never bridges the gap, wherever it comes down; lying it does
+        Lessons l; b.start(5, false); l.start(b, Lessons::TURN);
+        for (int n = 0; n < 2000 && l.stage != Lessons::ASK; n++) b.tick(l.step(b, 0));
+        CHECK(l.stage == Lessons::ASK && l.wants(b) == IN_CW && !(l.step(b, IN_SLAM) & IN_SLAM));
+        if (way) b.tick(IN_CW);
+        CHECK((b.piece.rot & 1) == !way);
+        int lo = 4, hi = 0; for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) if (b.piece.at(r, c)) lo = std::min(lo, c), hi = std::max(hi, c);
+        b.px = (s16)(60 + off - (lo + hi + 1) * CELL / 2);
+        const int was = b.clears;
+        b.tick(IN_SLAM); for (int n = 0; n < 500; n++) b.tick(0);
+        if (!way) CHECK(b.clears == was); else if (std::abs(off) < 4) CHECK(b.clears > was);
+    }
     for (int run = 0; run < 400; run++) {
         Rng r; r.s = 77 + run;
         Lessons l;
@@ -1423,10 +1469,10 @@ static void lessons() {
         for (int k = 0; k < Lessons::COUNT; k++) {
             const s32 was = b.grains;
             l.start(b, k, k == Lessons::MOVE && run % 4 < 2);
-            int n = 0, chain = 0, presses = 0;
+            int n = 0, chain = 0, presses = 0; bool down = false;
             for (; l.stage != Lessons::DONE && n < 20000; n++) {
                 u8 in = 0;
-                if (run == 0) { if (l.stage == Lessons::ASK && l.t % 12 == 0) in = l.wants(b), presses++; }
+                if (run == 0) { if (l.stage == Lessons::ASK && l.t % 12 == 0 && !down) in = l.wants(b), presses++, down = in == IN_DOWN; if (down) in = IN_DOWN; if (l.stage != Lessons::ASK) down = false; }
                 else if (run % 2) in = r.below(3) ? 0 : (u8)r.next();
                 else in = r.below(4) ? 0 : (u8)(1 << r.below(8));
                 if (l.stage == Lessons::RAIN) CHECK(!b.pieceLive && !b.clearT);          // nothing drains before you have done anything
@@ -1729,7 +1775,7 @@ static void turns() {
 int main(int argc, char** argv) {
     g_self = argv[0];
     if (argc > 4 && !std::strcmp(argv[1], "some")) { g_real = argc > 5; g_knows = argc > 6; some(std::atoi(argv[2]), (u32)std::atoi(argv[3]), (u32)std::atoi(argv[4])); return 0; }
-    struct { const char* n; void (*f)(); } all[] = {{"falls", falls}, {"lessons", lessons}, {"shows", shows_}, {"bridges", bridges}, {"wet", wet}, {"buckets", buckets}, {"fine", fine}, {"toys", toys}, {"toyEdges", toyEdges}, {"sameSeed", sameSeed},
+    struct { const char* n; void (*f)(); } all[] = {{"falls", falls}, {"buttons", buttons}, {"lessons", lessons}, {"shows", shows_}, {"bridges", bridges}, {"wet", wet}, {"buckets", buckets}, {"fine", fine}, {"toys", toys}, {"toyEdges", toyEdges}, {"sameSeed", sameSeed},
         {"saves", saves}, {"clean", clean}, {"lossy", lossy}, {"awful", awful}, {"endings", endings}, {"rooms", rooms}, {"sinks", sinks}, {"depthOfTools", depthOfTools}, {"hanging", hanging}, {"liar", liar}, {"bots", bots}, {"middle", middle}, {"peak", peak}, {"visits", visits}, {"swim", swim}, {"turns", turns}, {"helps", [] { helpers(HOSE, 60); }}, {"favour", [] { helpers(ROLLER, 900); }}, {"plugger", plugger}, {"bulge", bulge}, {"walls", walls}, {"squeezer", squeezer}, {"boss1", [] { bosses(0); }}, {"boss2", [] { bosses(1); }}, {"boss3", [] { bosses(2); }}, {"boss4", [] { bosses(3); }}, {"boss5", [] { bosses(4); }}, {"boss6", [] { bosses(5); }}, {"boss7", [] { bosses(6); }}, {"ice", [] { aimed(CHILL); }}, {"jam", [] { aimed(CLOCK); }}, {"boss8", [] { bosses(7); }}, {"boss9", [] { bosses(8); }}, {"waits", waits}, {"painter", painter}, {"unstuck", unstuck}, {"brimful", brimful}, {"levels", levels}, {"chains", chains}, {"bare", bare}, {"buries", buries}, {"purse", purse}, {"clubs", clubs}, {"notes", notes}, {"frames", frames}, {"grows", grows}, {"bench", bench}};
     for (auto& t : all) {
         if (argc > 1 && std::strcmp(argv[1], t.n)) continue;

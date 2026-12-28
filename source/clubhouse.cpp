@@ -112,7 +112,7 @@ void Rack::draw() const {
         gfx::text(FONT_TEXT, NAME[i], std::round(r.x + (r.w - gfx::width(FONT_TEXT, NAME[i])) / 2), r.y + r.h - 16, gfx::INK, 0, 1);      // on whole pixels, or it blurs
     }
     frame.draw(t);
-    gfx::sprite(SPR_BIG_A, frame.x + frame.w - 17, frame.y - 5 + (going ? 3 : 0));
+    gfx::sprite(SPR_BIG_A + gfx::face(1), frame.x + frame.w - 17, frame.y - 5 + (going ? 3 : 0));
 }
 
 // ---- today
@@ -177,9 +177,15 @@ void Today::draw() const {
 }
 
 // ---- the towel
-namespace { constexpr float TX = 8, TY = 5, CW = 49, CH = 45; float bx(int b) { return TX + 5 + b % 6 * CW + (CW - 36) / 2; } float by(int b) { return TY + 12 + b / 6 * CH + (CH - 36) / 2; } constexpr float FALL = 316, LONG = clubart::TOWEL.h - 208.f; constexpr u64 FRONT = (1ull << club::BADGES) - 1; float sx(int s) { return TX + 45 + s % 3 * 89; } float sy(int s) { return TY + 44 + s / 3 * 76; } }
+// The parts of the pool that came later hang right below the first six: their row and that of versus have changed places. Which badge is which
+// stays as it is in the save. seat() goes both ways.
+namespace {
+int seat(int b) { return b >= 18 && b < 24 ? b + 6 : b >= 24 && b < 30 ? b - 6 : b; }
+int row(int b) { return seat(b) / 6; }
+int outline(int b) { return b >= 24 && b < 28 ? 2 : b / 6; }          // all repairs are shields
+constexpr float TX = 8, TY = 5, CW = 49, CH = 45; float bx(int b) { return TX + 5 + b % 6 * CW + (CW - 36) / 2; } float by(int b) { return TY + 12 + row(b) * CH + (CH - 36) / 2; } constexpr float FALL = 316, LONG = clubart::TOWEL.h - 208.f; constexpr u64 FRONT = (1ull << club::BADGES) - 1; float sx(int s) { return TX + 45 + s % 3 * 89; } float sy(int s) { return TY + 44 + s / 3 * 76; } }
 void Towel::open() { t = 0; sewing = -1; at = 0; fresh = 0; for (int b = 0; b < club::BADGES + (int)club::SECRETS; b++) if (save.club.isFresh(b)) fresh |= 1ull << b;
-    side = (fresh & ~FRONT) != 0; roll = side; down_ = low = pick / 6 > 3 ? LONG : 0;                                         // what was found is shown first
+    side = (fresh & ~FRONT) != 0; roll = side; down_ = low = row(pick) > 3 ? LONG : 0;                                         // what was found is shown first
     if (!(save.club.secrets() >> odd & 1) && save.club.secrets()) odd = __builtin_ctz(save.club.secrets());
     frame = side ? Corners{sx(odd) - 3, sy(odd) - 3, 42, 42} : Corners{bx(pick) - 3, by(pick) - 3, 42, 42};
 }
@@ -189,7 +195,7 @@ bool Towel::update(u32 down) {
     if (sewing >= 0 && ++at > 34) sewing = -1;
     if (const u64 mine = fresh & (side ? ~FRONT : FRONT); sewing < 0 && mine && t > 24 && std::fabs(roll - side) < .01f) {      // what is new is sewn on while you watch
         const int next = __builtin_ctzll(mine);
-        if (!side && pick / 6 != next / 6 && std::fabs(low - down_) < 1) { pick = next; low = next / 6 > 3 ? LONG : next / 6 < 2 ? 0 : low; }      // first the cloth, then the needle
+        if (!side && row(pick) != row(next) && std::fabs(low - down_) < 1) { pick = next; low = row(next) > 3 ? LONG : row(next) < 2 ? 0 : low; }      // first the cloth, then the needle
         if (side || std::fabs(low - down_) < 1) { sewing = next; at = 0;
         if (side) odd = sewing - club::BADGES; else pick = sewing;
         fresh &= ~(1ull << sewing); }
@@ -217,11 +223,11 @@ bool Towel::update(u32 down) {
     const int was = pick;
     if (down & KEY_LEFT) pick = pick % 6 ? pick - 1 : pick + 5;
     if (down & KEY_RIGHT) pick = pick % 6 < 5 ? pick + 1 : pick - 5;
-    if (down & KEY_UP) pick = (pick + club::BADGES - 6) % club::BADGES;
-    if (down & KEY_DOWN) pick = (pick + 6) % club::BADGES;
-    if (touchPosition p; down & KEY_TOUCH && test::touch(p) && p.py < 212) { const int c = std::clamp((int)((p.px - TX - 5) / CW), 0, 5), r = std::clamp((int)((p.py + down_ - TY - 12) / CH), 0, club::BADGES / 6 - 1); pick = r * 6 + c; }
-    if (pick != was) snd::play(SFX_STEP, 1, 1.2f - .02f * pick);
-    if (pick / 6 > 3) low = LONG; else if (pick / 6 < 2) low = 0;
+    if (down & KEY_UP) pick = seat((seat(pick) + club::BADGES - 6) % club::BADGES);
+    if (down & KEY_DOWN) pick = seat((seat(pick) + 6) % club::BADGES);
+    if (touchPosition p; down & KEY_TOUCH && test::touch(p) && p.py < 212) { const int c = std::clamp((int)((p.px - TX - 5) / CW), 0, 5), r = std::clamp((int)((p.py + down_ - TY - 12) / CH), 0, club::BADGES / 6 - 1); pick = seat(r * 6 + c); }
+    if (pick != was) snd::play(SFX_STEP, 1, 1.2f - .02f * seat(pick));
+    if (row(pick) > 3) low = LONG; else if (row(pick) < 2) low = 0;
     down_ += (low - down_) * .16f;
     if (std::fabs(low - down_) < .3f) down_ = low;
     frame.go(bx(pick) - 3, by(pick) - 3, 42, 42);
@@ -244,7 +250,7 @@ static void sewn(const Rect& r, float x, float y, int at) {
 void Towel::back(float dy) const {
     face(dy);
     gfx::rect(TX + 1 + sway(110), TY + 12 + std::max(dy, -TY - 12.f), 302, clubart::TOWEL.h - 28.f, 0x30301000);      // the side that lay against the wall
-    for (int b = 0; b < club::BADGES; b++) if (save.club.has(b)) art(clubart::THREADS[b / 6], std::round(bx(b / 6 * 6 + 5 - b % 6) + sway(by(b) + 18)), by(b) + dy, .30f);      // where the needle came through
+    for (int b = 0; b < club::BADGES; b++) if (save.club.has(b)) art(clubart::THREADS[outline(b)], std::round(bx(b / 6 * 6 + 5 - b % 6) + sway(by(b) + 18)), by(b) + dy, .30f);      // where the needle came through
     for (int s = 0; s < club::SECRETS; s++) {
         const int b = club::BADGES + s; const float x = std::round(sx(s) + sway(sy(s) + 18)), y = std::round(sy(s) + dy);
         if (!save.club.has(b) || fresh >> b & 1) continue;                      // nothing gives away that there are more
@@ -262,7 +268,7 @@ void Towel::draw(const gfx::Picture& wall) const {
             const float x = std::round(bx(b) + sway(by(b) + 18)), y = by(b) + up;
             const bool wait = fresh >> b & 1, now = b == sewing;
             if (y < -40 || y > 240) continue;
-            if (!save.club.has(b) || wait || (now && at < 9)) art(clubart::THREADS[b / 6], x, y);
+            if (!save.club.has(b) || wait || (now && at < 9)) art(clubart::THREADS[outline(b)], x, y);
             if (save.club.has(b) && !wait) sewn(clubart::BADGE[b], x, y, now ? at : -1);
         }
         if (save.club.secrets()) {                                              // one corner has turned up: there is something behind it

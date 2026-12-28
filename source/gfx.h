@@ -35,6 +35,8 @@ void strip(int id, int from, float x, float y, float w, float h);      // a colu
 float text(int font, const char* s, float x, float y, u32 color = WHITE, float anchor = 0, float scale = 1);   // returns its width
 float label(int font, const char* s, float x, float y, u32 color = WHITE, float anchor = 0, float scale = 1);  // with a shadow, for over pictures
 // In any of these strings \1..\12 (octal) stand for the buttons A B X Y L R, the control pad, its left and right, START and SELECT.
+// \1 always says yes and \2 always goes back: when the menus have A and B the other way round, so do their pictures.
+int face(int code);                        // which picture a code stands for, from 0: add it to SPR_BIG_A or SPR_SMALL_A
 float width(int font, const char* s, float scale = 1);
 void wash(float y, float h, u32 top, u32 low);                // the whole width of the lower screen, from one colour to another
 void shade(float w, float strength);      // darkens the left of the screen, softly, so words can be read over a picture

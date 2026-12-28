@@ -128,7 +128,7 @@ void Pump::step() {
         if (y > 0) spot(x, y - 1) = 0;
     }
     static int t = 0;
-    if ((sinking || empty) && (++t & (empty ? 1 : 3)) == 0) sink();
+    if ((sinking || empty) && (++t & (empty ? 0 : 3)) == 0) sink();
     int m = 0;
     for (int i = 0; i < n; i++) {
         Grain q = g[i];

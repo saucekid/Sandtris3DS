@@ -1,3 +1,4 @@
+#include "controls.h"
 #include "watch.h"
 #include "gfx.h"
 #include "hall.h"
@@ -60,13 +61,14 @@ struct Curtain {
     }
 };
 
-enum Screen { TITLE, MENU, OPTIONS, VERSUS, SKILL, NEARBY, HOSTING, LOOKING, ONLINE, CALLING, TROUBLE, HOWTO, SOLO, DUEL, REPAIRS, KIOSK, TODAY, TOWEL, ERASE };
+enum Screen { TITLE, MENU, OPTIONS, VERSUS, SKILL, NEARBY, HOSTING, LOOKING, ONLINE, CALLING, TROUBLE, HOWTO, SOLO, DUEL, REPAIRS, KIOSK, TODAY, TOWEL, ERASE, CONTROLS };
 
 Hall hall;
 Wall wall;
 Below below;
 Play play;
 Versus versus;
+Controls controls;
 Lanes lanes;
 Signs signs;
 Kiosk kiosk;
@@ -135,12 +137,12 @@ void listLanes(bool fresh) {
         break;
     case OPTIONS:
         add("MUSIC", 3, save.music); add("SOUNDS", 1, save.effects);
+        add("CONTROLS", 2, -1, save.keys.usual() ? nullptr : "YOURS");
         add("YOUR MII", 4, -1, save.hasMii == 1 ? nullptr : "NOT CHOSEN YET");
         add("HOW TO PLAY", 1);
         add("SERVER", 2, -1, save.server[0] ? "YOUR OWN" : net::everybodys() ? "DEFAULT" : "NOT SET");
         add("RESET PROGRESS", 1);
-        add("BACK", 3);
-        break;
+        break;                                                      // (B goes back: with a lane for it they would be too thin)
     case ERASE: add("KEEP IT ALL", 3); add("ERASE IT ALL", 1, -1, "HOLD"); break;
     default: return;
     }
@@ -154,6 +156,7 @@ void go(Screen s) {
     if (s == TODAY || s == MENU) save.club.today(theDay());
     if (s == TODAY) today.open();
     if (s == TOWEL) towel.open();
+    if (s == CONTROLS) controls.open();
     if (s == REPAIRS) repairs.open(mended());
     now = s;
     since = 0;
@@ -213,7 +216,7 @@ constexpr int PAGES = 5;
 void turnTo(int p) {
     if (page == BUCKETS && versus.showing) versus.leave(), below.cast(1), below.pump.reset(), dressYou(save.hasMii == 1 ? MiiLook::of(save.mii) : MiiLook{});
     page = p; since = 0;
-    if (p == BUCKETS) versus.show(bucket = 0); else play.lesson = p, play.round = 0, play.start(3, Play::LESSON);
+    if (p == BUCKETS) versus.show(bucket = 0); else play.lesson = p, play.round = 0, play.start(3, Play::LESSON), below.clear();      // the match had the clock and the depth scale down there: they are gone at once
 }
 // The curtain has closed over both screens: change what is behind it.
 void arrive() {
@@ -234,6 +237,7 @@ void arrive() {
         if (now == MENU) rack.open();
         if (now == TODAY) today.open();
         if (now == TOWEL) towel.open();
+        if (now == CONTROLS) controls.open();
         if (now == REPAIRS) repairs.open(mended());
         snd::song(SONG_MENU);
         listLanes(true);
@@ -295,10 +299,11 @@ void chosen(int i) {
         break;
     case OPTIONS:
         if (out) { storeSave(); go(MENU); }
-        else if (i == 2) { pickMii(); listLanes(true); }
-        else if (i == 3) page = 0, curtainTo(HOWTO);
-        else if (i == 4) { setServer(); listLanes(true); }
-        else if (i == 5) keep[ERASE] = holding = 0, go(ERASE);
+        else if (i == 2) go(CONTROLS);
+        else if (i == 3) { pickMii(); listLanes(true); }
+        else if (i == 4) page = 0, curtainTo(HOWTO);
+        else if (i == 5) { setServer(); listLanes(true); }
+        else if (i == 6) keep[ERASE] = holding = 0, go(ERASE);
         break;
     case ERASE: if (out || i == 0) go(OPTIONS); break;      // the other lane is not chosen, it is filled: see step()
     default: break;
@@ -361,7 +366,7 @@ void step(u32 down, u32 held) {
     }
     // L and R turn your Mii on its block, so that a hat can be seen from behind. Left alone it comes round again, the short way.
     {
-        const bool may = inHall(now) && now != TITLE && way == WAY && !(now == KIOSK && kiosk.takesLR());
+        const bool may = inHall(now) && now != TITLE && now != CONTROLS && way == WAY && !(now == KIOSK && kiosk.takesLR());
         const int push = may ? !!(held & KEY_L) - !!(held & KEY_R) : 0;
         rest = push ? 0 : rest + 1;
         vturned += push * .0075f;
@@ -428,6 +433,7 @@ void step(u32 down, u32 held) {
         if (down & (KEY_A | KEY_B | KEY_START | KEY_TOUCH)) go(back);
         break;
     case TODAY: if (today.update(down)) go(MENU); break;
+    case CONTROLS: if (curtain.t < 0 && since > 1 && controls.update(save.keys.menu(down), held, lanes)) go(OPTIONS); if (controls.hops) controls.hops = 0, below.mii[0].hop(.7f); break;
     case TOWEL: if (towel.update(down)) go(MENU); if (towel.changed) towel.changed = false, redress = true; break;
     case KIOSK: if (curtain.t < 0 || curtain.t >= 38) { if (kiosk.update(curtain.t >= 0 ? 0 : down, held, below.mii[0], below.mii[1])) curtainTo(MENU); } break;
     case HOWTO:
@@ -474,7 +480,7 @@ void step(u32 down, u32 held) {
         if (versus.lost() && curtain.t < 0) { std::snprintf(trouble, sizeof trouble, "%s", versus.reason()); versus.leave(); leaving = 12; back = VERSUS; curtainTo(TROUBLE); }
         else if (!paused && curtain.t < 0) {
             if (down & KEY_START && (versus.live() || versus.alone())) { paused = true; keep[now] = 0; listLanes(true); snd::play(SFX_FLICK); if (versus.canStop()) snd::muffle(true); }
-            else if (down & KEY_B && versus.waiting()) { snd::play(SFX_BACK); versus.leave(); leaving = 12; curtainTo(VERSUS); }
+            else if (down & KEY_B && versus.waiting()) { snd::play(SFX_BACK); if (!versus.back()) versus.leave(), leaving = 12, curtainTo(VERSUS); }
         }
         break;
     default: break;
@@ -533,7 +539,15 @@ void words() {
     case SKILL: p = who[i]; break;
     case NEARBY: p = near[i]; break;
     case ONLINE: p = wide[i]; if (save.server[0]) std::snprintf(s, sizeof s, "ON YOUR OWN SERVER"); else if (!net::everybodys()) std::snprintf(s, sizeof s, "NEEDS A SERVER: SEE OPTIONS"); break;
-    case OPTIONS: p = {"OPTIONS", i < 2 ? "LEFT AND RIGHT CHANGE IT." : i == 2 ? "WHO STANDS ON THE BLOCK." : i == 3 ? "WATCH IT, OR TRY IT." : i == 4 ? "WHERE TO MEET PEOPLE ONLINE." : i == 5 ? "START AGAIN FROM NOTHING." : "BACK TO THE FIRST MENU.", i == 3 ? "THE TANK PLAYS, YOU WATCH." : i == 4 ? save.server[0] || !net::everybodys() ? "THE README SAYS HOW TO RUN ONE." : "LEAVE IT EMPTY FOR THE DEFAULT." : ""}; if (!snd::working()) std::snprintf(s, sizeof s, "NO SOUND: DSPFIRM.CDC IS MISSING"); break;
+    case OPTIONS: p = {"OPTIONS", i < 2 ? "LEFT AND RIGHT CHANGE IT." : i == 2 ? "WHICH BUTTON DOES WHAT." : i == 3 ? "WHO STANDS ON THE BLOCK." : i == 4 ? "WATCH IT, OR TRY IT." : i == 5 ? "WHERE TO MEET PEOPLE ONLINE." : "START AGAIN FROM NOTHING.", i == 4 ? "THE TANK PLAYS, YOU WATCH." : i == 5 ? save.server[0] || !net::everybodys() ? "THE README SAYS HOW TO RUN ONE." : "LEAVE IT EMPTY FOR THE DEFAULT." : ""}; if (!snd::working()) std::snprintf(s, sizeof s, "NO SOUND: DSPFIRM.CDC IS MISSING"); break;
+    case CONTROLS: {
+        static const char* const does[4] = {"THAT TURNS IT RIGHT.", "THAT TURNS IT LEFT.", "THAT PUTS IT ASIDE.", "THAT DROPS IT."};
+        const int k = controls.pick;
+        if (k < keys::JOBS) p = {"CONTROLS", controls.asks ? "NOW PRESS THE BUTTON" : "PRESS \1, THEN THE BUTTON", does[k]};
+        else if (k == Controls::MENUS) p = {"CONTROLS", "THE BUTTONS FOR YES AND BACK", "IN ALL MENUS."};
+        else p = {"CONTROLS", "HOW FAST THE CIRCLE PAD", "SLIDES A PIECE."};
+        break;
+    }
     case ERASE: p = i ? Page{"RESET", "SCORES, SAND, ITEMS, BADGES", "AND REPAIRS ARE ERASED."} : Page{"RESET", "NOTHING IS ERASED.", ""}; std::snprintf(s, sizeof s, "SETTINGS AND YOUR MII STAY"); break;
     case HOSTING: p = {"NEARBY", "YOUR POOL IS OPEN.", "WAITING FOR SOMEBODY TO FIND IT."}; break;
     case LOOKING: p = {"NEARBY", net::found() ? "CHOOSE WHOSE POOL TO JOIN." : "LOOKING FOR OPEN POOLS...", ""}; break;
@@ -551,7 +565,7 @@ void lesson() {
     const char* w = word[page];
     if (page == BUCKETS) versus.drawBottom(); else play.drawBottom();
     gfx::over();
-    if (page == 0) { const u8 k = play.coach.shown(); w = k & sand::IN_SLAM ? "DROP" : k & (sand::IN_CW | sand::IN_CCW) ? "TURN" : k & sand::IN_HOLD ? "HOLD" : "MOVE"; }
+    if (page == 0) { const u8 k = play.coach.shown(); w = k & (sand::IN_SLAM | sand::IN_DOWN) ? "DROP" : k & (sand::IN_CW | sand::IN_CCW) ? "TURN" : k & sand::IN_HOLD ? "HOLD" : "MOVE"; }
     if (page == 3) w = toy[play.round % 3];
     static const char* said = nullptr; static int t = 0;
     if (said != w) said = w, t = 0;
@@ -647,11 +661,11 @@ void drawTop(int e) {
     curtain.draw(0, 100, 0);
 }
 void drawFloor(Screen s) {
-    if (s == MENU) rack.draw(); else if (s == TODAY) today.draw(); else if (s == TOWEL) towel.draw(lanes.wall()); else if (s == REPAIRS) repairs.draw(lanes.wall()); else lanes.draw();
+    if (s == MENU) rack.draw(); else if (s == TODAY) today.draw(); else if (s == TOWEL) towel.draw(lanes.wall()); else if (s == CONTROLS) controls.draw(lanes); else if (s == REPAIRS) repairs.draw(lanes.wall()); else lanes.draw();
 }
 void drawBottom() {
     below.hung = nullptr;                                                                       // only the title hangs its sign there
-    const bool list = paused || now == MENU || now == TODAY || now == TOWEL || now == REPAIRS || lists(now);
+    const bool list = paused || now == MENU || now == TODAY || now == TOWEL || now == CONTROLS || now == REPAIRS || lists(now);
     // On the frame of the press the screen has changed but the water has not set off yet: that one belongs to the move, too.
     if (inHall(now) && (now == TITLE ? way > 0 : way < WAY)) {                                  // the water of the strip rises and brings the lanes up with it
         below.hung = &tag;
@@ -765,7 +779,7 @@ int main(int argc, char** argv) {
         hidScanInput();
         test::frame();
         updater::tend();
-        const u32 down = test::down(), held = test::held();
+        const u32 down = save.keys.menu(test::down()), held = save.keys.menu(test::held());      // as the menus see it: A and B may have traded places
         const u64 t0 = svcGetSystemTick();
         watch::scene(now, now == DUEL ? versus.clearing(0) : 0, now == DUEL ? versus.clearing(1) : 0);
         watch::at("playing");

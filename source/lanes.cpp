@@ -148,7 +148,7 @@ void Lanes::draw() const {
             const bool pale = l.color == 2 || l.color == 4;
             if (pale) { gfx::text(FONT_BIG, l.name, 19.5f, mid - 20 * k + 1.5f, 0x90FFFFFF, 0, k); gfx::text(FONT_BIG, l.name, 18, mid - 20 * k, gfx::INK, 0, k); }
             else gfx::label(FONT_BIG, l.name, 18, mid - 20 * k, gfx::WHITE, 0, k);
-            if (l.beads < 0) gfx::sprite(SPR_BIG_A, 293, mid - 9 + (going ? 4 : 1.5f * std::sin(t * .08f)));
+            if (l.beads < 0) gfx::sprite(SPR_BIG_A + gfx::face(1), 293, mid - 9 + (going ? 4 : 1.5f * std::sin(t * .08f)));
         } else gfx::text(FONT_HEAD, l.name, 18 + (i * 7) % 5, mid - (high[i] < 40 ? 8.5f : 11), gfx::INK, 0, high[i] < 34 ? .68f : high[i] < 40 ? .74f : .82f);
         if (l.note) {                                                     // an enamel tag, readable on tiles and on sand
             const float w = gfx::width(FONT_TEXT, l.note) + 12, x = (on ? 286 : 310) - w;
@@ -188,11 +188,11 @@ void bar(const char* s, const char* right, float sink, float own) {
     auto put = [&](const char* p, float x) { for (char o[48]; *p; x += GAP) {
         for (; *p > 0 && *p < 32; p++) {
             static const u32 key[10] = {KEY_A, KEY_B, KEY_X, KEY_Y, KEY_L, KEY_R, KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT, KEY_DLEFT | KEY_DRIGHT, KEY_START, KEY_SELECT};
-            const int id = SPR_BIG_A + *p - 1;
+            const int id = SPR_BIG_A + gfx::face(*p);
             const Rect& r = kRects[id];
             float& d = dunk[(int)*p];
-            d += ((held & key[*p - 1] ? 8.f : 0.f) - d) * .35f;
-            const float y = LEVEL + wave(x + r.w / 2) - r.h * (*p > 8 ? .42f : .22f) + d + sink;       // START and SELECT ride high: their names stay dry
+            d += ((held & key[gfx::face(*p)] ? 8.f : 0.f) - d) * .35f;
+            const float y = LEVEL + wave(x + r.w / 2) - r.h * (*p > 4 ? .42f : .22f) + d + sink;       // the white ones ride high: what is on them stays dry
             for (int k = 1; k < 3 && d > .6f; k++) gfx::rect(x - k * d, LEVEL + wave(x) - 1, r.w + 2 * k * d, 1, part(0x90FFFFFF));      // rings on the water
             gfx::sprite(id, x, y);
             gfx::rect(x + 1, std::max(y, LEVEL + wave(x + r.w / 2) + 5), r.w - 2, y + r.h - std::max(y, LEVEL + wave(x + r.w / 2) + 5), part(0x80644A0C));   // the part under water
@@ -201,7 +201,7 @@ void bar(const char* s, const char* right, float sink, float own) {
         cut(p, o, sizeof o);
         x += 1 + gfx::label(FONT_NUMBER, o, x + 1, 222 + sink, gfx::WHITE, 0, .93f);
     } };
-    auto wide = [&](const char* p) { float w = -GAP; for (char o[48]; *p;) { w += GAP + 1; for (; *p > 0 && *p < 32; p++) w += kRects[SPR_BIG_A + *p - 1].w + 3; cut(p, o, sizeof o); w += gfx::width(FONT_NUMBER, o, .93f); } return std::max(0.f, w); };
+    auto wide = [&](const char* p) { float w = -GAP; for (char o[48]; *p;) { w += GAP + 1; for (; *p > 0 && *p < 32; p++) w += kRects[SPR_BIG_A + gfx::face(*p)].w + 3; cut(p, o, sizeof o); w += gfx::width(FONT_NUMBER, o, .93f); } return std::max(0.f, w); };
     put(s, right ? 12 : 160 - wide(s) / 2);
     if (right) put(right, 308 - wide(right));
 }

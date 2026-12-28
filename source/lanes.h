@@ -38,6 +38,8 @@ public:
     int pick = 0, n = 0;
     float fill = -1;                              // 0..1: the chosen lane fills only as far as this
     void spill() { sand.dump(); }
+    void pour(int top, int bottom, int color, int reach) { sand.step(top, bottom, color, reach); }      // for a menu that draws its own lanes
+    void sand_() const { sand.draw(); }
     int turned = 0;                               // -1 or 1: left or right was pressed on a lane with beads
 private:
     gfx::Picture floor;

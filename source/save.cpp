@@ -2,6 +2,7 @@
 #include "board.h"
 #include "clubhouse.h"
 #include "selftest.h"
+#include "stick.h"
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -17,7 +18,7 @@ static_assert(offsetof(Save, locker) == 196, "this is where the first saves ende
 void defaults() {
     std::memset(&save, 0, sizeof save);
     save.magic = MAGIC; save.size = sizeof save;
-    save.music = 4; save.effects = 5; save.port = 29470;
+    save.music = 4; save.effects = 5; save.port = 29470; save.keys.first();
 }
 void put(const char* path, const void* data, size_t n) { if (FILE* f = std::fopen(path, "wb")) { std::fwrite(data, 1, n, f); std::fclose(f); } }
 }
@@ -43,6 +44,7 @@ void loadSave() {
     if (!save.locker.ready) save.locker.first(save.drained);
     save.locker.tidy();
     save.club.tidy();
+    save.keys.tidy(stick::second());
     save.locker.found = (u8)save.club.secrets(); save.locker.tidy();
     save.club.today(theDay());
 #ifdef SELFTEST
@@ -72,7 +74,7 @@ void eraseSave() {
     put(OLD, &save, sizeof save);                  // a copy stays on the card, in case it was a little brother
     Save s = save;
     defaults();
-    save.music = s.music; save.effects = s.effects; save.skill = s.skill; save.hasMii = s.hasMii; save.mii = s.mii; save.port = s.port;
+    save.music = s.music; save.effects = s.effects; save.skill = s.skill; save.hasMii = s.hasMii; save.mii = s.mii; save.port = s.port; save.keys = s.keys;
     std::memcpy(save.server, s.server, sizeof save.server);
     save.locker.first(0); save.locker.tidy();
     save.club.tidy(); save.club.today(theDay());

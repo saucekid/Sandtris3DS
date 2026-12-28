@@ -1,3 +1,4 @@
+#include "save.h"
 #include "gfx.h"
 #include "selftest.h"
 #include <algorithm>
@@ -158,10 +159,11 @@ static float moved = 0;
 float shaken() { return moved; }
 void shake(float y) { sane("shake", {y}); moved = std::round(y); C2D_ViewReset(); if (y) C2D_ViewTranslate(0, std::round(y)); }
 const C3D_Tex* letters() { return &atlas.tex; }
+int face(int code) { return ::save.keys.swap && code < 3 ? 2 - code : code - 1; }
 float width(int font, const char* s, float scale) {
     const Font& f = kFonts[font];
     float w = 0;
-    for (const char* c = s; *c; c++) w += (*c < 32 ? kRects[SPR_SMALL_A + *c - 1].w + 1 : kRects[f.at[*c - 32]].w) + f.gap;
+    for (const char* c = s; *c; c++) w += (*c < 32 ? kRects[SPR_SMALL_A + face(*c)].w + 1 : kRects[f.at[*c - 32]].w) + f.gap;
     return (w - f.gap) * scale;
 }
 void wash(float y, float h, u32 top, u32 low) { C2D_DrawRectangle(0, y, Z, 320, h, top, top, low, low); }
@@ -177,8 +179,8 @@ float text(int font, const char* s, float x, float y, u32 color, float anchor, f
     C2D_PlainImageTint(&t, color, 1);
     for (const char* c = s; *c; c++) {
         if (*c < 32) {                                                // a button, level with the middle of the letters
-            const Rect& r = kRects[SPR_SMALL_A + *c - 1];
-            if (!shadowPass) sprite(SPR_SMALL_A + *c - 1, x, std::floor(y + (f.px * scale - r.h) / 2 + .5f));
+            const Rect& r = kRects[SPR_SMALL_A + face(*c)];
+            if (!shadowPass) sprite(SPR_SMALL_A + face(*c), x, std::floor(y + (f.px * scale - r.h) / 2 + .5f));
             x += (r.w + 1 + f.gap) * scale;
             continue;
         }

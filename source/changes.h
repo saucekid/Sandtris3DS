@@ -3,6 +3,8 @@
 // thirty capitals, plain facts only. A version with more to say gets a second plate with the same number.
 struct Change { const char* version; const char* line[5]; };
 constexpr Change CHANGES[] = {
+    {"1.2.6", {"CHOOSE YOUR OWN CONTROLS", "TUTORIAL SHOWS MORE BUTTONS", "NEW LESSON: TURNING A BAR", "ANYONE USES THE USUAL RULES", "NEW HOME MENU LOGO AND ICON"}},
+    {"1.2.6", {"B GOES BACK FROM THE RULES", "BADGES HANG TOGETHER", "FIXED THE ROLLER'S TRAY", "FIXED A FLASH IN HOW TO PLAY", nullptr}},
     {"1.2.5", {"PLAY WHILE YOU WAIT ONLINE", "ROOMS CAN SET BUCKETS, TOYS", "SEE THE SAND YOU GAINED", "FIXED TILT GOING BACKWARDS", nullptr}},
     {"1.2.5", {"HARDER DAILY GOALS", "TOP REWARDS NOW MOVE OR GLOW", "START AND SELECT BUTTONS", "CLEARER LABELS AND NUMBERS", nullptr}},
     {"1.2.4", {"NEW TUTORIAL FOR FIRST GAMES", "HOW TO PLAY SHOWS EXAMPLES", "PLAY IT AGAIN IN OPTIONS", "FREEZE FOLLOWS THE SAND", nullptr}},

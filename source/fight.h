@@ -32,6 +32,7 @@ public:
     bool gone() const { return over && away.x < .02f && leave.x > .96f && !spilt(); }
     void update(const sand::Boss& q, const sand::Board& b, bool over);      // once a frame, after the board; over: the player has lost, or the show is
     bool ready() const { return stage != INTRO; }           // the intro is over
+    int waits = 0;                               // how long the roller has held back for its tray
     int came = 0, camedown = 0;                   // for how long what stands in the room has been on its way in; the same for what hangs there
     bool unseen() const { return kind == sand::HOSE && stage == FIGHT && pain < BURSTS; }      // it is hurt, but nobody can tell yet
     bool glad() const { return cheer > 0; }

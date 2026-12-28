@@ -76,7 +76,8 @@ const char* Fight::move() const {
 void Fight::update(const Boss& q, const Board& b, bool gone) {
     const int steps = rush && stage == INTRO ? 3 : 1;                    // hurried on, never cut short
     for (int n = 0; n < steps; n++) {
-        s++;
+        if (kind == ROLLER && stage == INTRO && s == 16 && in.x < .8f && waits < 400) waits++;      // no dip before the tray is there; an old heap may be in its way
+        else s++;
         t += 1 / 60.f;
         over = gone;
         board = &b;

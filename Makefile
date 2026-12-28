@@ -17,7 +17,7 @@ include $(DEVKITARM)/3ds_rules
 dev		?=	0
 # make dev=1 san=1: sandtris-san.3dsx, which writes every index out of range and every bad cast to log.txt (source/check.cpp)
 san		?=	0
-VERSION		:=	1.2.5
+VERSION		:=	1.2.6
 # the online server for everybody, a host name (server/cloudflare). Empty: each player has to set one in Options
 SERVER		?=	sandtris.jsiv.workers.dev
 # where the note about the newest version lies (docs/updates.md). UPDATE= leaves it empty: the game never asks
@@ -75,8 +75,8 @@ all:
 assets:
 	@$(PYTHON) tools/art.py & $(PYTHON) tools/sound.py & wait
 	@$(PYTHON) tools/meta.py
-# The HOME Menu's logo is the 3D model of tools/collapse3d.py, meta/banner.cgfx. The one in 1.2.0 froze a real console; this one is repaired but
-# has not been seen on a console yet. BANNER3D=0 uses the flat picture meta/banner.png.
+# The HOME Menu's logo is the 3D model of tools/collapse3d.py, meta/banner.cgfx. The one in 1.2.0 froze a real console; 1.2.5's ran on
+# a New 3DS XL, but dark and cut off at the edges. This one is the same kind of file, brighter and smaller. BANNER3D=0 uses the flat picture meta/banner.png.
 BANNER3D	?=	1
 CIA		?=	$(TARGET).cia
 # Another logo to try: BANNER=file.cgfx, with a TITLE and an ID of its own so it installs beside the game
