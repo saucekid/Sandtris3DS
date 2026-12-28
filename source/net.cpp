@@ -298,7 +298,7 @@ void pump() {
         switch (in[at + 2]) {
         case 'W': std::snprintf(room, sizeof room, "%.*s", std::min(len, 6), p); if (now != READY) now = WAITING; break;
         case 'P': first = len > 0 && *p == '0'; now = READY; break;
-        case 'E': if (now != READY) fail(len && *p == 'C' ? "NO ROOM HAS THAT CODE." : len && *p == 'V' ? "THE SERVER WANTS A NEWER GAME." : "THE SERVER IS FULL. TRY AGAIN SOON."); break;
+        case 'E': if (now != READY) fail(len && *p == 'C' ? "NO ROOM HAS THAT CODE." : len && *p == 'V' ? "UPDATE THE GAME TO PLAY ONLINE." : "THE SERVER IS FULL. TRY AGAIN SOON."); break;
         case 'L': gone = true; break;
         case 'D': if ((qw + 1) % 24 != qr) { queue[qw].n = (u16)len; std::memcpy(queue[qw].d, p, len); qw = (qw + 1) % 24; } break;
         default: break;

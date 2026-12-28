@@ -657,7 +657,10 @@ void Tank::draw(const Board& b, float tx, float ty, bool mine) {
     if (gain.t) {
         // out with a snap, a breath to read it, and off
         const float t = gain.t, pop = t < 5 ? .5f + .16f * t : 1 + .3f * std::exp(-(t - 5) * .3f) * std::cos((t - 5) * .6f), go = std::clamp((t - 40) / (LANDS - 40), 0.f, 1.f), k = go * go * (3 - 2 * go);
-        float x = tx + gain.x, y = ty + gain.y - 10 * (1 - std::exp(-t * .09f)), s = pop;
+        char w[20];
+        if (gain.n > 999) std::snprintf(w, sizeof w, "+%d,%03d", gain.n / 1000, gain.n % 1000); else std::snprintf(w, sizeof w, "+%d", gain.n);
+        const float wide = gfx::width(FONT_HEAD, w), fits = std::min(1.f, 112 / wide), half = wide * fits / 2 + 3;      // between the walls, however much it was
+        float x = tx + std::clamp(gain.x, half, W - half), y = ty + gain.y - 10 * (1 - std::exp(-t * .09f)), s = pop * fits;
         u32 a = 0xFF;
         if (homing) { x += (tx + goalX - x) * k; y += (ty + goalY - y) * k - 26 * std::sin(k * (float)M_PI); s *= 1 - .45f * k; a = (u32)(255 * std::clamp((.86f - k) / .3f, 0.f, 1.f)); }
         else { y -= 14 * k; a = (u32)(255 * (1 - k)); }
@@ -666,8 +669,6 @@ void Tank::draw(const Board& b, float tx, float ty, bool mine) {
             for (auto& r : ring) gfx::text(font, w, x + r[0], cy + r[1], (gfx::INK & 0xFFFFFF) | a << 24, .5f, z);
             gfx::text(font, w, x, cy, (c & 0xFFFFFF) | a << 24, .5f, z);
         };
-        char w[20];
-        std::snprintf(w, sizeof w, "+%d", gain.n);
         outlined(FONT_HEAD, w, y - 11 * s, s, gfx::WHITE);
         if (gain.chain > 1) { std::snprintf(w, sizeof w, "CHAIN %d", gain.chain); outlined(FONT_NUMBER, w, y - 11 * s - 17 * s, s, kInk[2]); }
     }

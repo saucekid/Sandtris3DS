@@ -82,6 +82,7 @@ constexpr int POUR_TOP = RIM + 5 * CELL;          // wet sand never stands highe
 
 class Board {
 public:
+    u8 buckets = 1, gives = 1;         // the rules of the room: 0 none, 1 as ever, 2 many. Set before start(); a snapshot leaves them alone
     void start(u32 seed, bool versus, int startLevel = 1);
     void tick(u8 input);
 

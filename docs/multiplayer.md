@@ -81,6 +81,13 @@ little late; your own board never waits.
 - **Both full at nearly the same time:** the lower tick number loses. Both consoles work that out alike.
 - **Silence:** "WAITING" shows after 1.5 seconds, and the match ends when the other side stays quiet. Leaving is announced, so
   the other player is told at once.
+- **The room's rules:** buckets and toys can be NONE, SOME or MANY. MANY buckets: every drain throws at least one, a big one two
+  from both sides. MANY toys: one every 3 to 5 pieces. The host decides, between matches (`Session::setRules`, message `RULES`),
+  and a change takes back both players' READY. A READY carries the rules it was given for, and the host ignores one for others, so
+  nobody starts under rules they have not seen. The choice is kept in the save. With no buckets, DRY and the like are not earned.
+- **Waiting:** the host waits on the versus screen itself (`Versus::open`). The left tank is yours to warm up in and counts for
+  nothing; the right one spells the room code in sand. SELECT hands the buttons to the rules. When somebody comes, the sand of the
+  warm-up drains, their towel is let down and their Mii lands on its block; there is no curtain in between.
 - **Versions:** consoles with different rules refuse each other (`PROTOCOL` in `core/session.h`). Raise it whenever a change to
   `core/` changes how sand behaves.
 

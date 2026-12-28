@@ -2,6 +2,7 @@
 // What a Mii wears or has with it that has a will of its own: it is thrown about by whoever wears it, and it hangs, floats, bounces or slops back.
 // Two shapes a frame, made new: one round the body, one on the head. Both are in the wearer's own units; its feet are at y -84.
 #include "scene.h"
+#include <algorithm>
 #include "wardrobe.h"
 
 class Dangle {
@@ -20,6 +21,8 @@ public:
     void step(const Body& b);
     scene::Mesh round(const Body& b, u32 favourite) const;
     scene::Mesh top(const Body& b) const;
+    V3 medal() const { return hung[0].p; }
+    V3 medalFace() const { const V3 way = hung[0].p - hung[0].q; return norm(V3{std::clamp(way.x * .9f, -.6f, .6f), .10f, 1}); }
 private:
     struct Dot { V3 p, q; };                     // now, and a frame ago
     static constexpr int NX = 7, NY = 9, BEADS = 11, LINKS = 8, FOAM = 9, SPRAY = 24;

@@ -250,7 +250,8 @@ void Hall::feel() {
     angularRate r = {};
     if (sensing) hidGyroRead(&r);
     g.x += test::value("tip", 0); g.y += test::value("jolt", 0);
-    float turn[3] = {(float)r.x + test::value("roll", 0), (float)r.z + test::value("yaw", 0), (float)r.y + test::value("pitch", 0)};
+    g.x = -g.x;                                                           // its x points the other way from ours: tipped to the right, down is on the right
+    float turn[3] = {-(float)r.x - test::value("roll", 0), (float)r.z + test::value("yaw", 0), (float)r.y + test::value("pitch", 0)};
     if (still < 20) {                                                     // what it reads at rest, which is never quite 0
         still++;
         for (int k = 0; k < 3; k++) rest[k] = turn[k];

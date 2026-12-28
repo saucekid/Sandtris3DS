@@ -8,6 +8,7 @@
 #include "fight.h"
 #include "tally.h"
 #include "sample.h"
+#include "takings.h"
 #include "tank.h"
 
 // Sounds for what a board just did. A rival's are quieter, and come from their side.
@@ -74,11 +75,12 @@ private:
     float dusk = 0, shownScore = 0;
     u32 clock = 0;
     int count = 0, left = 0, ended = 0, glanced = 0, joy = 0;
-    bool record = false, told = false;
+    bool record = false, told = false, sorted = false;
     s32 oldBest = 0;
     void end();
     void results();
     Sample sample;
+    Takings takings;                              // what was drained, by colour, once it is over
     u8 teach();
     sand::Lessons swim;
     float lamps[3] = {};                          // how much light is on: beside the tank, in the pump room, everywhere

@@ -3,6 +3,7 @@
 #include "scene.h"
 #include "wardrobe.h"
 #include "dangle.h"
+#include "regalia.h"
 
 struct MiiLook {                                 // the choices made in Mii Maker; as they stand, the system's own standard Mii
     u8 face = 0, skin = 0, wrinkle = 0, makeup = 0, hair = 33, hairColor = 1, hairFlip = 0;
@@ -78,6 +79,10 @@ private:
     wardrobe::Made worn;                         // the hat's two parts
     Dangle dangle;                               // what moves by itself
     scene::Mesh along;
+    Regalia regalia;                             // what the hard badges won
+    V3 lensAt[2], lensOut[2], crown[3];          // the glasses of the goggles, and three places on the cap, in the head's own units
+    scene::Mesh sheen;                           // light on the cloth
+    float stirred = 0;
     mutable float facing = 0;                    // as it was drawn last
     int with = -1;
     scene::Mesh suds;                            // clear bubbles on the foam

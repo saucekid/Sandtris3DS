@@ -16,12 +16,17 @@ public:
     u8 press = 0;                                  // what is pressed in the show right now
     int shown() const { return (int)s.mine.ticks; }
     void online(sand::Link* link, bool host, u32 seed);
+    // Waiting for somebody: you have the tank to yourself until they come, the other one says how they get in, and the room can be set up.
+    enum Door { ROOM = 1, ANYONE, NEARBY };
+    void open(Door d, u32 seed);
+    bool alone() const { return door; }
+    void sign(bool isOpen, const char* code);      // what the empty tank says: nothing until the pool is open
     void update(u32 down, u32 held, bool away);   // away: looking at the pause menu
     void drawTop(int eye);
     void drawBottom();
     bool live() const { return s.phase == sand::Phase::Countdown || s.phase == sand::Phase::Playing; }
     bool lost() const { return s.phase == sand::Phase::Lost; }
-    bool canStop() const { return s.cpu; }         // only the computer waits for you
+    bool canStop() const { return s.cpu || door; }         // only the computer waits for you
     bool waiting() const { return s.phase == sand::Phase::Lobby || (s.phase == sand::Phase::Result && after > 100); }
     const char* reason() const;
     void leave();
@@ -33,6 +38,7 @@ private:
     Wall* wall = nullptr;
     Tank tank[2];
     Sample sample[2];
+    Takings takings;
     Pail pail;
     Gear gear;
     gfx::Picture frame;
@@ -41,12 +47,20 @@ private:
     u32 clock = 0;
     sand::Phase was = sand::Phase::Off;
     u16 theirName[11] = {};
-    bool dressed = false;
+    bool dressed = false, sorted = false;
     int shirt[2] = {};
     static constexpr int MOVE = 130;
     int doing[2] = {}, doT[2] = {}, wear[2][9] = {};      // a move, and for how long; what each has on from the kiosk, -1 for nothing
     int turn = 0;
+    int door = 0, gone = 0, peek = 0;              // peek: how long the rules stay up in place of the floats
+    bool lit = false, editing = false;             // lit: the empty tank has its words. editing: the buttons are on the rules
+    u8 seen = 0xff;                                // the rules as they were a frame ago
+    float hush = 0;                                // the light over your tank, turned down while the rules have the buttons
+    float cloth = 1, clothV = 0;                   // the rival's towel, let down when they come
     void begin();
+    void practise(u32 down, u8 in);
+    void rule(u8 r);
+    bool runOut();                                 // the sand of the warm-up leaves; true once it has
     void meet();
     void emote(int k, int e);
     int rival = 0;                                             // which computer player

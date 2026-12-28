@@ -1,11 +1,12 @@
 #include "session.h"
 
 #include <cstring>
+#include <initializer_list>
 
 namespace sand {
 namespace {
 
-enum Msg : u8 { M_HELLO = 1, M_READY, M_START, M_TICKS, M_POURED, M_ATTACK, M_HASH, M_DEAD, M_NEED, M_SNAP, M_EMOTE, M_BYE };
+enum Msg : u8 { M_HELLO = 1, M_READY, M_START, M_TICKS, M_POURED, M_ATTACK, M_HASH, M_DEAD, M_NEED, M_SNAP, M_EMOTE, M_BYE, M_RULES };
 
 constexpr int FLUSH = 4;                 // ticks gathered into one message
 constexpr u32 SILENT = 9000;             // ms without a word: gone
@@ -34,6 +35,7 @@ void Session::online(Link* link, bool isHost, const Profile& p, u32 seed, u32 no
     me = p;
     scrubMii(me.mii);
     seedNext = seed | 1;
+    if (!isHost || !fair(rules)) rules = USUAL;
     phase = Phase::Hello;
     outcome = Outcome::None;
     why = Why::None;
@@ -50,6 +52,7 @@ void Session::online(Link* link, bool isHost, const Profile& p, u32 seed, u32 no
     std::memcpy(m + 3, me.mii, MII_SIZE);
     std::memcpy(m + 3 + MII_SIZE, me.wear, sizeof me.wear);
     stream.put(M_HELLO, m, sizeof m);
+    if (host) stream.put(M_RULES, &rules, 1);
     stream.update(nowMs);
 }
 
@@ -79,6 +82,7 @@ void Session::leave() {
 }
 
 void Session::startMatch(u32 seed) {
+    for (Board* b : {&mine, &theirs}) b->buckets = (u8)buckets(), b->gives = (u8)toys();
     mine.start(seed, true);
     theirs.start(seed, true);
     opRead = opEnd = 0;
@@ -99,8 +103,18 @@ void Session::setReady(bool r) {
     if (ready == r) return;
     ready = r;
     if (cpu) { if (r) startMatch(seedNext = seedNext * 1664525u + 1013904223u); return; }
-    u8 b = r;
-    stream.put(M_READY, &b, 1);
+    const u8 m[2] = {r, rules};
+    stream.put(M_READY, m, 2);
+}
+
+bool Session::setRules(u8 r) {
+    if (!host || !fair(r) || (phase != Phase::Lobby && phase != Phase::Result)) return false;
+    if (r == rules) return true;
+    rules = r;
+    ready = false;
+    theirReady = cpu;
+    if (!cpu) stream.put(M_RULES, &rules, 1);
+    return true;
 }
 
 void Session::emote(u8 e) {
@@ -234,11 +248,17 @@ void Session::message(u8 type, const u8* p, size_t n) {
         phase = Phase::Lobby;
         return;
     case M_READY:
-        if (n != 1) return lose(Why::Garbage);
-        if (phase != Phase::Countdown) theirReady = p[0] != 0;      // sent before they heard the start: it was about this match, not about the next
+        if (n != 2) return lose(Why::Garbage);
+        if (phase != Phase::Countdown) theirReady = p[0] != 0 && p[1] == rules;      // sent before they heard the start: it was about this match, not about the next. Or before they heard of new rules: it was about the old ones
+        return;
+    case M_RULES:
+        if (n != 1 || host || !fair(p[0]) || (phase != Phase::Lobby && phase != Phase::Result && phase != Phase::Playing)) return lose(Why::Garbage);
+        rules = p[0];
+        ready = theirReady = false;
         return;
     case M_START:
-        if (n != 4 || host || (phase != Phase::Lobby && phase != Phase::Result)) return lose(Why::Garbage);
+        if (n != 5 || host || !fair(p[4]) || (phase != Phase::Lobby && phase != Phase::Result)) return lose(Why::Garbage);
+        rules = p[4];
         return startMatch(r32(p));
     case M_TICKS: {
         if (n != 3 || !inMatch) return lose(Why::Garbage);
@@ -311,9 +331,10 @@ void Session::update(u32 nowMs) {
     if (host && ready && theirReady && (phase == Phase::Lobby || phase == Phase::Result)) {
         u32 s = seedNext = seedNext * 1664525u + 1013904223u;
         s |= 1;
-        u8 m[4];
+        u8 m[5];
         w32(m, s);
-        stream.put(M_START, m, 4);
+        m[4] = rules;
+        stream.put(M_START, m, 5);
         startMatch(s);
     }
 }

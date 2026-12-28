@@ -154,7 +154,7 @@ void Today::draw() const {
         const Rect& r = clubart::DAYS[p];
         const club::Task& w = club::TASK[club::taskOf(k.day, p)];
         const float mid = r.x + r.w / 2;
-        gfx::label(FONT_TEXT, club::PART[p], mid, 4, GOLD, .5f, .85f);
+        gfx::text(FONT_TEXT, club::PART[p], mid, 4, gfx::INK, .5f, .85f);
         gfx::label(FONT_TEXT, w.a, mid, 20, gfx::WHITE, .5f, fit(FONT_TEXT, w.a, 92, 1.05f));
         gfx::label(FONT_TEXT, w.b, mid, 36, gfx::WHITE, .5f, fit(FONT_TEXT, w.b, 92, 1.05f));
         commas(q, sizeof q, club::PAYS[p]);
@@ -292,7 +292,7 @@ void news::add(const club::Report& r) {
     case club::News::BADGE: if (badges <= 3) push("NEW BADGE", club::BADGE[k].name, clubart::BADGE[k]); break;
     case club::News::TASK: { char s[32], n[12], h[24]; commas(n, sizeof n, club::PAYS[k]); std::snprintf(s, sizeof s, "+%s", n); std::snprintf(h, sizeof h, "%s DONE", club::PART[k]); push(h, s, clubart::ICON[0], club::colorOf(save.club.day)); break; }
     case club::News::SECRET: push("SECRET FOUND", club::SECRET[k].name, clubart::SECRET[k]); if (ncards) cards[ncards - 1].secret = true; break;
-    case club::News::CARD: push("SWIM CARD FULL", "25,000 OF EACH", clubart::ICON[0]); break;
+    case club::News::CARD: push("SWIM CARD FULL", "50,000 OF EACH", clubart::ICON[0]); break;
     case club::News::THING: push("IN THE KIOSK FOR YOU", Kiosk::called(k), clubart::ICON[2]); break;
     }
 }

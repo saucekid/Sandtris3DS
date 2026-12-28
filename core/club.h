@@ -82,11 +82,11 @@ struct Game {
 struct Task { const char *a, *b; int goal; };           // two short lines
 constexpr int PARTS = 3, FIRSTOF[PARTS + 1] = {0, 4, 11, 16}, TASKS = 16;
 constexpr Task TASK[TASKS] = {
-    {"FINISH", "ANY GAME", 1}, {"DRAIN", "FIVE TIMES", 5}, {"USE HOLD", "FIVE TIMES", 5}, {"DROP", "60 PIECES", 60},                  // warm up: one game does it
-    {"DRAIN", "RED SAND", 6000}, {"DRAIN", "YELLOW SAND", 6000}, {"DRAIN", "BLUE SAND", 6000}, {"DRAIN", "GREEN SAND", 6000},          // main set: a few
-    {"DRAIN ANY", "SAND", 20000}, {"REACH", "DEPTH 3 TWICE", 2}, {"WIN", "A MATCH", 1},
-    {"MAKE A", "CHAIN OF 2", 1}, {"WIN", "A TOY", 1}, {"DRAIN 1,800", "AT ONCE", 1}, {"HIT A BOSS", "TWICE", 2}, {"DRAIN 12", "TIMES", 12}};      // cool down: one neat thing
-constexpr int PAYS[PARTS] = {2000, 6000, 4000}, HOLES = 10, CARD = 25000;
+    {"FINISH", "3 GAMES", 3}, {"DRAIN", "30 TIMES", 30}, {"USE HOLD", "40 TIMES", 40}, {"DROP", "250 PIECES", 250},                    // warm up: two or three games
+    {"DRAIN", "RED SAND", 40000}, {"DRAIN", "YELLOW SAND", 40000}, {"DRAIN", "BLUE SAND", 40000}, {"DRAIN", "GREEN SAND", 40000},          // main set: an evening
+    {"DRAIN ANY", "SAND", 150000}, {"REACH DEPTH", "10 TWICE", 2}, {"WIN", "3 MATCHES", 3},
+    {"MAKE A", "CHAIN OF 4", 1}, {"WIN", "8 TOYS", 8}, {"DRAIN 4,000", "AT ONCE", 1}, {"HIT A BOSS", "9 TIMES", 9}, {"DRAIN 25", "IN ONE GAME", 1}};      // cool down: one neat thing
+constexpr int PAYS[PARTS] = {5000, 15000, 12000}, HOLES = 10, CARD = 50000;
 constexpr const char* PART[PARTS] = {"WARM UP", "MAIN SET", "COOL DOWN"};
 
 constexpr u32 mix(u32 x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; return x ^ x >> 16; }
@@ -158,17 +158,18 @@ constexpr int WINCAP = locker::FIRST[locker::HEAD] + 7, FIXTOWEL = locker::FIRST
 inline int progress(int task, const Game& g) {
     switch (task) {
     case 0: return g.ended;
-    case 1: case 15: return g.clears;
+    case 1: return g.clears;
     case 2: return g.holds;
     case 3: return g.pieces;
     case 4: case 5: case 6: case 7: return g.by[task - 3];
     case 8: return g.sand();
-    case 9: return g.level >= 3;
+    case 9: return g.level >= 10;
     case 10: return g.kind == VERSUS && g.won;
-    case 11: return g.chain >= 2;
+    case 11: return g.chain >= 4;
     case 12: return g.toys;
-    case 13: return g.biggest >= 1800;
+    case 13: return g.biggest >= 4000;
     case 14: return g.hits;
+    case 15: return g.clears >= 25;
     default: return 0;
     }
 }

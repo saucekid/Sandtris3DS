@@ -142,6 +142,33 @@ def button(name, n):
     return a / 255
 
 
+# START and SELECT are lettered by hand: at this size the font falls apart.
+BOLD = {'S': '.#### ##... ##... .###. ...## ...## ####.', 'T': '###### ..##.. ..##.. ..##.. ..##.. ..##.. ..##..', 'A': '.###. ##.## ##.## ##### ##.## ##.## ##.##',
+        'R': '####. ##.## ##.## ####. ##.## ##.## ##.##', 'E': '##### ##... ##... ####. ##... ##... #####', 'L': '##... ##... ##... ##... ##... ##... #####', 'C': '.#### ##... ##... ##... ##... ##... .####'}
+FINE = {'S': '### #.. ### ..# ###', 'T': '### .#. .#. .#. .#.', 'A': '### #.# ### #.# #.#', 'R': '##. #.# ##. #.# #.#', 'E': '### #.. ##. #.. ###', 'L': '#.. #.. #.. #.. ###', 'C': '### #.. #.. #.. ###'}
+
+
+def capsule(word, n):
+    """START and SELECT: a long float with round ends, seen from the side like L and R, its name along it."""
+    ink, face = (6, 38, 52.), BOLD if n == 18 else FINE
+    marks = [np.array([[c == '#' for c in row] for row in face[ch].split()]) for ch in word]
+    h, end = (15, 7) if n == 18 else (11, 5)
+    w = sum(m.shape[1] + 1 for m in marks) - 1 + 2 * end
+    y, x = np.mgrid[0:h, 0:w] + .5
+    r = h / 2
+    on = np.hypot(np.maximum(abs(x - w / 2) - (w / 2 - r), 0), y - r) < r
+    a = np.zeros((h, w, 4))
+    for top, k in ((0, 1), (h - 3, .84), (h - 2, .62)):
+        a[on & (y > top)] = (236 * k, 244 * k, 240 * k, 255)
+    a[on & (y < 1)] = (255, 255, 255, 255)
+    at = end
+    for m in marks:
+        top = (h - 1 - m.shape[0]) // 2
+        a[top:top + m.shape[0], at:at + m.shape[1]][m] = (*ink, 255)
+        at += m.shape[1] + 1
+    return a / 255
+
+
 def ripple(n=128):
     """Light off moving water: a net of bright lines that repeats in both directions. Two of these drift over each other."""
     r = np.random.default_rng(4)
@@ -380,6 +407,8 @@ def main():
         for n, tag in ((18, 'BIG'), (13, 'SMALL')):
             for name in ('A', 'B', 'X', 'Y', 'L', 'R', 'PAD', 'SIDES'):
                 at.add('%s_%s' % (tag, name), button(name, n))
+            for name in ('START', 'SELECT'):
+                at.add('%s_%s' % (tag, name), capsule(name, n))
         toys(at)
         ripple()
         hall_maps()
@@ -421,7 +450,7 @@ def main():
 def masks():
     """Lettering as single grains, for words that are built out of sand: a bit for each, the lowest on the left."""
     rows, table = [], []
-    for px, chars, st, w in ((22, "0123456789+ABCDEFGHIKLMNOPQRSTUVWXYZ! ", True, .23), (18, 'PROETY', True, .23), (40, 'GO!', True, .22), (66, '123', False, .24)):
+    for px, chars, st, w in ((22, "0123456789+ABCDEFGHIJKLMNOPQRSTUVWXYZ! ", True, .23), (18, 'PROETY', True, .23), (40, 'GO!', True, .22), (66, '123', False, .24)):
         for ch in chars:
             g = font.glyph(ch, px, st, w) > .5
             assert g.shape[1] <= 64

@@ -320,9 +320,11 @@ Mesh Dangle::round(const Body& b, u32 fav) const {
             for (float& e : w) e = 1.05f;
             q.tube(p, w, ROUND + 2, 5, k == 1 ? WHITE : BLUE);
         }
-        const V3 way = hung[0].p - hung[0].q, n = norm(V3{std::clamp(way.x * .9f, -.6f, .6f), .10f, 1});
-        q.ball(m, n, 6.8f, .26f, 0xFF1696D8); q.ball(m + n * .7f, n, 5.7f, .26f, 0xFF3CD4FF);
-        const V3 a = norm(cross(V3{0, 1, 0}, n)), u = cross(n, a), c = m + n * 1.9f;      // on it: a bucket, and it is empty
+        const V3 n = medalFace();
+        q.ball(m, n, 8.2f, .24f, 0xFF1080C4); q.ball(m + n * .7f, n, 7.0f, .24f, 0xFF3CD4FF);
+        { const int o = q.v; for (int k = 0; k < 12; k++) { const float a = 2 * PI * k / 12; const V3 s = norm(cross(V3{0, 1, 0}, n)), e = m + s * (8.1f * std::sin(a)) + cross(n, s) * (8.1f * std::cos(a)) + n * .4f; for (V3 d : {V3{1.5f, 0, 0}, V3{-1.5f, 0, 0}, V3{0, 1.5f, 0}, V3{0, -1.5f, 0}, V3{0, 0, 1.3f}}) q.m.v[q.v++] = {e + d, norm(d), .5f, .5f, k & 1 ? 0xFF1896D8 : 0xFF64E4FF}; }      // a milled edge
+          for (int k = 0; k < 12; k++) for (int a : {0, 1}) for (int d : {2, 3}) for (int e : {a, d, 4}) q.m.i[q.i++] = (u16)(o + k * 5 + e); }
+        const V3 a = norm(cross(V3{0, 1, 0}, n)), u = cross(n, a), c = m + n * 2.1f;      // on it: a bucket, and it is empty
         const V3 rim[2] = {c - a * 2.5f + u * 1.7f, c + a * 2.5f + u * 1.7f}, wall[2][2] = {{rim[0], c - a * 1.7f - u * 2.4f}, {rim[1], c + a * 1.7f - u * 2.4f}}, base[2] = {wall[0][1], wall[1][1]}; const float w[2] = {.62f, .62f};
         q.tube(rim, w, 2, 4, 0xFF0C5C98); q.tube(wall[0], w, 2, 4, 0xFF0C5C98); q.tube(wall[1], w, 2, 4, 0xFF0C5C98); q.tube(base, w, 2, 4, 0xFF0C5C98);
     }

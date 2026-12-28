@@ -14,6 +14,7 @@ public:
     void drawTop(int eye) const;                         // flat, in front of the hall
     void drawBottom() const;
     float guest() const { return guest_; }        // 0..1: how far somebody to play with has come up; for what only others see
+    static void prize(int which, float x, float wide, float px, float top, float low, float t, float a = 1);      // what the two towels that are won do: a column of it
     void towel(int which, int x, int top, int wide, int rows, float px, float py) const;      // two columns of its cloth, for the line in versus
 private:
     mutable Shaft window;                         // a tank let down to show what could be behind yours

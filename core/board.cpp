@@ -73,7 +73,7 @@ void Board::start(u32 seed, bool vs, int startLevel) {
     if (!spray.s) spray.s = 1;
     gifts.s = rng.s ^ 0x51ed270bu;
     if (!gifts.s) gifts.s = 1;
-    toyIn = 5 + gifts.below(5);
+    toyIn = gives > 1 ? 2 + gifts.below(2) : 5 + gifts.below(5);
     ntoys = workT = 0;
     workColor = work = due[0] = due[1] = NO_TOY;
     versus = vs;
@@ -106,7 +106,7 @@ Piece Board::deal() {
     p.shape = shapeBag[i]; shapeBag[i] = shapeBag[--shapeN];
     i = rng.below(colorN);
     p.color = colorBag[i]; colorBag[i] = colorBag[--colorN];
-    if (--toyIn <= 0) { p.toy = (u8)(1 + gifts.below(3)); toyIn = 9 + gifts.below(7); }
+    if (gives && --toyIn <= 0) { p.toy = (u8)(1 + gifts.below(3)); toyIn = gives > 1 ? 3 + gifts.below(3) : 9 + gifts.below(7); }
     return p;
 }
 
@@ -523,8 +523,9 @@ void Board::finishClear() {
     emit(Ev::ClearEnd, sumX / (n ? n : 1), 0, n, chain);
     deeper();
 
-    if (versus) {
+    if (versus && buckets) {
         int power = n < BUCKET ? 0 : (n - BUCKET) * 6 / 10 * (1 + chain) / 2;
+        if (buckets > 1) power = n * 8 / 10 * (1 + chain) / 2;      // every drain throws at least one, and more in it
         // buckets hanging over this board are emptied first
         while (power > 0 && npours) {
             int k = npours - 1;
@@ -534,6 +535,10 @@ void Board::finishClear() {
             power -= take;
             emit(Ev::PourBlocked, pours[k].x, 0, pours[k].color, take);
             if (!pours[k].amount) npours--;
+        }
+        if (buckets > 1 && power >= 240 && nsent < 3) {                 // a big one comes as two, on both sides of the tank and in two colours
+            power /= 2;
+            sent[nsent++] = {(u8)(clearColor % 4 + 1), (u8)(W - 1 - sumX / n), (u16)(power > POUR_MAX ? POUR_MAX : power), 0};
         }
         if (power > POUR_MAX) power = POUR_MAX;
         if (power >= 60 && nsent < 4) sent[nsent++] = {clearColor, (u8)(sumX / n), (u16)power, 0};

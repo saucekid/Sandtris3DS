@@ -1,6 +1,7 @@
 #pragma once
 // The bottom screen while playing: the pump room, its sand, and whoever stands there.
 #include "floats.h"
+#include "hooks.h"
 #include "omen.h"
 #include "mii.h"
 #include "pail.h"
@@ -19,12 +20,15 @@ public:
     Pump pump;
     Works works;
     Floats floats;
+    Hooks hooks;                                  // the rules of the room, in their place
+    bool lone = false;                            // the second block is still empty
+    void arrive() { lone = false; high = 190; fast = 0; }      // and now somebody lands on it
     Mii mii[2];
     bool init(const MiiParts& p);
     void dress(int k, const MiiLook& l, int cap = -1, int eyes = -1, int suit = -1, int along = -1, int towel = -1) { mii[k].wear(-1, -1); mii[k].make(*parts, l); mii[k].wear(cap, eyes, suit, along, towel); }      // what it wears is fitted to its head
     void cast(int n);                             // one player, or two facing each other
     void update(bool running);                    // running: sand is on its way, so the valve turns
-    void build() { pump.build(); for (int k = 0; k < n; k++) mii[k].build(); }
+    void build() { pump.build(); for (int k = 0; k < who(); k++) mii[k].build(); }
     float sun = 0;                               // daylight comes down through the empty tank and falls on the first Mii
     float leap = 0;                              // how high the first Mii has jumped, on its way up to the hall
     void draw();
@@ -44,6 +48,8 @@ private:
     struct { int t; bool away; u8 c; } fly[4] = {};
     struct { float x, y, vx, vy; u8 c, life; } bit[80] = {};
     int next = 0;
+    float high = 0, fast = 0;                     // the second Mii, on its way down to its block
+    int who() const { return lone ? 1 : n; }
     float deep = 1, want = 1, rush = 0;           // the depths painted on the wall climb past a marker
     int lit = 0;                                  // frames since one arrived, counted down
     void scale() const;

@@ -34,7 +34,7 @@ void sprite(int id, float x, float y, float scale = 1, float alpha = 1);
 void strip(int id, int from, float x, float y, float w, float h);      // a column cut from a sprite, repeated downwards
 float text(int font, const char* s, float x, float y, u32 color = WHITE, float anchor = 0, float scale = 1);   // returns its width
 float label(int font, const char* s, float x, float y, u32 color = WHITE, float anchor = 0, float scale = 1);  // with a shadow, for over pictures
-// In any of these strings \1..\10 (octal) stand for the buttons A B X Y L R, the control pad, and its left and right.
+// In any of these strings \1..\12 (octal) stand for the buttons A B X Y L R, the control pad, its left and right, START and SELECT.
 float width(int font, const char* s, float scale = 1);
 void wash(float y, float h, u32 top, u32 low);                // the whole width of the lower screen, from one colour to another
 void shade(float w, float strength);      // darkens the left of the screen, softly, so words can be read over a picture

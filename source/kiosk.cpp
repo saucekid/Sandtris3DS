@@ -265,6 +265,7 @@ void Kiosk::shown_(int i, int in, int leave) const {
             gfx::patch(art, r.x + x, r.y, 2, 26, px_, y, a);
             const float light = std::cos(x * .13f + t * .05f);
             gfx::rect(px_, y, 2, 26, light > 0 ? fade(0xFFFFFF, light * .16f * a) : fade(0x503010, -light * .2f * a));
+            prize(i - FIRST[TOWELS], x, 100, px_, y, y + 26, t / 60.f, a);
         }
         for (int k = 0; k < 2; k++) if (const float x = 300 + k * 80 + run; x < 400 && x > 226) { gfx::rect(x, 11, 4, 9, 0xFF3A4BFF); gfx::rect(x, 15, 4, 1, 0xFFD8DAD2); }
         if (320 + run < 400 && 320 + run > 226) { gfx::rect(320 + run, 21, 44, 15, 0xE8F2FCFC); gfx::text(FONT_TEXT, "YOU", 342 + run, 23, gfx::INK, .5f); }
@@ -456,5 +457,16 @@ void Kiosk::towel(int which, int x, int top, int wide, int rows, float px, float
     const Rect& r = shop::CLOTH[which];
     const int from = x < 48 ? x : x >= wide - 48 ? 100 - wide + x : 48 + x % 4;
     gfx::patch(art, r.x + std::clamp(from, 0, 98), r.y + top, 2, rows, px, py, 1);
+}
+void Kiosk::prize(int which, float x, float wide, float px, float top, float low, float t, float a) {
+    if (which != 16 && which != 7) return;
+    const float d = x - (std::fmod(t * 34, wide + 90) - 40);
+    if (which == 7) { if (std::fabs(d) < 9) gfx::rect(px, top, 2, low - top, fade(0xFFFFFF, a * (.75f - std::fabs(d) * .07f))); return; }      // a gleam, as over a winner's cup
+    const float up = std::exp(-d * d / (d > 0 ? 46.f : 190.f));                                 // the seventh wave: steep in front, long behind
+    if (up < .10f) return;
+    const float y = std::round(low - 2 - up * (low - top - 5));
+    gfx::rect(px, y, 2, low - 1 - y, fade(0xC88C2C, a * .95f)); gfx::rect(px, y + 3, 2, 2, fade(0xE8BC58, a));
+    gfx::rect(px, y, 2, up > .55f ? 3 : 2, fade(0xFCFCF2, a));
+    if (d > 2 && d < 9) gfx::rect(px, y - 3 - std::fmod(x * 3 + t * 9, 5), 2, 2, fade(0xFCFCF2, a * .9f));      // spray off the crest
 }
 const char* Kiosk::called(int thing) { return shop::NAME[thing]; }

@@ -6,7 +6,7 @@
 
 namespace sand {
 
-constexpr u8 PROTOCOL = 21;
+constexpr u8 PROTOCOL = 22;
 constexpr size_t MII_SIZE = 92;          // libctru's MiiData
 
 struct Profile {
@@ -31,6 +31,14 @@ public:
     void update(u32 nowMs);                       // the network; call every frame
     void tick(u8 input);                          // 60 times a second in Countdown and Playing
     void setReady(bool r);
+    // The room's rules: how many buckets are thrown and how many toys lie about, 0 none, 1 as ever, 2 many. The host decides, between matches,
+    // and a change takes back both players' READY: nobody starts under rules they have not seen.
+    static constexpr u8 USUAL = 1 | 1 << 2;
+    static constexpr bool fair(u8 r) { return (r & 3) < 3 && r >> 2 < 3; }
+    u8 rules = USUAL;
+    int buckets() const { return rules & 3; }
+    int toys() const { return rules >> 2; }
+    bool setRules(u8 r);                          // false: not now, or not yours to say
     void emote(u8 e);                             // 0..3 the words on the floats, from 4 on a move
 
     Phase phase = Phase::Off;

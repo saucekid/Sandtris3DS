@@ -49,6 +49,7 @@ static void towel(float cx, const u16* name, u32 cloth, u32 peg, float t, float 
             if (!pass) { kiosk->towel(kind, x, 4, wide, std::clamp(low - top, 2, 22), x0 + x, top); continue; }
             gfx::rect(x0 + x, top, 2, low - top, light > 0 ? 0xFFFFFF | (u32)(light * 46) << 24 : 0x503010 | (u32)(-light * 56) << 24);
             gfx::rect(x0 + x, low - 2, 2, 1, 0x50281400);
+            Kiosk::prize(kind, x, wide, x0 + x, top, low, t);
         }
         const int w = (int)gfx::name(name, 0, 0, 13, 0, 0, 88, true) + 8;
         gfx::rect((int)cx - w / 2, 2, w, 13, 0xECF2FCFC);                                    // the name is on a label sewn to it
@@ -76,14 +77,21 @@ void Versus::begin() {
     below->cast(2);
     below->pump.reset();
     for (int k = 0; k < 2; k++) { tank[k].reset(); tank[k].sunk = 0; sample[k].forget(); sample[k].clean(); tank[k].sample = &sample[k]; tank[k].nextAt(HX[k], 100, 25); pours[k] = saidT[k] = joy[k] = 0; }
-    after = 0; said = theirSaid = -1; lastCount = 0;
+    after = 0; said = theirSaid = -1; lastCount = 0; takings.clear(); sorted = false;
     doT[0] = doT[1] = 0;
     for (int r = 0; r < 9; r++) wear[0][r] = locker::known(ROW[r], save.locker.worn(ROW[r])), wear[1][r] = -1;
+#ifdef SELFTEST
+    if (const int k = test::value("mytowel", 0)) wear[0][TOWEL] = k - 1;
+    if (const int k = test::value("myshout", 0)) wear[0][SHOUT] = k - 1;
+#endif
     shirt[0] = save.hasMii == 1 ? MiiLook::of(save.mii).shirt : MiiLook{}.shirt;
     shirt[1] = 10;
     tank[0].behind(wear[0][VIEW]); tank[1].behind(0);
     was = Phase::Off;
     dressed = false;
+    door = gone = peek = 0; seen = 0xff; lit = editing = false; cloth = 1; clothV = 0;
+    s.rules = Session::fair(save.club.spare ^ Session::USUAL) ? save.club.spare ^ Session::USUAL : Session::USUAL;
+    below->hooks.reset(s.rules);
     s.onTheirTick = theirTick;
     s.user = this;
 }
@@ -103,7 +111,7 @@ void Versus::computer(int skill, u32 seed) {
 }
 void Versus::show(int which) {
     computer(0, 3);
-    showing = true; turn = which;
+    showing = true; turn = which; s.rules = Session::USUAL;
     s.setReady(true);
 }
 void Versus::online(Link* link, bool host, u32 seed) {
@@ -111,12 +119,16 @@ void Versus::online(Link* link, bool host, u32 seed) {
     if (save.hasMii == 1) std::memcpy(p.mii, &save.mii, sizeof p.mii);
     p.wins = save.wins;
     for (int r = 0; r < 9; r++) p.wear[r] = r == HAT ? save.locker.hatWorn() : save.locker.worn(ROW[r]);
-    begin();
+    if (door) { door = 0; gone = s.mine.ticks ? 1 : 0; editing = false; tank[1].hush(); std::memset(s.mine.by, 0, sizeof s.mine.by); } else begin();
+    below->lone = true; cloth = clothV = 0;
     std::memset(theirName, 0, sizeof theirName);
     s.online(link, host, p, seed, (u32)osGetTime());
+    if (!host) below->hooks.reset(s.rules);         // theirs, not what yours were last time
 }
 void Versus::meet() {                              // the rival's Mii has arrived
     dressed = true;
+    below->arrive();
+    below->hooks.set(s.rules); if (s.rules != Session::USUAL) peek = 260; else if (s.host && !s.cpu) peek = 150;      // see what you are in for
     MiiData d;
     std::memcpy(&d, s.them.mii, sizeof d);
     for (int r = 0; r < 9; r++) wear[1][r] = locker::known(ROW[r], s.them.wear[r]);
@@ -127,6 +139,60 @@ void Versus::meet() {                              // the rival's Mii has arrive
     if (!theirName[0]) { const char* n = "GUEST"; for (int i = 0; i < 6; i++) theirName[i] = (u8)n[i]; }
     snd::play(SFX_JOIN);
     test::log("versus: rival is here, %d wins", s.them.wins);
+}
+void Versus::open(Door d, u32 seed) {
+    begin();
+    s.leave(); s.cpu = false; s.myWins = s.theirWins = 0; s.ready = s.theirReady = false; s.outcome = Outcome::None;
+    door = d;
+    below->lone = true; cloth = 0;
+    s.mine.buckets = (u8)s.buckets(); s.mine.gives = (u8)s.toys();
+    s.theirs.start(1, true); s.mine.start(seed, true);
+    snd::song(SONG_EVENING);
+}
+void Versus::sign(bool isOpen, const char* code) {
+    if (!isOpen || lit) return;
+    lit = true;
+    tank[1].say(door == ROOM ? code : "OPEN", W / 2, 74, 2, Tank::STAY, 22, 9999);
+    snd::play(SFX_YES);
+}
+void Versus::rule(u8 r) {
+    if (door) s.rules = r, s.mine.buckets = (u8)s.buckets(), s.mine.gives = (u8)s.toys(); else if (!s.setRules(r)) return;
+    save.club.spare = r ^ Session::USUAL;
+}
+bool Versus::runOut() {
+    if (!gone) return true;
+    gone++;
+    s.mine.pieceLive = false;
+    if (tank[0].sunk < VISIBLE) {
+        for (int i = 0; i < 30; i++) { const int x = std::rand() % W, y = H - 1 - tank[0].sunk - std::rand() % 4; if (y >= 0) if (const u8 c = colorOf(s.mine.cell(x, y)); c && c < 6) below->pump.drop(x, c, .8f + (std::rand() % 40) / 16.f); }
+        tank[0].sunk += 1 + gone / 16;
+        return false;
+    }
+    s.mine.start(s.mine.ticks + 77, true);
+    tank[0].reset(); tank[0].sunk = 0;
+    gone = 0;
+    return true;
+}
+// Nothing counts here: no sand for the kiosk, no badge, no goal.
+void Versus::practise(u32 down, u8 in) {
+    if (down & KEY_SELECT) { editing = !editing; snd::play(editing ? SFX_FLICK : SFX_BACK); }
+    else if (editing && down & (KEY_B | KEY_A)) { editing = false; snd::play(SFX_BACK); in = 0; }
+    below->hooks.show(true); below->hooks.edit(true, editing);
+    u8 r = s.rules;
+    touchPosition at;
+    if ((editing && below->hooks.key(down, r)) || (down & KEY_TOUCH && test::touch(at) && below->hooks.touch(at.px, at.py, r))) rule(r);
+    below->hooks.set(s.rules);
+    if (gone) { runOut(); return; }
+    if (editing) return;                           // the tank waits
+#ifdef SELFTEST
+    if (botSkill >= 0 && s.mine.pieceLive) in = bot.think(s.mine);
+#endif
+    s.mine.tick(in);
+    Pour p;
+    while (s.mine.takeAttack(p)) {}                // nobody to throw them at
+    cue(s.mine, false);
+    tank[0].tick(s.mine);
+    if (s.mine.over) { gone = 1; snd::play(SFX_OVER, .7f); }
 }
 void Versus::theirTick(void* self, const Board& b) {
     Versus& v = *(Versus*)self;
@@ -157,18 +223,36 @@ void Versus::emote(int k, int e) {
 
 void Versus::update(u32 down, u32 held, bool away) {
     clock++;
+    hush += ((door && editing ? 1.f : 0.f) - hush) * .18f;
     s.update((u32)osGetTime());
-    if (!dressed && s.phase >= Phase::Lobby && s.phase != Phase::Lost) meet();
+    if (!dressed && !gone && s.phase >= Phase::Lobby && s.phase != Phase::Lost) meet();
+    if (!door) {
+        if (gone) runOut();
+        cloth += clothV = (clothV + ((dressed ? 1.f : 0.f) - cloth) * .05f) * .80f;
+        if (peek) peek--;
+        if (waiting() && !away && !showing && !s.ready && down & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)) {
+            u8 r = s.rules;
+            if (peek && below->hooks.key(down, r)) rule(r);
+            peek = 220;
+        }
+        if (waiting() && seen != s.rules) { if (dressed && seen != 0xff && !s.host) snd::play(SFX_FLICK); if (dressed && seen != 0xff) peek = 260; }
+        seen = s.rules;
+        if (!waiting()) peek = 0;
+        below->hooks.show((peek || (s.host && !dressed)) && !news::pending());      // it stays where it was while they come in
+        below->hooks.edit(s.host, true); below->hooks.set(s.rules);
+    }
     if (waiting() && !away && !showing) {
-        if (down & KEY_A && !s.ready) { s.setReady(true); snd::play(SFX_YES); }
+        if (down & KEY_A && !s.ready && !gone) { s.setReady(true); snd::play(SFX_YES); }
         const int q = down & KEY_X ? 0 : down & KEY_Y ? 1 : down & KEY_L ? 2 : down & KEY_R ? 3 : -1, e = q < 0 ? -1 : 4 + save.locker.key[q] - locker::FIRST[locker::MOVES];      // the keys move, a finger takes down a float
         touchPosition at;
-        const int t = e < 0 && down & KEY_TOUCH && test::touch(at) ? below->floats.at(at.px, at.py) : e;
+        u8 r = s.rules;
+        if (peek && down & KEY_TOUCH && test::touch(at) && below->hooks.touch(at.px, at.py, r)) rule(r), peek = 220;
+        const int t = e < 0 && !peek && down & KEY_TOUCH && test::touch(at) ? below->floats.at(at.px, at.py) : e;
         if (t >= 0) { emote(0, t); s.emote((u8)t); }
         if (s.cpu && after == 170) { reply = s.outcome == Outcome::Lose ? (botSay == 2 ? 2 : 0) : s.outcome == Outcome::Win ? (botSay ? 3 : 0) : 1; replyT = 1; }
         if (replyT && --replyT == 0) emote(1, reply);
     }
-    below->floats.hang(waiting() && !news::pending(), after);      // a card would hang in front of them
+    below->floats.hang(waiting() && dressed && !peek && !news::pending(), after);      // a card would hang in front of them
     if (s.theirEmote != 0xff) { emote(1, s.theirEmote); s.theirEmote = 0xff; }
     u8 in = 0;
     if (!away) {
@@ -179,9 +263,11 @@ void Versus::update(u32 down, u32 held, bool away) {
         if (down & (KEY_L | KEY_R)) in |= IN_HOLD;
     }
     if (test::bot() != botSkill) { botSkill = test::bot(); if (botSkill >= 0) bot.start(botSkill, 5); }
+    if (door && !away) practise(down, in);
     if (s.phase != was) {
         test::log("versus: phase %d, outcome %d, why %d, ticks %lu/%lu, repairs %lu, lag %d ms", (int)s.phase, (int)s.outcome, (int)s.why, (unsigned long)s.mine.ticks, (unsigned long)s.theirs.ticks, (unsigned long)s.repairs, (int)s.lagMs);
-        if (s.phase == Phase::Countdown) { for (auto& t : tank) t.reset(), t.sunk = 0; for (auto& q : sample) q.forget(), q.leave(); below->pump.reset(); after = 0; pours[0] = pours[1] = 0; game.start(club::VERSUS); game.person = !s.cpu; game.skill = s.cpu ? rival : -1; snd::song(SONG_NONE); }
+        if (s.phase == Phase::Countdown) { for (auto& t : tank) t.reset(), t.sunk = 0; for (auto& q : sample) q.forget(), q.leave(); below->pump.reset(); takings.clear(); sorted = false; after = 0; pours[0] = pours[1] = 0; game.start(club::VERSUS); game.person = !s.cpu; game.skill = s.cpu ? rival : -1; snd::song(SONG_NONE); }
+        if (s.phase == Phase::Playing && !s.buckets()) game.tipped = 1;      // staying dry is no feat where nothing is thrown
         if (s.phase == Phase::Playing && !showing) { snd::play(SFX_GO); snd::song(SONG_VERSUS); for (Tank& q : tank) q.say("GO!", W / 2, 92, 4, Tank::QUICK, 40, 74); }
         if (s.phase == Phase::Lobby && !showing) snd::song(SONG_EVENING);
         if (s.phase == Phase::Result) {
@@ -251,6 +337,12 @@ void Versus::update(u32 down, u32 held, bool away) {
             sample[k].pour(b.score, std::max({(int)s.mine.score, (int)s.theirs.score, 1}), 100, -1, b.biggest, b.bestChain, p);
         }
     }
+    if (after > 170 && !takings.on() && !sorted && !news::pending()) sorted = true, takings.begin(game.by, 128, 146, 20, 28, 47);
+    if (after == 62 || after == 80 || after == 150) for (int k = 0; k < 2; k++) if (s.outcome != Outcome::Draw && (s.outcome == Outcome::Win) == (k == 0) && wear[k][SHOUT] == 6) {      // SPLOSH: it makes one
+        for (int q = -2; q < 3; q++) tank[k].spray(W / 2 + q * 20, 84 - 3 * std::abs(q), 3, 34, 3.f + .6f * (2 - std::abs(q)));
+        snd::play(SFX_SPLAT, .8f, .9f, k ? .4f : -.4f);
+    }
+    takings.update(below->pump);
     for (Sample& q : sample) q.update();
     for (int k = 0; k < 2; k++) {
         const Board& b = k ? s.theirs : s.mine;
@@ -274,20 +366,20 @@ void Versus::update(u32 down, u32 held, bool away) {
         tank[k].move(k ? nullptr : &below->pump);
     }
     below->sun = tank[0].sun();
-    snd::pour((tank[0].loose + below->pump.falling()) / 1400.f);
+    snd::pour((tank[0].loose + below->pump.falling() + takings.pouring()) / 1400.f);
     below->update(tank[0].loose || below->pump.falling());
 }
 
-void Versus::leave() { if (!showing) bank(s.mine), settle(); showing = false; s.leave(); for (Mii& m : below->mii) m.act(-1); }
+void Versus::leave() { if (door || (s.phase == Phase::Lobby && !after)) storeSave(); if (door) door = 0; else if (!showing) bank(s.mine), settle(); showing = false; s.leave(); for (Mii& m : below->mii) m.act(-1); }
 const char* Versus::reason() const {
-    return s.why == Why::Left ? "THEY LEFT THE POOL." : s.why == Why::Version ? "THE OTHER GAME IS A DIFFERENT VERSION." : s.why == Why::Garbage ? "THE CONNECTION WAS GARBLED." : "THE CONNECTION WAS LOST.";
+    return s.why == Why::Left ? "THEY LEFT THE POOL." : s.why == Why::Version ? "DIFFERENT VERSIONS. UPDATE BOTH GAMES." : s.why == Why::Garbage ? "THE CONNECTION WAS GARBLED." : "THE CONNECTION WAS LOST.";
 }
 
 void Versus::drawTop(int eye) {
     tank[0].paint(s.mine);
     tank[1].paint(s.theirs);
     wall->draw(1, clock);
-    tank[0].done = tank[1].done = after;
+    tank[0].done = tank[1].done = after; if (gone) tank[0].done = gone;
     tank[1].jolt = tank[0].jolt;                                                 // your own slams shake the picture, theirs do not
     gfx::shake(tank[0].jolt);
     gfx::near(0);
@@ -295,14 +387,15 @@ void Versus::drawTop(int eye) {
     for (int k = 0; k < 2; k++) ropes::draw(1 + k, wear[k][ROPE]);
     const Board* b[2] = {&s.mine, &s.theirs};
     const bool started = s.phase == Phase::Countdown || s.phase == Phase::Playing || s.phase == Phase::Result;
-    for (int k = 0; k < 2; k++) tank[k].back(*b[k], TX[k], TY, 1 + b[k]->grains / 3600.f, eye, started);
+    for (int k = 0; k < 2; k++) tank[k].back(*b[k], TX[k], TY, 1 + b[k]->grains / 3600.f, eye, started || (!k && (door || gone)));
     Shaft::close();
     for (int k = 0; k < 2; k++) {
-        if (started) tank[k].draw(*b[k], TX[k], TY, k == 0);
+        if (started || door || !dressed || gone) tank[k].draw(*b[k], TX[k], TY, k == 0 && (started || !gone));
         gfx::near(1);
-        if (started) {
-            drawPiece(b[k]->held, HX[k], 51, .5f);
-            for (int i = 0; i < 3; i++) drawPiece(tank[k].coming(*b[k], i), HX[k], 100 + i * 25, .48f);
+        if (started || (!k && (door || gone))) {
+            const float f = !started && gone ? std::max(0.f, 1 - tank[k].sunk / 90.f) : 1;
+            if (f > .02f) drawPiece(b[k]->held, HX[k], 51, .5f * f);
+            for (int i = 0; i < 3 && f > .02f; i++) drawPiece(tank[k].coming(*b[k], i), HX[k], 100 + i * 25, .48f * f);
         }
         gfx::near(0);
     }
@@ -325,18 +418,26 @@ void Versus::drawTop(int eye) {
         scene::end();
         gfx::over();
     }
+    if (hush > .02f) gfx::rect(TX[0], TY, W, VISIBLE, 0x1E1206 | (u32)(0x8C * hush) << 24);                // it stands still while the buttons are on the rules
     gfx::shake(0);
     wall->flags(clock);
     gfx::shake(tank[0].jolt);
     gfx::near(3);
-    for (int k = 0; k < 2; k++) towel(TX[k] + 60, k ? theirName : yourName(), shirtColor(shirt[k]), k ? 0xFFFF6D3D : 0xFF3A4BFF, clock / 60.f + k * 2.1f, tank[k].jolt, kiosk, wear[k][TOWEL]);
+    if (door) {                                                                    // how they get in: the word in sand, and what it is for
+        const char* say = !lit ? "CONNECTING" : door == ROOM ? "ROOM CODE" : door == ANYONE ? "ANYONE CAN JOIN" : "ANYONE NEARBY";
+        gfx::label(FONT_TEXT, say, TX[1] + 60, 72, gfx::WHITE, .5f, .85f);
+        if (!lit) for (int i = 0; i < 3; i++) gfx::rect(TX[1] + 50 + i * 8, 92 - 5 * std::max(0.f, std::sin(clock * .12f - i * .8f)), 4, 4, kInk[i + 1]);
+    }
+    for (int k = 0; k < 2; k++) if (k) gfx::shake(tank[0].jolt - 34 * (1 - cloth)), cloth > .01f ? towel(TX[1] + 60, theirName, shirtColor(shirt[1]), 0xFFFF6D3D, clock / 60.f + 2.1f, tank[1].jolt, kiosk, wear[1][TOWEL]) : void(), gfx::shake(tank[0].jolt); else towel(TX[k] + 60, k ? theirName : yourName(), shirtColor(shirt[k]), k ? 0xFFFF6D3D : 0xFF3A4BFF, clock / 60.f + k * 2.1f, tank[k].jolt, kiosk, wear[k][TOWEL]);
     for (int k = 0; k < 2; k++) sample[k].draw(TX[k], TY);
     gfx::shake(0);
 }
 void Versus::drawBottom() {
     below->draw();
+    takings.draw();
+    if (door) { editing ? bar("\7CHANGE", "\1DONE") : bar("\12RULES", "\11STOP"); return; }
     if (s.phase == Phase::Hello) bar("SAYING HELLO...");
     else if (waiting()) {
-        bar(s.ready ? "WAITING FOR THEM" : after ? "\1AGAIN" : "\1READY", "\2LEAVE");
+        bar(s.ready ? "WAITING FOR THEM" : after ? "\1AGAIN" : "\1READY", s.ready || !s.host ? "\2LEAVE" : peek ? "\7CHANGE  \2LEAVE" : "\7RULES  \2LEAVE");
     }
 }

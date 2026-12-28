@@ -3,6 +3,7 @@
 #include "audio.h"
 #include "lanes.h"
 #include "save.h"
+#include "clubhouse.h"
 #include "selftest.h"
 #include "stick.h"
 #include <algorithm>
@@ -158,7 +159,7 @@ void Play::start(u32 seed, Mode m) {
     below->needle = 0;
     tally.reset();
     below->sound(b.level, true);
-    shownScore = dusk = joy = ended = 0;
+    shownScore = dusk = joy = ended = 0; takings.clear(); sorted = false;
     record = false;
     left = test::value("left", MINUTES);
     count = m == TIMED ? READY : m == ENDLESS ? 50 : 0;
@@ -504,6 +505,12 @@ void Play::update(u32 down, u32 held) {
         if (ended == 172 && !fixed() && !best) tank.say(mode == TIMED ? "TIME!" : "FULL!", W / 2, 30, 2, Tank::STAY, 22, 9999), snd::play(SFX_YES);
         if (best && !told && sample.beaten()) told = true, tank.say("RECORD!", W / 2, 30, 5, Tank::STAY, 22, 9999), snd::play(SFX_BEST), mii.hop(2.2f);      // the moment the sand lifts the rope
         sample.update();
+        if (ended > 200 && !takings.on() && !sorted && !news::pending()) {      // a card is read first
+            sorted = true;
+            takings.begin(game.by, 142, 58, 30, 45, 96);
+            if (takings.on()) below->aside = true;
+        }
+        takings.update(below->pump);
         mii.mood(fixed() ? Mii::CHEER : ended < 172 || (best && !told) ? Mii::LOOK : best ? Mii::CHEER : Mii::SMUG);
     }
     tank.grate.weigh(b);
@@ -513,7 +520,7 @@ void Play::update(u32 down, u32 held) {
         if (k == 74) mii.hop(2.2f);
     }
     below->sun = tank.sun();
-    snd::pour((tank.loose + pump.falling() + sample.falling() / 2) / 1400.f);
+    snd::pour((tank.loose + pump.falling() + sample.falling() / 2 + takings.pouring()) / 1400.f);
     deep = b.level + (b.depth() % 3600) / 3600.f;
     tank.tip = fighting ? fight.gravity() : 0;
     tank.busy = fighting;
@@ -541,12 +548,18 @@ void Play::results() {
 
 void Play::drawBottom() {
     below->draw();
+    takings.draw();
     if (mode == FIRST) {                                              // asleep: only the button has a lamp over it
         const float n = .80f * (1 - lamps[1]);
         if (n > .01f) gfx::rect(0, 0, 320, 240, 0x1E1206 | (u32)(n * 255) << 24);
         coach.draw(216, 150, 1);
         const float k = std::min(1.f, clock / 60.f) * (lit < Lessons::COUNT ? 1 : std::max(0.f, 1 - swim.t / 20.f));
-        if (k > 0) gfx::over(), gfx::text(FONT_SMALL, again ? "START: BACK" : "START: SKIP", 312, 226, gfx::SOFT & 0xFFFFFF | (u32)(170 * k) << 24, 1);
+        if (k > 0) {
+            const char* const word = again ? "BACK" : "SKIP";
+            gfx::over();
+            gfx::text(FONT_SMALL, word, 312, 226, gfx::SOFT & 0xFFFFFF | (u32)(200 * k) << 24, 1);
+            gfx::sprite(SPR_SMALL_START, std::round(308 - gfx::width(FONT_SMALL, word)) - kRects[SPR_SMALL_START].w, 225, 1, .8f * k);
+        }
     } else if (mode == LESSON) coach.draw(228, 158, .35f);
     if (prompt <= 0) return;
     const float u = prompt * prompt * (3 - 2 * prompt);

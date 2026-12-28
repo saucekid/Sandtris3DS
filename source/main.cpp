@@ -81,7 +81,7 @@ Screen now = TITLE, next = TITLE, back = VERSUS;
 Play::Mode mode = Play::ENDLESS;
 constexpr int BUCKETS = 4, SHOWN = 620;       // the last page of how to play, and how long its show runs
 int bucket = 0;
-int skill = 0, page = 0, since = 0, dive = 0, leaving = 0, looked = 0, keep[19] = {}, holding = 0;
+int skill = 0, page = 0, since = 0, dive = 0, leaving = 0, looked = 0, warm = 0, keep[19] = {}, holding = 0;
 bool paused = false;
 // From the title to the menu and back is one move: this counts its frames, up or down.
 constexpr int WAY = 66;
@@ -202,7 +202,9 @@ void call(const char* want) {
     if (!server[0] && !net::everybodys()) { std::snprintf(trouble, sizeof trouble, "SET A SERVER IN OPTIONS FIRST."); back = VERSUS; go(TROUBLE); return; }
     net::online(server, save.port, want);
     back = ONLINE;
-    go(CALLING);
+    if (want[0] == 'J') { go(CALLING); return; }       // they are waiting for you: no time to warm up
+    warm = want[0] == 'M' ? Versus::ROOM : Versus::ANYONE;
+    curtainTo(DUEL);
 }
 void giveUp(const char* why, Screen to) { net::close(); std::snprintf(trouble, sizeof trouble, "%s", why); back = to; go(TROUBLE); }
 
@@ -241,7 +243,9 @@ void arrive() {
     if (now == SOLO || now == HOWTO) below.cast(1);
     if (now == SOLO) play.start(fate(), mode);
     if (now == HOWTO) turnTo(page);
-    if (now == DUEL) { if (net::link()) versus.online(net::link(), net::hosting(), fate()); else versus.computer(skill, fate()); }
+    if (const int k = test::value("warm", 0)) warm = k;                      // (only in the self-test)
+    if (now == DUEL && warm) versus.open((Versus::Door)warm, fate()), warm = 0;
+    else if (now == DUEL) { if (net::link()) versus.online(net::link(), net::hosting(), fate()); else versus.computer(skill, fate()); }
     snd::song(now == HOWTO ? SONG_MENU : SONG_NONE);
 }
 
@@ -269,7 +273,7 @@ void chosen(int i) {
     case SKILL: if (out) go(VERSUS); else { skill = save.skill = (u8)i; storeSave(); curtainTo(DUEL); } break;
     case NEARBY:
         if (out) go(VERSUS);
-        else if (i == 0) { net::host(yourName(), (const u8*)&save.mii, save.wins); back = NEARBY; go(HOSTING); }
+        else if (i == 0) { net::host(yourName(), (const u8*)&save.mii, save.wins); back = NEARBY; warm = Versus::NEARBY; curtainTo(DUEL); }
         else { looked = 0; net::scan(); go(LOOKING); }
         break;
     case LOOKING:
@@ -455,9 +459,21 @@ void step(u32 down, u32 held) {
         break;
     case DUEL:
         if (!(paused && versus.canStop()) && !(curtain.t >= 0 && versus.canStop())) versus.update(curtain.t >= 0 ? 0 : down, curtain.t >= 0 ? 0 : held, paused);
+        if (versus.alone()) {
+            const bool acted = test::value("warm", 0);
+            versus.sign(net::state() == net::WAITING || acted, acted ? "K7QJ" : net::code());
+            if (net::state() == net::READY && curtain.t < 0) {
+                if (paused) paused = false, snd::muffle(false);
+                versus.online(net::link(), net::hosting(), fate());
+            } else if (net::state() == net::FAILED && curtain.t < 0) {
+                if (paused) paused = false, snd::muffle(false);
+                std::snprintf(trouble, sizeof trouble, "%s", net::trouble());
+                versus.leave(); net::close(); curtainTo(TROUBLE);
+            }
+        }
         if (versus.lost() && curtain.t < 0) { std::snprintf(trouble, sizeof trouble, "%s", versus.reason()); versus.leave(); leaving = 12; back = VERSUS; curtainTo(TROUBLE); }
         else if (!paused && curtain.t < 0) {
-            if (down & KEY_START && versus.live()) { paused = true; keep[now] = 0; listLanes(true); snd::play(SFX_FLICK); if (versus.canStop()) snd::muffle(true); }
+            if (down & KEY_START && (versus.live() || versus.alone())) { paused = true; keep[now] = 0; listLanes(true); snd::play(SFX_FLICK); if (versus.canStop()) snd::muffle(true); }
             else if (down & KEY_B && versus.waiting()) { snd::play(SFX_BACK); versus.leave(); leaving = 12; curtainTo(VERSUS); }
         }
         break;
@@ -492,7 +508,7 @@ void words() {
         static char left[40];
         const int h = 24 - (int)(osGetTime() / 3600000 % 24);
         std::snprintf(left, sizeof left, h > 1 ? "THE NEXT PLAN IS UP IN %d HOURS." : "THE NEXT PLAN IS UP WITHIN AN HOUR.", h);
-        p = {"TODAY", save.club.finished() ? "ALL DONE. GO AND DRY OFF." : "ONE GAME CAN COUNT FOR ALL THREE.", left};
+        p = {"TODAY", save.club.finished() ? "ALL DONE. GO AND DRY OFF." : "ALL YOUR GAMES TODAY ADD UP.", left};
         std::snprintf(s, sizeof s, "%d MORE TO FILL THE CARD", club::HOLES - save.club.holes);
         break;
     }
@@ -617,7 +633,7 @@ void drawTop(int e) {
             const float mid = now == KIOSK ? 318 + 26 * kiosk.guest() : 318 - 42 * beside(), sunk = 60 * (1 - part(16, 44));
             for (int k = 0; k < 2; k++) {
                 const Rect& r = kRects[k ? SPR_SMALL_R : SPR_SMALL_L];
-                gfx::sprite(k ? SPR_SMALL_R : SPR_SMALL_L, std::round(mid + (k ? 48 : -48) - r.w / 2.f), std::round(192 + 2 * lit[k] + sunk), 1, (.6f + .4f * lit[k]) * hint);
+                gfx::sprite(k ? SPR_SMALL_R : SPR_SMALL_L, std::round(mid + (k ? 53 : -55) - r.w / 2.f), std::round(192 + 2 * lit[k] + sunk), 1, (.85f + .15f * lit[k]) * hint);
             }
         }
 #ifdef SELFTEST
@@ -730,7 +746,7 @@ int main(int argc, char** argv) {
     storeSave();
 #ifdef SELFTEST
     if (const int w = test::value("won", 0)) save.wins = save.losses = (u16)w;
-    if (const int k = test::value("woe", 0)) std::snprintf(trouble, sizeof trouble, "%s", (const char*[]){"THE OTHER GAME IS A DIFFERENT VERSION.", "THE SERVER IS FULL. TRY AGAIN SOON.", "THE SERVER WANTS A NEWER GAME."}[(k - 1) % 3]);
+    if (const int k = test::value("woe", 0)) std::snprintf(trouble, sizeof trouble, "%s", (const char*[]){"DIFFERENT VERSIONS. UPDATE BOTH GAMES.", "THE SERVER IS FULL. TRY AGAIN SOON.", "UPDATE THE GAME TO PLAY ONLINE."}[(k - 1) % 3]);
 #endif
     if (const int s = test::value("start", 0)) {       // straight to a screen, for the self-test
         mode = (Play::Mode)test::value("mode", 0);

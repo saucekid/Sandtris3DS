@@ -25,7 +25,7 @@ void Below::cast(int k) {
     works.clock = k == 1;
     works.plumbing = true;
     guest = nullptr;
-    aside = false; up = 0; sun = 0;
+    aside = false; up = 0; sun = 0; lone = false; high = fast = 0;
     pump.bounds(113, k == 1 ? 306 : 226);
     for (auto& f : fly) f.t = 0;
 }
@@ -47,7 +47,12 @@ void Below::update(bool running) {
     pump.step();
     works.step();
     floats.step();
-    for (int k = 0; k < n; k++) mii[k].update();
+    hooks.step();
+    if (high > 0 || fast < 0) {
+        fast += .42f; high -= fast;
+        if (high <= 0) { high = 0; fast = 0; mii[1].hop(1.4f); snd::play(SFX_KNOCK, .8f, .8f, .4f); }
+    }
+    for (int k = 0; k < who(); k++) mii[k].update();
     for (auto& f : fly) {
         if (!f.t) continue;
         const V3 p = flight(f.t, f.away);
@@ -62,7 +67,7 @@ void Below::update(bool running) {
 bool Below::finger(bool down, bool held, int x, int y) {
     if (!held || leap > 4) return false;
     bool hit = false;
-    for (int k = 0; k < n; k++) {
+    for (int k = 0; k < who(); k++) {
         const float dx = x - SPOT[k], neck = 165.5f - 59 * mii[k].height(), hip = 165.5f - 26 * mii[k].height();
         const bool head = y < neck, on = y > neck - 54 && y < 172 && std::fabs(dx) < (head ? 27 : 22);
         if (down && on) {
@@ -122,24 +127,25 @@ void Below::draw() {
     pump.step();
     works.step();
     works.view(t / 60.f);
-    const V3 feet[2] = {works.stand(0) + V3{0, leap, 0}, works.stand(1)};
+    const V3 feet[2] = {works.stand(0) + V3{0, leap, 0}, works.stand(1) + V3{0, high, 0}};
     static constexpr float yaw[2] = {-.30f, .30f};
     Works::shading(true);
     pump.heap(&Works::shadow());
-    for (int k = 0; k < n; k++) mii[k].draw(works.stand(k) + V3{0, k ? 0 : leap, 0}, Works::SIZE, k ? .30f : n == 2 ? -.30f : 0, &Works::shadow());
+    for (int k = 0; k < who(); k++) mii[k].draw(works.stand(k) + V3{0, k ? high : leap, 0}, Works::SIZE, k ? .30f : n == 2 ? -.30f : 0, &Works::shadow());
     for (const auto& f : fly) if (f.t) pail.tumble(f.c, flight(f.t, f.away), (f.away ? -1 : 1) * f.t * .19f, 1.15f, &Works::shadow());
-    if (n == 2) floats.draw(mii, feet, yaw, &Works::shadow());
+    if (n == 2) floats.draw(mii, feet, yaw, &Works::shadow()), hooks.draw(pail, &Works::shadow());
     Works::shading(false);
     works.draw(wheel, needle, busy ? std::sin(t * 1.9f) : 0);
-    for (int k = 0; k < n; k++) mii[k].draw(works.stand(k) + V3{0, k ? 0 : leap, 0}, Works::SIZE, k ? .30f : n == 2 ? -.30f : 0);
+    for (int k = 0; k < who(); k++) mii[k].draw(works.stand(k) + V3{0, k ? high : leap, 0}, Works::SIZE, k ? .30f : n == 2 ? -.30f : 0);
     for (const auto& f : fly) if (f.t) pail.tumble(f.c, flight(f.t, f.away), (f.away ? -1 : 1) * f.t * .19f, 1.15f);
-    if (n == 2) floats.draw(mii, feet, yaw, nullptr);
+    if (n == 2) floats.draw(mii, feet, yaw, nullptr), hooks.draw(pail, nullptr);
     pump.heap(nullptr);
     if (guest) guest->bottom();
     scene::end();
     if (hung) hung->draw();                                                // behind the sand that falls
     gfx::over();
     if (guest) guest->flat();
+    if (n == 2) hooks.flat();
     if (works.clock && up < .995f) { gfx::shake(-250 * up * up); scale(); gfx::shake(0); }
     if (sun > .01f) {                                                      // askew, from the grate to the starting block, and it fades as it goes
         const float low = 172 * std::min(1.f, sun * 1.6f);
