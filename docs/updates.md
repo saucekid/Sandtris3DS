@@ -22,8 +22,8 @@ downloaded until the player presses DOWNLOAD.
    over four connections at once, as in 3dsDL, because the small receive buffer limits each one. A part that breaks goes on where it stopped.
    If the server does not hand out parts, or they keep breaking, the file is fetched over one connection, five attempts in all. More bytes
    than announced are refused.
-4. Its SHA-256 has to be the one in the note. A .3dsx is then read back from the card and checked again. A .cia is checked again while it
-   is installed, and the installation is cancelled if it differs. Its title has to be the one that is running.
+4. Its SHA-256 has to be the one in the note. It is read back from the card for this before anything is installed. A .cia is checked
+   again while it is installed, and the installation is cancelled if it differs. Its title has to be the one that is running.
 5. The installed copy is never deleted first. A .3dsx is written beside the old one and swapped when the game closes. The old one comes back if
    that fails.
 

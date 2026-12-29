@@ -333,15 +333,17 @@ void fetch(int t) {
     if (stale(t)) return broke("");
     if (!all) return broke(trouble.load()[0] ? trouble.load() : l.wrong ? "THE FILE IS DAMAGED" : "THE CONNECTION WAS LOST");
     doing = CHECKING;
-    if (!split) {                                 // in parts it has not been summed up yet: a .3dsx is read back, and a .cia is checked while it goes in, and thrown out again if it is not right
+    if (!split) {                                 // in parts it has not been summed up yet
         u8 is[32];
         l.sum.end(is);
         if (std::memcmp(is, want.sha, 32)) return broke("THE FILE IS DAMAGED");
     }
-    if (homebrew) {
+    if (homebrew || split) {                      // before anything is installed: a .cia that is thrown out halfway can take the installed game with it (an emulator does that)
         const u64 a = svcGetSystemTick();
         if (!whole(path, want, t)) return broke("THE FILE IS DAMAGED");
         test::log("update: read back in %.1f s", (svcGetSystemTick() - a) / (float)SYSCLOCK_ARM11);
+    }
+    if (homebrew) {
         int k = CHECKING; if (doing.compare_exchange_strong(k, GOT)) ready = true; else std::remove(path);
         return;
     }

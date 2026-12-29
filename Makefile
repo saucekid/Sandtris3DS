@@ -17,7 +17,7 @@ include $(DEVKITARM)/3ds_rules
 dev		?=	0
 # make dev=1 san=1: sandtris-san.3dsx, which writes every index out of range and every bad cast to log.txt (source/check.cpp)
 san		?=	0
-VERSION		:=	1.3.1
+VERSION		:=	1.3.2
 # the online server for everybody, a host name (server/cloudflare). Empty: each player has to set one in Options
 SERVER		?=	sandtris.jsiv.workers.dev
 # where the note about the newest version lies (docs/updates.md). UPDATE= leaves it empty: the game never asks
