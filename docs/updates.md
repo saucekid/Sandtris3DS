@@ -18,8 +18,10 @@ downloaded until the player presses DOWNLOAD.
 2. The last line of that note is a signature. The game has the public key (`core/release_key.h`) and ignores a note that does not match.
    This is why the server's certificate is not checked: the console's list of authorities is old and its clock is often wrong, and a
    false server cannot sign anything.
-3. The file is fetched with curl and mbedTLS, as the console's own web service can no longer talk to GitHub. After a break it goes on where
-   it stopped, five attempts in all. More bytes than announced are refused.
+3. The file is fetched with curl and mbedTLS, as the console's own web service can no longer talk to GitHub. It comes in four parts
+   over four connections at once, as in 3dsDL, because the small receive buffer limits each one. A part that breaks goes on where it stopped.
+   If the server does not hand out parts, or they keep breaking, the file is fetched over one connection, five attempts in all. More bytes
+   than announced are refused.
 4. Its SHA-256 has to be the one in the note. A .3dsx is then read back from the card and checked again. A .cia is checked again while it
    is installed, and the installation is cancelled if it differs. Its title has to be the one that is running.
 5. The installed copy is never deleted first. A .3dsx is written beside the old one and swapped when the game closes. The old one comes back if
@@ -57,5 +59,5 @@ The private key is not in the repository. Without it no console will accept anot
 
 ## Trying it
 
-`python tools/updates.py FOLDER [fault]` serves a release on the same PC and can break it in eight ways. A test build looks there with
+`python tools/updates.py FOLDER [fault]` serves a release on the same PC and can break it in nine ways. A test build looks there with
 `set local 1`, with the key in `sdmc:/sandtris/test-key.bin`. Without a server: `set update 0` to `4`, `set fetch 4` and `set breaks 500`.

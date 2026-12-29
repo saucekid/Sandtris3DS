@@ -67,7 +67,6 @@ void Below::update(bool running) {
     if (running && !byHand) wheel += .12f;
     if (mii[0].holding == Mii::TURN) reach();
     up += ((aside ? 1.f : 0.f) - up) * .05f;
-    works.lifted = 190 * up * up;
     pump.step();
     works.step();
     floats.step();
@@ -117,23 +116,24 @@ void Below::scale() const {
         const float y = Y + (q / 4.f - deep) * STEP;
         const int d = q / 4;
         if (q < 4 || paint(y) <= 0) continue;
-        const u32 a = (u32)(paint(y) * (y < Y - 6 ? 120 : 225)) << 24;                             // what is behind you is fainter
+        const float strong = 225 - 105 * std::clamp((Y - 1 - y) / 11, 0.f, 1.f);
+        const bool taken = omen.kind >= 0 && (d == omen.at || (d == omen.at - 1 && q % 4));             // something comes to lie where this is: it fades under it
+        const u32 a = (u32)(paint(y) * strong * (taken ? std::clamp(1 - omen.reach * 4, 0.f, 1.f) : 1)) << 24;                             // what is behind you is fainter
         if (omen.kind >= 0 && d == omen.at - 1) {                                                   // the last stretch before it is striped, as a rope is
-            const float on = std::clamp(omen.reach * 4, 0.f, 1.f) * paint(y);
-            for (int j = 0; j < 4; j++) { const float yy = std::floor(y) + (q % 4 ? 0 : 3) + j * 3.5f; if (yy > TOP && yy < LOW) gfx::rect(265, std::floor(yy), 6, 4, (j & 2 ? 0xF4F8F6 : 0x3A3AE0) | (u32)(on * 210) << 24); }
-            if (q % 4 && omen.reach > .2f) continue;                                                // they take the place of the quarters
+            const float on = std::clamp(omen.reach * 4, 0.f, 1.f);
+            for (int j = 0; j < 4; j++) { const float yy = std::floor(y) + (q % 4 ? 0 : 3) + j * 3.5f; if (yy > TOP && yy < LOW) gfx::rect(265, std::floor(yy), 6, 4, (j & 2 ? 0xF4F8F6 : 0x3A3AE0) | (u32)(on * paint(yy) * 210) << 24); }
         }
         if (q % 4) { gfx::rect(265, std::floor(y), 9, 3, (kInk[q % 4 == 1 ? 3 : q % 4 == 2 ? 2 : 1] & 0xFFFFFF) | a); continue; }
         if (d == omen.at && omen.kind >= 0 && omen.reach > .01f) {           // no number: something lies over it
-            gfx::rect(265, std::floor(y), 13, 3, 0x3A3AE0 | a);
+            gfx::rect(265, std::floor(y), 13, 3, 0x3A3AE0 | (u32)(paint(y) * strong * std::min(1.f, omen.reach * 4)) << 24);
             omen.draw(276, std::floor(y) - Omen::H / 2 + 1, 44, omen.reach * 2.4f, std::min(1.f, paint(y) * 2.4f) * .92f);
-            if (omen.reach > .2f) continue;
         }
         char s[12];
         std::snprintf(s, sizeof s, "%d", d);
-        const float hop = lit && d == (int)(want + .001f) ? lit / 50.f : 0, k = (1 + .35f * hop * std::fabs(std::cos((1 - hop) * 9))) * (d > 99 ? std::min(1.f, 33 / gfx::width(FONT_HEAD, s)) : 1);      // three digits stay between their mark and the edge
+        const float hop = lit && d == (int)(want + .001f) ? lit / 50.f : 0, k = (1 + .35f * hop * std::fabs(std::sin((1 - hop) * 9))) * (d > 99 ? std::min(1.f, 33 / gfx::width(FONT_HEAD, s)) : 1);      // three digits stay between their mark and the edge
+        const float gold = std::clamp(std::min((1 - hop) * 8, hop * 3), 0.f, 1.f);                        // it glows up and dies away
         gfx::rect(265, std::floor(y), 13, 3, 0xFFFFFF | a);
-        gfx::text(FONT_HEAD, s, X + 6, y - 11 * k + 1, (hop > 0 ? 0x1FC6FF : 0xFFFFFF) | a, .5f, k);
+        gfx::text(FONT_HEAD, s, X + 6, y - 11 * k + 1, (0xFF | (u32)(255 - 57 * gold) << 8 | (u32)(255 - 224 * gold) << 16) | a, .5f, k);
     }
     const float nod = 2.5f * std::sin(deep * 2 * (float)M_PI) + std::clamp(rush * 90, -4.f, 4.f) + (omen.reach > .86f ? std::sin(t * .9f) * (omen.reach - .86f) * 8 : 0), y = Y - nod * .5f + 1;       // the marks brush past it
     gfx::rect(219, y - 6, 37, 14, 0x50342606);
@@ -150,6 +150,7 @@ void Below::draw() {
     if ((int)(deep + .02f) > was) lit = 50;
     pump.step();
     works.step();
+    works.lifted = 242 * up * up;                                          // here: it is drawn before the first step of a game, too
     works.view(t / 60.f);
     const V3 feet[2] = {this->feet(0), this->feet(1)};
     const float yaw[2] = {this->yaw(0), this->yaw(1)};

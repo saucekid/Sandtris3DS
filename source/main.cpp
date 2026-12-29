@@ -828,6 +828,11 @@ int main(int argc, char** argv) {
         const u64 t0 = svcGetSystemTick();
         watch::scene(now, now == DUEL ? versus.clearing(0) : 0, now == DUEL ? versus.clearing(1) : 0);
         watch::at("playing");
+        float arriving = 0;
+#ifdef SELFTEST
+        if (!film::between())                                                        // the shapes of a film have to last for all four parts of a picture
+#endif
+        {
         scene::frame();
         step(down, held);
         if (test::value("stall", 0)) for (test::log("standing still"); test::value("stall", 0) == 1;) svcSleepThread(1'000'000);
@@ -840,7 +845,6 @@ int main(int argc, char** argv) {
 #endif
         // first the change of screen, then the shapes: they last one frame, and the new screen needs its own
         if (curtain.t >= 0 && curtain.t < 44) snd::pour(.8f);                 // it is sand, too
-        float arriving = 0;
         if (curtain.step()) { const u64 a = svcGetSystemTick(); arrive(); arriving = (svcGetSystemTick() - a) / (float)CPU_TICKS_PER_MSEC; }
         // the second Mii is whoever is meant right now
         if (inHall(now)) {
@@ -856,6 +860,7 @@ int main(int argc, char** argv) {
             below.mii[0].build();
             if (hall.menu || way) below.mii[1].build();
         } else { below.build(); dressed = -1; }
+        }
         snd::frame();
         const u64 t1 = svcGetSystemTick();
         watch::at("waiting for the graphics chip");

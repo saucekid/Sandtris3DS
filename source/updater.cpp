@@ -50,43 +50,48 @@ size_t take(char* p, size_t one, size_t k, void* to) {
     if (std::fwrite(p, 1, k, l.f) != k) { trouble = "SD CARD ERROR"; l.wrong = true; return 0; }
     l.sum.add(p, k);
     l.had += k;
-    permille = (int)((u64)l.had * 1000 / l.size);
+    permille = std::max<int>(permille, (int)((u64)l.had * 1000 / l.size));      // never back, should it have to begin again
     return k;
 }
-int watch(void* to, curl_off_t, curl_off_t, curl_off_t, curl_off_t) { return stale(((Load*)to)->turn); }
+int watch(void* to, curl_off_t, curl_off_t, curl_off_t, curl_off_t) { return stale((int)(intptr_t)to); }
 // 48 K was the fastest on a New 3DS; from 64 K on a console's connections break in the middle of the greeting (measured by 3dsDL). An emulator takes anything.
 int wide(void*, curl_socket_t s, curlsocktype) { int n = 0xC000; setsockopt(s, SOL_SOCKET, SO_RCVBUF, &n, sizeof n); return CURL_SOCKOPT_OK; }
-bool road(const char* url, Load& l) {
-    l.c = curl_easy_init();
-    l.first = true;
-    if (!l.c) return false;
+CURL* prepare(const char* url, int t) {
+    CURL* c = curl_easy_init();
+    if (!c) return nullptr;
     const char* safe = "https";
 #ifdef SELFTEST
     if (test::value("local", 0)) safe = "http,https";
 #endif
-    curl_easy_setopt(l.c, CURLOPT_URL, url);
-    curl_easy_setopt(l.c, CURLOPT_PROTOCOLS_STR, safe);
-    curl_easy_setopt(l.c, CURLOPT_REDIR_PROTOCOLS_STR, safe);
-    curl_easy_setopt(l.c, CURLOPT_USERAGENT, "sandtris/" VERSION);
-    curl_easy_setopt(l.c, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(l.c, CURLOPT_MAXREDIRS, 5L);
-    curl_easy_setopt(l.c, CURLOPT_FAILONERROR, 1L);
+    curl_easy_setopt(c, CURLOPT_URL, url);
+    curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, safe);
+    curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, safe);
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "sandtris/" VERSION);
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
+    curl_easy_setopt(c, CURLOPT_FAILONERROR, 1L);
     // Who answers is not asked: the console has no list of authorities, and its clock is often wrong. What counts is the signature of the
     // note, and the note has the checksum of the file.
-    curl_easy_setopt(l.c, CURLOPT_SSL_VERIFYPEER, 0L);
-    curl_easy_setopt(l.c, CURLOPT_SSL_VERIFYHOST, 0L);
-    curl_easy_setopt(l.c, CURLOPT_CONNECTTIMEOUT, 30L);      // the greeting counts too, and an Old 3DS works at it for seconds while the game goes on
-    curl_easy_setopt(l.c, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);
-    curl_easy_setopt(l.c, CURLOPT_LOW_SPEED_LIMIT, 512L);
-    curl_easy_setopt(l.c, CURLOPT_LOW_SPEED_TIME, 20L);
-    curl_easy_setopt(l.c, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(l.c, CURLOPT_BUFFERSIZE, 0x8000L);
-    curl_easy_setopt(l.c, CURLOPT_SOCKOPTFUNCTION, wide);
+    curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 0L);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 30L);      // the greeting counts too, and an Old 3DS works at it for seconds while the game goes on
+    curl_easy_setopt(c, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 512L);
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 20L);
+    curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(c, CURLOPT_BUFFERSIZE, 0x10000L);
+    curl_easy_setopt(c, CURLOPT_SOCKOPTFUNCTION, wide);
+    curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, watch);
+    curl_easy_setopt(c, CURLOPT_XFERINFODATA, (void*)(intptr_t)t);
+    return c;
+}
+bool road(const char* url, Load& l) {
+    l.c = prepare(url, l.turn);
+    l.first = true;
+    if (!l.c) return false;
     curl_easy_setopt(l.c, CURLOPT_WRITEFUNCTION, take);
     curl_easy_setopt(l.c, CURLOPT_WRITEDATA, &l);
-    curl_easy_setopt(l.c, CURLOPT_NOPROGRESS, 0L);
-    curl_easy_setopt(l.c, CURLOPT_XFERINFOFUNCTION, watch);
-    curl_easy_setopt(l.c, CURLOPT_XFERINFODATA, &l);
     if (l.had) curl_easy_setopt(l.c, CURLOPT_RESUME_FROM_LARGE, (curl_off_t)l.had);
 #ifdef SELFTEST
     static char told[CURL_ERROR_SIZE]; told[0] = 0; curl_easy_setopt(l.c, CURLOPT_ERRORBUFFER, told);
@@ -101,6 +106,99 @@ bool road(const char* url, Load& l) {
 #endif
     code = k == CURLE_HTTP_RETURNED_ERROR ? (int)status : (int)k;
     return k == CURLE_OK;
+}
+
+// ---- the big file, over several lines at once. One line can only have as much under way as its small buffer holds, so the way there and back sets
+// its speed; four together have four times as much. (So does 3dsDL.) What arrives is not in order: the checksum is taken from the card afterwards.
+constexpr int LINES = 4;
+constexpr u32 EDGE = 0x10000, BITE = 0x20000;     // pieces begin on a cluster of the card, and so do most writes
+struct Lines;
+struct Line { Lines* of; CURL* c; u8* b; u32 from, size, had, kept, was; u64 due; bool finished() const { return had == size; } };
+struct Lines { int f = -1; u32 size = 0; Line line[LINES] = {}; bool card = false, refused = false; };      // card: it could not be written; refused: this server does not hand out parts
+bool put(Line& l) {
+    if (!l.kept) return true;
+    Lines& a = *l.of;
+    const off_t at = l.from + l.had - l.kept;
+    const bool ok = ::lseek(a.f, at, SEEK_SET) == at && ::write(a.f, l.b, l.kept) == (ssize_t)l.kept;
+    l.kept = 0;
+    if (!ok) a.card = true;
+    return ok;
+}
+size_t piece(char* p, size_t one, size_t k, void* to) {
+    Line& l = *(Line*)to;
+    Lines& a = *l.of;
+    k *= one;
+    long status = 0;
+    curl_easy_getinfo(l.c, CURLINFO_RESPONSE_CODE, &status);
+    if (status != 206 || k > l.size - l.had) { a.refused = true; return 0; }
+    for (size_t n = 0; n < k;) {
+        const size_t m = std::min<size_t>(k - n, BITE - l.kept);
+        std::memcpy(l.b + l.kept, p + n, m);
+        l.kept += m; l.had += m; n += m;
+        if ((l.kept == BITE || l.finished()) && !put(l)) return 0;
+    }
+    u64 had = 0;
+    for (const Line& q : a.line) had += q.had;
+    permille = (int)(had * 1000 / a.size);
+    return k;
+}
+bool lines(const char* url, const char* path, u32 size, int t, bool& card) {
+    Lines a;
+    a.size = size;
+    a.f = ::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    CURLM* m = curl_multi_init();
+    bool ok = a.f >= 0 && m && !::ftruncate(a.f, size);      // all of its room at once: the parts are written side by side
+    const u32 step = (size / LINES + EDGE - 1) & ~(EDGE - 1);
+    for (int i = 0; i < LINES; i++) {
+        Line& l = a.line[i];
+        l.of = &a; l.from = std::min(size, i * step); l.size = std::min(size, (i + 1) * step) - l.from;
+        l.b = (u8*)memalign(0x1000, BITE);
+        ok = ok && l.b;
+    }
+    static char far[2048];                        // where the first was sent on to: the others go there straight away
+    far[0] = 0;
+    int breaks = 0, dry = 0;                      // dry: broken one after the other without a grain in between
+    auto all = [&] { for (const Line& l : a.line) if (!l.finished()) return false; return true; };
+    auto hang = [&](Line& l) { if (l.c) curl_multi_remove_handle(m, l.c), curl_easy_cleanup(l.c), l.c = nullptr; };
+    while (ok && !stale(t) && !a.card && !a.refused && !all()) {
+        for (Line& l : a.line) {
+            if (l.c || l.finished() || osGetTime() < l.due || (!far[0] && &l != a.line)) continue;
+            l.c = prepare(far[0] && !breaks ? far : url, t);      // an address that was handed on does not last for ever
+            if (!l.c) { ok = false; break; }
+            l.was = l.had;
+            char part[32];
+            std::snprintf(part, sizeof part, "%lu-%lu", (unsigned long)(l.from + l.had), (unsigned long)(l.from + l.size - 1));
+            curl_easy_setopt(l.c, CURLOPT_RANGE, part);
+            curl_easy_setopt(l.c, CURLOPT_WRITEFUNCTION, piece);
+            curl_easy_setopt(l.c, CURLOPT_WRITEDATA, &l);
+            curl_easy_setopt(l.c, CURLOPT_PRIVATE, &l);
+            if (curl_multi_add_handle(m, l.c) != CURLM_OK) { curl_easy_cleanup(l.c); l.c = nullptr; ok = false; break; }
+        }
+        int busy = 0, left = 0;
+        if (!ok || curl_multi_perform(m, &busy) != CURLM_OK) { ok = false; break; }
+        if (const char* u; !far[0] && a.line[0].had && curl_easy_getinfo(a.line[0].c, CURLINFO_EFFECTIVE_URL, &u) == CURLE_OK && u) std::snprintf(far, sizeof far, "%s", std::strlen(u) < sizeof far ? u : url);
+        while (CURLMsg* w = curl_multi_info_read(m, &left)) if (w->msg == CURLMSG_DONE) {
+            Line* l = nullptr;
+            const CURLcode k = w->data.result;
+            curl_easy_getinfo(w->easy_handle, CURLINFO_PRIVATE, &l);
+            hang(*l);
+            put(*l);
+            if (l->finished()) continue;
+            test::log("update: a line broke at %lu of %lu, curl %d", (unsigned long)l->had, (unsigned long)l->size, (int)k);
+            code = (int)k;
+            l->due = osGetTime() + 2000;          // it goes on from there
+            dry = l->had > l->was ? 0 : dry + (k == CURLE_HTTP_RETURNED_ERROR ? 2 : 1);
+            if (++breaks > 16 || dry > 4) ok = false;
+        }
+        if (ok && !all()) curl_multi_poll(m, nullptr, 0, 100, nullptr);
+    }
+    ok = ok && !stale(t) && !a.card && !a.refused && all();
+    for (Line& l : a.line) hang(l), std::free(l.b);
+    if (m) curl_multi_cleanup(m);
+    if (a.f >= 0) { if (ok && fsync(a.f)) a.card = true, ok = false; if (::close(a.f)) ok = false; }
+    card = a.card;
+    test::log("update: %d lines %s%s, broken %d times", LINES, ok ? "brought it" : "did not", a.refused ? " (no parts here)" : "", breaks);
+    return ok;
 }
 
 // ---- looking
@@ -211,25 +309,35 @@ void fetch(int t) {
     auto broke = [&](const char* w) { std::remove(path); if (!stale(t)) { trouble = w; doing = BROKE; } };
     struct statvfs s;
     if (!statvfs("sdmc:/", &s) && (u64)s.f_bavail * s.f_frsize < (u64)want.size * (homebrew ? 1 : 2) + 0x400000) return broke("NOT ENOUGH SPACE ON SD CARD");      // twice: the file, and what is installed from it
-    Load l = {nullptr, t, nullptr, 0, 0, std::fopen(path, "wb"), want.size, 0, false, {}, true};
-    if (!l.f) return broke("SD CARD ERROR");
-    std::setvbuf(l.f, nullptr, _IOFBF, 0x10000);
     trouble = "";
-    bool all = false;
     [[maybe_unused]] const u64 began = svcGetSystemTick();
-    for (int go = 0; go < 5 && !all && !l.wrong && !stale(t); go++) {        // where the line broke it goes on
-        for (int k = 0; go && k < 20 && !stale(t); k++) svcSleepThread(100'000'000);
-        road(url, l), all = !stale(t) && !l.wrong && l.had == want.size;      // all of it is all of it, however the line was closed; the checksum has the last word
+    bool card = false;
+    const bool split = !test::value("alone", 0) && lines(url, path, want.size, t, card);
+    bool all = split;
+    Load l = {};
+    if (stale(t)) return broke("");
+    if (card) return broke("SD CARD ERROR");
+    if (split) test::log("update: fetched in %.1f s", (svcGetSystemTick() - began) / (float)SYSCLOCK_ARM11);
+    else {                                        // the old way: one line, from the front to the back
+        l = {nullptr, t, nullptr, 0, 0, std::fopen(path, "wb"), want.size, 0, false, {}, true};
+        if (!l.f) return broke("SD CARD ERROR");
+        std::setvbuf(l.f, nullptr, _IOFBF, 0x10000);
+        for (int go = 0; go < 5 && !all && !l.wrong && !stale(t); go++) {        // where the line broke it goes on
+            for (int k = 0; go && k < 20 && !stale(t); k++) svcSleepThread(100'000'000);
+            road(url, l), all = !stale(t) && !l.wrong && l.had == want.size;      // all of it is all of it, however the line was closed; the checksum has the last word
+        }
+        const bool kept = !std::fflush(l.f) && !fsync(fileno(l.f));
+        if (std::fclose(l.f) || !kept) all = false, trouble = "SD CARD ERROR";
+        test::log("update: one line fetched it in %.1f s", (svcGetSystemTick() - began) / (float)SYSCLOCK_ARM11);
     }
-    const bool kept = !std::fflush(l.f) && !fsync(fileno(l.f));
-    if (std::fclose(l.f) || !kept) all = false, trouble = "SD CARD ERROR";
-    test::log("update: fetched in %.1f s", (svcGetSystemTick() - began) / (float)SYSCLOCK_ARM11);
     if (stale(t)) return broke("");
     if (!all) return broke(trouble.load()[0] ? trouble.load() : l.wrong ? "THE FILE IS DAMAGED" : "THE CONNECTION WAS LOST");
     doing = CHECKING;
-    u8 is[32];
-    l.sum.end(is);
-    if (std::memcmp(is, want.sha, 32)) return broke("THE FILE IS DAMAGED");
+    if (!split) {                                 // in parts it has not been summed up yet: a .3dsx is read back, and a .cia is checked while it goes in, and thrown out again if it is not right
+        u8 is[32];
+        l.sum.end(is);
+        if (std::memcmp(is, want.sha, 32)) return broke("THE FILE IS DAMAGED");
+    }
     if (homebrew) {
         const u64 a = svcGetSystemTick();
         if (!whole(path, want, t)) return broke("THE FILE IS DAMAGED");
@@ -264,7 +372,9 @@ bool begin(bool fetch) {
     s32 p = 0x30;
     svcGetThreadPriority(&p, CUR_THREAD_HANDLE);
     Task* t = new Task{++turn, fetch, thread};
-    Thread n = threadCreate(work, t, 0x20000, std::min<s32>(0x3F, p + 1), -2, false);
+    bool isNew = false;
+    Thread n = R_SUCCEEDED(APT_CheckNew3DS(&isNew)) && isNew ? threadCreate(work, t, 0x20000, std::min<s32>(0x3F, p + 1), 2, false) : nullptr;      // a New 3DS has a core that nothing else uses, if it is let in there
+    if (!n) n = threadCreate(work, t, 0x20000, std::min<s32>(0x3F, p + 1), -2, false);
     if (!n) { delete t; return false; }
     thread = n;
     return true;

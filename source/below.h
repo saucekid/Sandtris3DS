@@ -14,6 +14,7 @@ class Tag;
 class Below {
 public:
     void clear() { aside = true; up = 1; }      // they are not there to begin with
+    bool roomy() const { return !works.clock || up > .7f; }      // on their way out, and out before anything can come down as far
     bool aside = false;                           // the clock and the depth scale make room
     Fight* guest = nullptr;                       // a boss has a limb down here, too
     const Tag* hung = nullptr;                    // on the title something hangs from the ceiling
@@ -46,7 +47,7 @@ public:
     bool byHand = false;                          // and only by hand: running sand does not turn it. The block stands closer to it then
     void nearer(bool on);
     std::function<void()> wall;                   // something on the wall, behind the sand that falls
-    float needle = 0;                             // the pace clock, 0..1 round
+    float needle = 0;                             // the pace clock, in turns
     void sound(float depth, bool now = false) { want = depth; if (now) { deep = depth; rush = 0; lit = 0; } }     // how deep it is, with the part of the way to the next depth
     bool finger(bool down, bool held, int x, int y);      // on the touch screen; true if it landed on somebody
     int count() const { return n; }

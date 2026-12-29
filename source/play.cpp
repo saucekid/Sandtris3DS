@@ -200,7 +200,7 @@ void Play::start(u32 seed, Mode m) {
     tank.nextAt(314, 50, 37);
     tank.points(-30, 100);                                                   // the score plate
     below->pump.reset();
-    below->needle = 0;
+    below->needle = b.depth() / 3600.f;
     tally.reset();
     below->sound(b.level, true);
     shownScore = dusk = joy = ended = 0; takings.clear(); sorted = false;
@@ -488,6 +488,9 @@ void Play::step(u32 down, u32 held) {
         if (test::bot() != botSkill) { botSkill = test::bot(); if (botSkill >= 0) bot.start(botSkill, 5); }
         freeze = false;
         if (mode == LESSON) in = teach();
+#ifdef SELFTEST
+        else if (mode == FIRST && botSkill >= 0 && swim.stage == Lessons::ASK && b.pieceLive) { const u8 w = swim.wants(b), raw = w & IN_DOWN || clock % 10 == 0 ? w : 0; in = swim.step(b, raw); wake(raw); }      // does what the button under it says
+#endif
         else if (mode == FIRST) { const u8 raw = in; in = swim.step(b, in); wake(raw); }
         else if (mode == PUZZLE) in = puzzle(down, in);
         else if (botSkill >= 0) in = bot.think(b);
@@ -613,9 +616,9 @@ void Play::step(u32 down, u32 held) {
         if (best && !told && sample.beaten()) told = true, tank.say("RECORD!", W / 2, 30, 5, Tank::STAY, 22, 9999), snd::play(SFX_BEST), mii.hop(2.2f);      // the moment the sand lifts the rope
         sample.update();
         if (ended > 200 && !takings.on() && !sorted && !news::pending()) {      // a card is read first
-            sorted = true;
-            takings.begin(game.by, 142, 58, 30, 45, 96);
-            if (takings.on()) below->aside = true;
+            const bool any = game.by[1] || game.by[2] || game.by[3] || game.by[4] || test::value("takes", 0);
+            if (any) below->aside = true;
+            if (!any || below->roomy()) sorted = true, takings.begin(game.by, 142, 58, 30, 45, 96);      // the glasses hang where the clock and the scale were
         }
         takings.update(below->pump);
         mii.mood(fixed() ? Mii::CHEER : ended < 172 || (best && !told) ? Mii::LOOK : best ? Mii::CHEER : Mii::SMUG);
@@ -638,7 +641,7 @@ void Play::step(u32 down, u32 held) {
         const int who = b.over || ended || !(here || near_) ? -1 : here ? which : coming;
         below->omen.update(who, who < 0 ? 0 : here ? met : due, here || b.level >= due ? 1 : .56f + .40f * (b.depth() % 3600) / 3600.f, here);
     }
-    below->needle += ((b.depth() % 3600) / 3600.f - below->needle) * .12f;
+    below->needle += (b.depth() / 3600.f - below->needle) * .12f;      // whole turns and all: past the top it goes on, not back
     below->sound(b.level + (b.depth() % 3600) / 3600.f);
     below->update(tank.loose || pump.falling());
     const s32 total = again_.shows() ? again_.pic.score : b.score;
