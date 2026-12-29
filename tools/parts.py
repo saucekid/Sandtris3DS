@@ -2,7 +2,7 @@
 
 Everything here is drawn from formulas. A real 3DS uses its own parts (source/mii.cpp); this file keeps the same code
 path working in emulators and tests. Every number gets the nearest of a few kinds: a bob for a bob, lashes for lashes.
-Layout: docs/research.md. Usage: parts.py out.dat
+Usage: parts.py out.dat
 """
 import math
 import struct

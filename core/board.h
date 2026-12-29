@@ -1,6 +1,6 @@
 #pragma once
 // The rules: one sand board. Portable, no allocation, no floats: the same seed and the same ticks give the same board
-// on every machine, which is what versus play relies on (see docs/design.md).
+// on every machine, which is what versus play relies on.
 #include <cstdint>
 #include <cstddef>
 

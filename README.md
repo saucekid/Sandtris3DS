@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/logo.gif" alt="Sandtris: glass letters full of colored sand, swinging on their strings" width="640">
+<img src="docs/logo.webp" alt="Sandtris: glass letters rocking, with colored sand moving inside them" width="640">
 
 **A falling-block puzzle where the blocks turn to sand, on Nintendo 3DS**
 
