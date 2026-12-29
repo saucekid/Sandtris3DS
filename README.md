@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/logo.gif" alt="Sandtris: glass letters full of coloured sand, swinging on their strings" width="640">
+<img src="docs/logo.gif" alt="Sandtris: glass letters full of colored sand, swinging on their strings" width="640">
 
 **A falling-block puzzle where the blocks turn to sand, on Nintendo 3DS**
 
@@ -8,7 +8,7 @@
 ![3D](https://img.shields.io/badge/3D%20slider-supported-7b1fa2)
 ![Toolchain](https://img.shields.io/badge/toolchain-devkitARM%20%2B%20citro3d-00897b)
 
-<img src="docs/screenshots/endless.gif" alt="Endless: a colour joins from wall to wall and drains into the pump room" width="260">
+<img src="docs/screenshots/endless.gif" alt="Endless: a color joins from wall to wall and drains into the pump room" width="260">
 <img src="docs/screenshots/versus.gif" alt="Versus: a bucket of sand is tipped into the other tank" width="260">
 <img src="docs/screenshots/lost-property.gif" alt="Boss: the lost property box drops things into the tank" width="260">
 <img src="docs/screenshots/heating-off.gif" alt="Boss: the broken heating freezes the falling blocks" width="260">
@@ -17,31 +17,23 @@
 
 </div>
 
-Pieces land in the tank and crumble. Join one colour from the left wall to the right and it drains out of the top screen into the pump room on the bottom one, where your own Mii is waiting.
+Pieces land in the tank and crumble with sand physics. Join a color from the left wall to the right and it drains out of the top screen into the pump room on the bottom.
 
 - **Endless** gets faster the deeper you go. **Three Minutes** is a race for score.
-- **Repairs:** nine boss fights against the pool's broken equipment, which reaches into the tank while you play.
+- **Repairs:**  boss fights against the pool's broken equipment, which affects your sand or other aspects while you play.
+- **Puzzles:**  Puzzles utilizing the sand with different goals and sets of pieces.
 - **Versus:** what you drain is tipped into the other tank as a bucket of wet sand. Play the computer, a 3DS nearby, or somebody online.
-- **Puzzles:** sixteen clogged tanks, from easy to hard, each with a few pieces and one goal.
 - Daily tasks, badges, and a kiosk where drained sand buys hats, goggles, outfits and gestures.
 
 ## Install
 
 <img src="docs/scan-to-download.png" alt="QR code that installs the newest version" width="260" align="right">
 
-The console needs custom firmware and FBI.
+The console needs custom firmware and FBI/[3dsdl](https://github.com/ankushKun/3dsDL) to scan the QR code.
 
-**With the QR code:** open FBI, choose Remote Install, then Scan QR Code, and point the console at the picture. It always leads to the newest version.
-
-**By hand:** download `sandtris.cia` from the [latest release](https://github.com/saucekid/Sandtris3DS/releases/latest), put it on the SD card and install it with FBI.
-
-Or copy `sandtris.3dsx` to `/3ds/` and start it from the Homebrew Launcher.
+**By hand:** download `sandtris.cia` from the [latest release](https://github.com/saucekid/Sandtris3DS/releases/latest), put it on the SD card and install it with your software of choice. Or you can copy `sandtris.3dsx` to `/3ds/` and start it from the Homebrew Launcher.
 
 After that the game finds new versions itself. [How updates work](docs/updates.md).
-
-Sound needs the console's DSP firmware at `/3ds/dspfirm.cdc`. If Options says it is missing, run [DSP1](https://github.com/zoogie/DSP1) once.
-
-Played on a New 3DS XL. The older 3DS and 2DS are supported but not yet tried on a real one. Online and nearby play have so far only been tried on emulated consoles.
 
 <br clear="right">
 
@@ -56,7 +48,7 @@ Played on a New 3DS XL. The older 3DS and 2DS are supported but not yet tried on
 | Hold | L, R |
 | Pause | START |
 
-One piece alone is too thin to drain. Build a thicker bridge first: the more sand in it, the more each grain is worth. Sand that falls into the gap and joins up again makes a chain.
+*Controls can be changed in settings*
 
 ## Multiplayer
 
@@ -72,10 +64,10 @@ make cia
 
 The first build also makes the music and sound effects, which takes a little longer. `make` builds only the `.3dsx`, `make test` runs the PC tests, and `make cia BANNER3D=0` puts a flat picture on the HOME Menu.
 
-The art, music and sound are all made by the scripts in `tools/`. Mii faces use the parts already on your console, read when the game starts; they are not in this repo. How the game was designed: [design.md](docs/design.md) and [bosses.md](docs/bosses.md).
+The art, music and sound are all made by the scripts in `tools/`. Mii faces use the parts already on your console, read when the game starts; they are not in this repo.
 
 ---
+*AI tools were used to create this game.*
 
 Based on [Sandtris](https://github.com/thep1ckaxe91/Sandtris) by Nam Dao (MIT). Built with devkitPro, citro3d, citro2d, curl, mbedTLS, makerom and bannertool; the HOME Menu logo is converted with [pycgfx](https://github.com/skyfloogle/pycgfx).
-AI tools were used to create this game.
 Unofficial fan project; not affiliated with Nintendo or The Tetris Company.
