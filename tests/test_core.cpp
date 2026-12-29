@@ -876,6 +876,18 @@ static void bulge() {
         CHECK(high >= (slams ? 14 : 24)); CHECK(i < 1500);
         CHECK(slams ? squeezes == 2 && q->hits == 1 : squeezes == 0 && !q->hits);
     }
+    // It lifts the sand: over the middle of it the layers lie in the order they lay in, and are as thick as they were.
+    auto b = fresh(3);
+    auto q = std::make_unique<Boss>();
+    q->start(COIL, 3); q->prepare(*b); q->begin();
+    for (int x = 0; x < W; x++) for (int y = H - 40; y < H; y++) b->put(x, y, (u8)(1 + (H - 1 - y) / 10 + (x < 6 ? 1 : 0) - (x < 6 && y < H - 30 ? 4 : 0)));
+    q->turnB = false;
+    for (int i = 0; i < 900 && q->blobH < 12; i++) b->tick(0), q->tick(*b);
+    CHECK(q->blobH >= 12);
+    int many[6] = {}, changes = 0; u8 was = 0;
+    for (int r = H - 1 - q->blobH; r >= H - q->blobH - 40; r--) { const u8 k = b->cell(q->blobX, r) & COLOR; if (k < 6) many[k]++; changes += k != was && was; was = k; }
+    std::printf("  layers over the bulge: %d %d %d %d, %d changes\n", many[1], many[2], many[3], many[4], changes);
+    CHECK(many[1] == 10 && many[2] == 10 && many[3] == 10 && changes <= 4);
 }
 
 // The wall of DO NOT SQUEEZE comes in and goes out again: no grain is lost, layers stay layers, and nothing is left standing where the wall was.

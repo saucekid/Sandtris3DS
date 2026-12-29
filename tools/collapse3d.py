@@ -434,7 +434,7 @@ def tray():
 # through where there is nothing. So all of it stands in a tank with a back, like those of the game's menu, small enough for the oval.
 LOW, HIGH_, SIDE, ROUND, RIM = FLOOR - 2.2, ROWS[0] + TALL / 2 + 1.5, WALL + 1.15, 2.4, 1.0
 FRONT, BEHIND = 2.6, -2.4
-SIZE, MIDDLE = .85, .6                           # how much smaller than it was made, and how high its middle is
+SIZE, MIDDLE = .77, .6                           # how much smaller than it was made, and how high its middle is
 
 
 def outline(inset):

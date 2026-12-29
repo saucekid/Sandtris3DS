@@ -59,7 +59,9 @@ public:
     void poke(Spot where, float side);
     void watch(float yaw, float pitch) { lookX = yaw; lookY = pitch; watching = 26; }     // follows a finger, and forgets it soon
     enum Hold : u8 { NOTHING, ACROSS, ABOVE, GRIP, TURN };
-    float crank = 0;                             // TURN: both hands on the valve beside it, which stands at this angle
+    V3 grasp[2];                                 // TURN: where its hands have to be on the wheel beside it, as `toBody` says
+    float pull = 0; bool near_ = false;          // and how far into a pull it is, 0..1; it is close enough to take hold
+    V3 toBody(V3 world, V3 at, float scale, float yaw) const;      // a place in the room, for somebody drawn like that
     Hold holding = NOTHING;                      // reaching for something beside it, or above it; then with it in both hands
     void grip(V3 feet, float scale, float yaw, V3& mid, float& roll) const;      // between its hands, as drawn there, and how they tilt
     bool sulking() const { return sulk > 0; }
@@ -128,6 +130,7 @@ private:
     int t = 0, blink = 90, crouch = 0, glance = 60;
     float gazeX = 0, gazeY = 0;
     V3 palm[2] = {{-20, -30, 20}, {20, -30, 20}};      // where the hands were drawn
+    float gripped = 0;
     int felt = 0, fedUp = 0, sulk = 0, watching = 0;      // frames: of the last poke, until all are forgiven, with its back to you, of a finger
     Spot spot = HEAD;
     float from_ = 0, lookX = 0, lookY = 0;

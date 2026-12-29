@@ -14,6 +14,7 @@ public:
         float girth = 0;                         // what is worn stands off so much further
         float yaw = 0;                           // which way all of it faces
         int t = 0;
+        bool low = false;                        // no room for a neck that stands up
         C3D_Mtx head;
     };
     void wear(int along);                        // places in the wardrobe; -1 for nothing

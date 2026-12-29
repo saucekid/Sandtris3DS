@@ -177,7 +177,7 @@ void Dangle::step(const Body& b) {
         crawl += go * go * (2 * PI / 230);
         const float shock = std::max(0.f, len(jolt) - .9f);
         fright = std::min(1.f, fright * .97f + shock * .35f);
-        rear += (std::max(go > .02f ? .16f : 1.f, fright) - rear) * .06f;
+        rear += (std::max(b.low ? 0.f : go > .02f ? .16f : 1.f, b.low ? 0.f : fright) - rear) * .06f;
         stretchV += (1 - stretch) * .10f + shock * .045f; stretchV *= .90f; stretch = std::clamp(stretch + stretchV, .82f, 1.30f);
     }
     if (along == KEY) {

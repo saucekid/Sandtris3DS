@@ -585,11 +585,11 @@ void Mii::update() {
         gazeX = gazeY = 0;
     }
     if (holding == TURN) {
-        const float a = crank;
-        p.hand[0] = {-46 + 4 * std::cos(a), -25 + 13 * std::sin(a), 14}; p.hand[1] = {-38 - 4 * std::cos(a), -25 - 13 * std::sin(a), 25};
-        aim[0] = {-.3f, -.9f, -.4f}; aim[1] = {.4f, -.9f, .4f};
-        p.sink = 3 + 3 * std::sin(a); p.bow = 7 + 3 * std::sin(a); p.lean = -11 + 4 * std::cos(a);
-        p.foot[0].x -= 5; p.head = {0, 0, 3 * std::sin(a)};
+        const float a = pull * 4 * (float)M_PI;                                 // the back goes along, once for every hand
+        p.hand[0] = grasp[0]; p.hand[1] = grasp[1];
+        aim[0] = {-.9f, -.7f, -.1f}; aim[1] = {.9f, -.7f, -.1f};
+        p.sink = 7 - 1.6f * std::sin(a); p.bow = 15 - 3 * std::sin(a); p.lean = 2 * std::cos(a);
+        p.foot[0] = {-9, -78, 7}; p.foot[1] = {10, -78, -6}; p.head = {0, 0, 2 * std::cos(a)};
     } else if (holding) {
         static const V3 at[3][2] = {{{-8, -14, 26}, {34, 20, 20}}, {{-6, 34, 24}, {38, 30, 16}}, {{-38, -24, 26}, {38, -24, 26}}};
         p.hand[0] = at[holding - 1][0]; p.hand[1] = at[holding - 1][1];
@@ -692,8 +692,18 @@ void Mii::update() {
             for (int j = 0; j < 3; j++) { Spring& h = hand[k][j]; const float x = h.x + (to[j] - h.x) * in * in; h.v = in < 1 ? h.v * (1 - in) : 0; h.x = x; }
         }
     }
+    gripped = std::clamp(gripped + (holding == TURN && near_ && !felt && !sulk ? .06f : -.12f), 0.f, 1.f);      // the wheel is where it is: a hand that has hold of it goes round with it
+    if (gripped > 0 && holding == TURN) for (int k = 0; k < 2; k++) {
+        const float in = gripped * gripped * (3 - 2 * gripped), to[3] = {grasp[k].x, grasp[k].y, grasp[k].z};
+        for (int j = 0; j < 3; j++) { Spring& h = hand[k][j]; h.x += (to[j] - h.x) * in; h.v *= 1 - in; }
+    }
 }
 
+V3 Mii::toBody(V3 w, V3 at, float k, float yaw) const {      // `draw`, the other way round
+    const V3 d = w - at - V3{0, 84 * k * sy, 0};
+    const float c = std::cos(yaw), s = std::sin(yaw);
+    return {(d.x * c - d.z * s) / (k * sx), d.y / (k * sy), -(d.x * s + d.z * c) / (k * sx)};
+}
 int Mii::answer(int a) {
     static constexpr Act back[ACTS] = {WAVE, BOW, SHRUG, FLEX, DISCO, SHRUG, BOW, CLAP, SHIVER, LAUGH, SHRUG, CLAP, DUST, CLAP, UNDER, NOWAY};
     return a >= 0 && a < ACTS ? back[a] : WAVE;
@@ -1034,6 +1044,7 @@ void Mii::build() {
     {
         Dangle::Body d; d.hips = H; d.belly = belly; d.neck = neck; d.palm[0] = palm[0]; d.palm[1] = palm[1]; d.fore[0] = fore[0]; d.fore[1] = fore[1]; d.skull = skull; d.skullY = skullY;
         d.roll = turn[2].x * RAD + a * .5f; d.nod = turn[1].x * RAD; d.turn = turn[0].x * RAD; d.girth = suit == ROBE || suit == WRAPPED ? 1.8f : suit == FOAM ? 5 : suit == LESSON ? 1 : .3f; d.yaw = facing + about.x * (float)M_PI; d.t = t; d.head = headM;
+        d.low = holding == TURN;
         dangle.step(d);
         along = dangle.round(d, fav);
         trail = dangle.top(d);

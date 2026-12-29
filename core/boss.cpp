@@ -525,7 +525,8 @@ void Boss::knead(Board& b) {
         b.changed = true;
     }
 }
-// The end of it swells under the sand, a row at a time. Every grain in its way comes out on top of the heap just there.
+// The end of it swells under the sand, a row at a time, and lifts what lies on it: every column goes up by a grain, so layers stay layers.
+// (It took grains out from under the heap and laid them on top, which turned the lowest colours into crumbs all over it.)
 void Boss::swell(Board& b, int h) {
     const int most = h > blobH ? h : blobH, half = blobW(most);
     for (int r = H - most; r < H; r++) for (int c = blobX - half; c <= blobX + half; c++) {
@@ -533,9 +534,14 @@ void Boss::swell(Board& b, int h) {
         const bool in = blob(c, r, h), was = (g & COLOR) == FIXED;
         if (in == was) continue;
         if (in && g) {
-            int up = r - 1;
-            while (up >= 0 && b.g[up * W + c]) up--;
-            if (up >= 0) b.g[up * W + c] = g, b.wake(c, up);
+            u8 hand = g;
+            for (int up = r - 1; up >= 0; up--) {
+                u8& over = b.g[up * W + c];
+                if (over && !loose(over)) continue;                       // (past what is no sand and stays where it is)
+                const u8 k = over; over = hand; hand = k;
+                b.wake(c, up);
+                if (!k) break;
+            }
         }
         g = in ? THING_CELL : 0;
         b.wake(c, r);
@@ -556,7 +562,7 @@ void Boss::coil(Board& b) {
         if (more_ && t % 28 == 21) blobTo += visit ? 5 + hits : 7 + hits;                    // the gulp of air has come all the way along it by now
         const int half = blobW(blobH) + 2;
         const bool under = b.pieceLive && b.px + 4 * CELL > blobX - half && b.px < blobX + half && b.py + 4 * CELL > RIM + surface(b, blobX) - 14;      // never up into a piece about to land
-        if (blobH > blobTo) swell(b, blobH - 1); else if (blobH < blobTo && t % 2 && !under) swell(b, blobH + 1);
+        if (blobH > blobTo) swell(b, blobH - 1); else if (blobH < blobTo && t % 2 && !under && !b.clearT) swell(b, blobH + 1);
         if (t >= len) { drains = 0; go(AWAY, 60); }
         return;
     }

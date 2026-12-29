@@ -122,6 +122,8 @@ button, the bucket, the box, the heater and the gears slide out to the right, wo
 
 **The arm goes from one screen into the other.** Its end on the lower screen widens to the width of the bulge, crosses the edge of the upper screen in the same stripes, and carries on as grains of the tank's own picture. The edge of the bulge is ragged, so sand sticks into it. A gulp of air runs along the arm first, and the bulge grows when it arrives.
 
+**The bulge lifts the sand.** Every column over it goes up by a grain for each row it grows, so the layers bend over it like a hill and stay whole. (Until 1.2.8 it took the lowest grains out and laid them on top, which scattered the bottom colours over the heap.) It waits while a colour drains.
+
 **An attack must never help.** Two did, at first. PUSH only made sand wet, and wet sand stands up, so towers got easier. Now the jet digs. DO NOT SQUEEZE made the tank narrower, which made joining easier, and sometimes its push finished a join by itself. Now it mixes the sand, and only a colour you have just landed can drain while it holds on.
 
 **What a hit looks like.** Each reaction comes from what the player did, and leaves a mark:

@@ -34,6 +34,7 @@ bool Rewind::init() {
         flights = nullptr; order = nullptr;
         return false;
     }
+    print.init(512, 64, LONG_, TALL);
     big.give(mem, REEL);
     if (void* more = linearAlloc(LINKS)) links.give(more, LINKS, 2048), links_ = more, most = LINKS;         // (or only the biggest clear)
     return true;
@@ -93,8 +94,8 @@ void Rewind::plan(const Pump& pump) {
     std::stable_sort(order, order + n, [&](u16 a, u16 b) { return flights[a].land < flights[b].land; });
 }
 
-void Rewind::swap() {
-    if (stage != WIND || !both()) return;
+void Rewind::pick(bool chain) {
+    if (stage != WIND || !both() || chain == (r != &big)) return;
     leave(); other = true;
     snd::play(SFX_LATCH, .8f, .9f);
 }
@@ -135,8 +136,8 @@ void Rewind::stamp(bool in) {
 void Rewind::show() {
     u8* g = pic.raw();
     const int at = std::clamp((int)std::floor(c), r->first(), r->last());
-    while (r->now() > at && r->back(g)) {}
-    while (r->now() < at && r->forth(g)) {}
+    while (r->now() > at && r->back(g)) ink(r->now());
+    while (r->now() < at && r->forth(g)) ink(r->now());
     const Reel::Tick& a = r->at(at);
     pic.ticks = (u32)at; pic.over = false;
     pic.score = a.score; pic.grains = a.grains; pic.level = a.level; pic.px = a.px; pic.py = a.py; pic.piece = a.piece; pic.held = a.held; pic.pieceLive = a.live;
@@ -146,6 +147,7 @@ void Rewind::show() {
 }
 
 float Rewind::slow() const {
+    if (real) return 1;                                                        // as it was played
     float v = 1, near = 1e9f;
     for (int i = 0; i < r->marks(); i++) {
         const float a = (float)r->mark(i).clear, z = (float)r->mark(i).done;
@@ -199,6 +201,8 @@ void Rewind::update(u32 down, float lean, Tank& tank, Pump& pump, bool floorClea
         pump.empty = false;
         plan(pump);
         r->load(pic.raw());
+        std::memset(inked, 0, sizeof inked); if (print.w) print.clear(), print.flush();
+        ink(r->last()); grab = false; ended = 0;
         c = (float)r->last();
         show();
         stamp(true);
@@ -218,20 +222,23 @@ void Rewind::update(u32 down, float lean, Tank& tank, Pump& pump, bool floorClea
     } else if (stage == WIND) {
         const bool stick = std::fabs(lean) > .2f;
         if (stick) want = STAND;
-        if (down & KEY_A) {
+        if (down & KEY_Y) real = !real, snd::play(SFX_FLICK, 1, real ? 1.3f : .8f);
+        if (down & KEY_A && !grab) {
             snd::play(SFX_FLICK);
             if (want) want = STAND; else want = c >= r->last() - 1 ? BACK : FORTH;
         }
-        const float pull = slow();
-        const float to = stick ? lean * (.35f + 1.4f * pull) : want == BACK ? -std::min(r->marks() > 1 ? 6.f : 3.4f, .5f + (c - r->first()) * .055f) * (.22f + .78f * pull) : want == FORTH ? pull : 0;
-        speed += (to - speed) * (std::fabs(to) < std::fabs(speed) ? .20f : .09f);
-        if (!stick && !want && std::fabs(speed) < .02f) speed = 0;
+        const float pull = slow(), far = goal - c;
+        const float to = grab ? std::clamp(far * .4f, -FAST, FAST) : stick ? lean * (.35f + 1.4f * pull) : want == BACK ? -std::min(std::clamp((r->last() - r->first()) / 45.f, 8.f, FAST), .8f + (c - r->first()) * .10f) : want == FORTH ? pull : 0;
+        speed += (to - speed) * (grab ? .7f : want == BACK ? .16f : std::fabs(to) < std::fabs(speed) ? .20f : .09f);
+        if (!grab && ran && std::fabs(speed) > 7) speed *= .8f;                // let go of in mid-throw
+        if (!stick && !want && !grab && std::fabs(speed) < .02f) speed = 0;
         c += speed;
         if (c <= r->first()) {
             c = (float)r->first(); speed = std::max(0.f, speed);
             if (want == BACK) { if (t > 26) want = FORTH; }                   // a breath, with the piece hanging there
         } else t = 0;
-        if (c >= r->last()) { c = (float)r->last(); speed = std::min(0.f, speed); if (want == FORTH) want = STAND; }
+        if (c >= r->last()) { c = (float)r->last(); speed = std::min(0.f, speed); if (want == FORTH) want = STAND, ended = 1; }
+        if (ended && (ended > 110 || want || grab || stick)) ended = 0; else if (ended) ended++;
     } else if (stage == SINK) {
         if (t == 1) stamp(true);
         speed += (1.2f - speed) * .1f;
@@ -245,7 +252,10 @@ void Rewind::update(u32 down, float lean, Tank& tank, Pump& pump, bool floorClea
             } else if (t > 70) stage = GONE, pump.empty = true;
         }
     } else return;
-    wheel += (c - before) * .10f + (stage == RISE ? -.10f * (1 - t / 46.f) : 0);
+    // As fast as hands can: the faster the time, the longer the gear.
+    const float went = c - before;
+    wheel += .11f * went / (1 + .55f * std::fabs(went)) + (stage == RISE ? -.10f * (1 - t / 46.f) : 0);
+    hot += (grab - hot) * .25f;
     if (stage == SINK) {                                                       // the picture stands still while it goes; only what flies goes on
         lie(pump, 400);
     } else if (stage == WIND) { show(); lie(pump, 100000); }
@@ -269,7 +279,7 @@ void Rewind::update(u32 down, float lean, Tank& tank, Pump& pump, bool floorClea
     if (stage == WIND && speed > 0) {
         for (int i = (int)std::floor(before) + 1; i <= (int)std::floor(c); i++) {
             const Reel::Tick& a = r->at(std::min(i, r->last()));
-            if (a.slam) snd::play(SFX_SLAM, .8f, .9f), tank.bump(1.6f);
+            if (a.slam && speed < 5) snd::play(SFX_SLAM, .8f, .9f), tank.bump(1.6f);
             if (a.clearT != 1) continue;
             float pitch = .9f;
             for (int m = 0; m < r->marks(); m++) if (r->mark(m).clear == i) pitch = .55f * std::exp2(std::min(m, 7) / 6.f), m ? snd::play(SFX_LATCH, .7f, 1 + m * .08f) : (void)0;
@@ -279,39 +289,94 @@ void Rewind::update(u32 down, float lean, Tank& tank, Pump& pump, bool floorClea
     if (stage == WIND && speed < 0 && before >= r->clear() && c < r->clear()) snd::play(SFX_HOLD, .8f, .7f);      // whole again
 }
 
-// Up is before, down is after, as the sand goes. A float sits where it is now; the stretch in the sand's own colour is the clear.
+// The run lies in a long glass on the wall as the sand itself: every column is the tank at one moment, seen from the side, so it can be seen growing, and going
+// down where it drained. It is painted as the wheel winds past it. A small wheel like the valve's rolls along the rail under it: that is now, and can be dragged.
+int Rewind::column(int tick) const { return (tick - r->first()) * (LONG_ - 1) / std::max(1, r->last() - r->first()); }
+void Rewind::ink(int tick) {
+    const int x = column(tick);
+    if (x < 0 || x >= LONG_ || inked[x] || !print.w) return;
+    inked[x] = true;
+    const Reel::Tick& a = r->at(tick);
+    const u8* g = pic.raw();
+    u16* px = print.data();
+    static u8 high[TALL]; if (!high[0]) for (int j = 0; j < TALL; j++) high[j] = (u8)(VISIBLE * std::pow((TALL - j - .5f) / TALL, 1.6f));      // the lower part of the tank, where the sand lies, gets most of the glass
+    for (int j = 0; j < TALL; j++) {
+        const int y = RIM + (a.upside ? high[j] : VISIBLE - 1 - high[j]);
+        int n[8] = {}, all = 0, going = 0;
+        for (int q = 1; q < W; q += 4) if (const u8 v = g[y * W + q]) n[v & COLOR]++, all++, going += (v & GOING) != 0;
+        int best = 1;
+        for (int c = 2; c < 6; c++) if (n[c] > n[best]) best = c;
+        u16 v = 0;
+        if (all >= 10 && n[best]) v = (going * 2 > all ? kCrust : kGrain)[best | (mix((u32)(x * 61 + j * 7)) & 3) << 3];
+        else if (a.live && (y - a.py) >= 0) for (int q = 0; q < 4 && !v; q++) if ((y - a.py) / CELL < 4 && a.piece.at((y - a.py) / CELL, q)) v = kGrain[a.piece.color];      // the piece on its way down
+        px[gfx::swizX[x] + gfx::swizY[1][j]] = v;
+    }
+    print.flush();
+}
+bool Rewind::over(int x, int y) const { return stage == WIND && x > LEFT - 14 && x < LEFT + LONG_ + 14 && y > TOP - 4 && y < TOP + TALL + 36; }
+// A finger on the glass or on its wheel: the time goes where it is. On a name: that one of the two.
+bool Rewind::touch(bool down, bool held, int x, int y) {
+    if (!held || stage != WIND) {
+        if (grab && stage == WIND) want = ran && c < r->last() - 1 ? FORTH : STAND;      // it goes on if it was going
+        grab = false;
+        return false;
+    }
+    if (down && both() && y < TOP - 4 && y > 8 && x > LEFT - 10) { pick(x < LEFT + LONG_ / 2); return true; }
+    if (down && over(x, y)) {
+        const float at = LEFT + column((int)c);
+        grab = true; ran = want != STAND; want = STAND;
+        off = y > TOP + TALL && std::fabs(x - at) < 16 ? at - x : 0;                     // taken by the wheel it does not jump
+        snd::play(SFX_FLICK, .8f, 1.2f);
+    }
+    if (!grab) return false;
+    goal = r->first() + std::clamp((x + off - LEFT) / (LONG_ - 1.f), 0.f, 1.f) * (r->last() - r->first());
+    return true;
+}
 void Rewind::line() const {
     if (let < .01f || !shows()) return;
-    constexpr float X = 296, TOP = 40, LOW = 172;
-    const float up = std::round((1 - let) * -200), span = (float)std::max(1, r->last() - r->first());
-    auto at = [&](float v) { return TOP + (LOW - TOP) * std::clamp((v - r->first()) / span, 0.f, 1.f) + up; };
-    const float now = std::round(at(c));
-    gfx::rect(X + 2, 0, 2, LOW + up + 4, 0x50342606);
-    gfx::rect(X - 1, 0, 2, LOW + up, 0xFFE4ECE8);
-    for (float y : {TOP + up, LOW + up}) gfx::rect(X - 5, y - 2, 10, 4, 0xFFF0FCFA), gfx::rect(X - 5, y + 1, 10, 1, 0xFFC8C8B0);
-    for (int m = 0; m < r->marks(); m++) {
-        const float a = std::round(at((float)r->mark(m).clear)), z = std::max(a + 4, std::round(at((float)r->mark(m).done + (r->marks() > 1 ? 4 : 20))));
-        gfx::rect(X - 1, a - 1, 6, z - a + 3, 0x50342606);
-        gfx::rect(X - 4, a - 1, 8, z - a + 2, 0xFF342606); gfx::rect(X - 3, a, 6, z - a, kInk[r->at(r->mark(m).clear).clearColor]); gfx::rect(X - 3, a, 2, z - a, 0x50FFFFFF);
+    const float up = std::round((1 - let) * (1 - let) * -150), y = TOP + up, low = y + TALL;
+    constexpr float X = LEFT;
+    for (float x : {X + 3, X + LONG_ - 5}) gfx::rect(x + 2, 0, 2, y, 0x40342606), gfx::rect(x, 0, 2, y, 0xFFE4ECE8);
+    gfx::rect(X + 2, y + 4, LONG_ + 2, TALL + 6, 0x40342606);
+    gfx::rect(X - 1, y, LONG_ + 2, TALL, 0xB0503418);
+    gfx::canvas(print, 0, 0, LONG_, TALL, X, y);
+    gfx::rect(X, y + 3, LONG_, 1, 0x40FFFFFF);
+    gfx::rect(X - 1, y, 1, TALL, 0x90FFFFFF); gfx::rect(X + LONG_, y, 1, TALL, 0x60FFFFFF);
+    gfx::rect(X - 3, y - 3, LONG_ + 6, 4, 0xFFF2FCFC); gfx::rect(X - 3, y + 1, LONG_ + 6, 1, 0xFFCECCB0);
+    gfx::rect(X - 3, low, LONG_ + 6, 5, 0xFFF2FCFC); gfx::rect(X - 3, low + 5, LONG_ + 6, 1, 0xFFCECCB0);
+    for (int q = 0; q < LONG_; q += 5) gfx::rect(X + q, low + 6, 2, 2, 0xFFE4ECE8);                      // the teeth it rolls on
+    for (int m = 0; m < r->marks(); m++) {                                                               // where something drained the rail has its colour
+        const float a = X + column(r->mark(m).clear), z = std::max(a + 3, X + column(r->mark(m).done));
+        gfx::rect(a, low + 1, z - a, 4, kInk[r->at(r->mark(m).clear).clearColor]);
     }
-    static const s8 wide[13] = {3, 5, 6, 7, 8, 8, 8, 8, 8, 7, 6, 5, 3};       // the float: red and white, on whole pixels
-    for (int r = 0; r < 13; r++) gfx::rect(X - wide[r] + 2, now - 6 + r + 2, wide[r] * 2.f, 1, 0x50342606);
-    for (int r = 0; r < 13; r++) gfx::rect(X - wide[r], now - 6 + r, wide[r] * 2.f, 1, r < 5 ? 0xFF4048F0 : r < 8 ? 0xFFF0FCFA : 0xFF2A2EC0);
-    gfx::rect(X - 5, now - 4, 3, 2, 0x90FFFFFF);
-    if (!both()) return;
-    // The line ends in a plate that says which of the two this is; L and R change it.
-    char s[24] = "BIGGEST";
-    if (r != &big) {                                                           // it counts along
-        int m = 0; while (m < r->marks() && c >= r->mark(m).clear) m++;
-        if (m) std::snprintf(s, sizeof s, "CHAIN %d", r->mark(m - 1).link); else std::strcpy(s, "CHAIN");
-    }
-    const Rect &l = kRects[SPR_BIG_L], &k = kRects[SPR_BIG_R];                 // white buttons, so the plate is dark
-    const float w = 138, tall = 24, x = 316 - w, y = LOW + up + 7;
-    gfx::rect(x + 2, y + 2, w, tall, 0x50342606);
-    gfx::rect(x, y, w, tall, 0xFFF0FCFA); gfx::rect(x + 2, y + 2, w - 4, tall - 4, 0xFF4A2E08);
-    gfx::rect(X - 1, y - 7, 2, 8, 0xFFE4ECE8);
-    gfx::text(FONT_TEXT, s, x + w / 2, y + 6, gfx::WHITE, .5f);
-    gfx::sprite(SPR_BIG_L, x + 5, std::round(y + (tall - l.h) / 2)); gfx::sprite(SPR_BIG_R, x + w - 5 - k.w, std::round(y + (tall - k.h) / 2));
+    // now
+    const float at = std::round(X + (c - r->first()) * (LONG_ - 1) / std::max(1, r->last() - r->first())), R = 10.5f * (1 + .2f * hot), wy = low + 8 + R, turn = (at - X) / 10.5f;
+    gfx::rect(at + 1, y + 1, 2, TALL - 1, 0x60342606); gfx::rect(at - 1, y - 4, 2, TALL + 5, gfx::WHITE);
+    auto ring = [&](float x, float cy, float in, float out, u32 c0) {
+        for (int k = 0; k < 20; k++) {
+            const float p = k * (float)M_PI / 10, q = p + (float)M_PI / 10, c1 = std::cos(p), s1 = std::sin(p), c2 = std::cos(q), s2 = std::sin(q);
+            gfx::tri(x + c1 * in, cy + s1 * in, x + c1 * out, cy + s1 * out, x + c2 * out, cy + s2 * out, c0);
+            if (in > 0) gfx::tri(x + c1 * in, cy + s1 * in, x + c2 * out, cy + s2 * out, x + c2 * in, cy + s2 * in, c0);
+        }
+    };
+    ring(at + 2, wy + 2, R - 2.6f, R + 1, 0x50342606);
+    auto spokes = [&](float thick, u32 c0) { for (int k = 0; k < 3; k++) { const float g = k * (float)M_PI / 3 - turn, dx = std::cos(g) * (R - 1), dy = std::sin(g) * (R - 1); gfx::line(at - dx, wy - dy, at + dx, wy + dy, thick, c0); } };
+    ring(at, wy, R - 1, R + 1, 0xFF1A1480); spokes(1.6f, 0xFF3A3AE0); ring(at, wy, R - 2.6f, R, 0xFF4A4AF4);
+    ring(at, wy, 0, 2.6f, 0xFFF2FCFC);
+    // Which of the two it is; L is the one on the left, R the one on the right.
+    char s[24] = "CHAIN";                                                      // how long it got; the tank counts along, this does not
+    if (links.have()) std::snprintf(s, sizeof s, "CHAIN %d", links.mark(links.marks() - 1).link);
+    const bool two = both();
+    const Rect &l = kRects[SPR_BIG_L], &k = kRects[SPR_BIG_R];
+    const float ty = y - 22, mid = ty + 6;
+    auto name = [&](const char* w, float x, float align, bool on) {
+        const float wide = gfx::width(FONT_TEXT, w);
+        gfx::label(FONT_TEXT, w, x, ty, on ? gfx::WHITE : 0xFFDCD6B8, align);
+        if (on && two) gfx::rect(x - wide * align, ty + 14, wide, 2, gfx::WHITE);
+    };
+    if (two || r != &big) name(s, X + (two ? 13 + l.w : 10), 0, r != &big);
+    if (two || r == &big) name(two ? "BIGGEST" : "BIGGEST CLEAR", two ? X + LONG_ - 14 - k.w : X + 10, two ? 1 : 0, r == &big);
+    if (two) gfx::sprite(SPR_BIG_L, X + 9, std::round(mid - l.h / 2.f)), gfx::sprite(SPR_BIG_R, X + LONG_ - 10 - k.w, std::round(mid - k.h / 2.f));
 }
 
 // It counts as the grains leave, and backwards as they return.

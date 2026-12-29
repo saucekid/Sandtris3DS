@@ -425,7 +425,7 @@ void step(u32 down, u32 held) {
         }
         if (tag.tapped() || (down & KEY_X && !way)) { tag.open(true); break; }
         if (touchPosition at; tag.finger(down & KEY_TOUCH, !way && held & KEY_TOUCH && test::touch(at), at.px, at.py)) down &= ~KEY_TOUCH;
-        if (touchPosition at; !way && test::touch(at) && below.finger(down & KEY_TOUCH, true, at.px, at.py)) down &= ~KEY_TOUCH;      // a poke, not a start
+        if (touchPosition at; !way && test::touch(at) && !(play.replaying() && (play.reel().dragged() || play.reel().over(at.px, at.py))) && below.finger(down & KEY_TOUCH, true, at.px, at.py)) down &= ~KEY_TOUCH;      // a poke, not a start
         if (down & (KEY_A | KEY_START | KEY_TOUCH)) {
             snd::play(SFX_YES);
             hall.knock(.02f);
@@ -707,7 +707,7 @@ void drawBottom() {
     // On the frame of the press the screen has changed but the water has not set off yet: that one belongs to the move, too.
     if (inHall(now) && (now == TITLE ? way > 0 : way < WAY)) {                                  // the water of the strip rises and brings the lanes up with it
         below.hung = &tag;
-        play.drawBottom();
+        below.draw();
         gfx::over();
         const float edge = 217 - 244 * part(4, 56), lane = std::max(0.f, edge + 23);
         gfx::shake(edge - 217);
@@ -737,11 +737,11 @@ void drawBottom() {
     } else if (now == DUEL) versus.drawBottom();
     else {
         below.hung = now == TITLE && !tag.near() ? &tag : nullptr;
-        play.drawBottom();
+        if (now == TITLE) below.draw(); else play.drawBottom();            // there the room only: whatever was played last is over
         if (now == TITLE && tag.near()) tag.draw(), gfx::over();
         if (now == TITLE && tag.isOpen()) { const updater::State u = updater::state(); if (!tag.page() && (u == updater::SAME || u == updater::FAILED)) bar("\1CHECK AGAIN", "\2BACK"); else if (!tag.page() && u == updater::NEWER && updater::canGet()) bar("\1DOWNLOAD", "\2BACK"); else if (tag.page() < 0 && updater::job() == updater::BROKE) bar("\1TRY AGAIN", "\2BACK"); else if (tag.page() >= 0) bar("\2BACK"); else if (const updater::Job j = updater::job(); j == updater::GOING || j == updater::CHECKING) bar("\2STOP"); else if (j == updater::GOT && tag.seen()) bar(updater::restarts() ? "\1RESTART" : "\1CLOSE"); else if (j == updater::IDLE) bar("\2BACK"); }
         else if (now == TITLE) { if (since > 20 || hall.settled() > .001f) bar("\1JUMP IN"); }
-        else if (play.replaying()) bar(!play.reel().winds() ? "" : play.reel().going() ? "\10REWIND  \1STOP" : "\10REWIND  \1PLAY", "\2BACK");
+        else if (play.replaying()) bar(!play.reel().winds() ? "" : play.reel().going() ? play.reel().atReal() ? "\1STOP  \4SLOW MOTION" : "\1STOP  \4REAL TIME" : play.reel().atReal() ? "\1PLAY  \4SLOW MOTION" : "\1PLAY  \4REAL TIME", "\2BACK");
         else if (play.mode == Play::PUZZLE) {}                                                      // (it has its own)
         else if (play.finished()) bar(play.canReplay() ? "\1AGAIN  \3REPLAY" : "\1AGAIN", "\2MENU");
     }

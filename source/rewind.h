@@ -27,10 +27,14 @@ public:
     bool over() const { return stage == GONE; }   // it has run out again; the results may come back
     void end(Tank& tank, Pump& pump);
     void draw(float x, float y) const;            // how much has gone, over the tank
-    void line() const;                            // and on the lower screen, on a line down the wall: where it is, and where the clear lies
-    bool cheers() const { return stage == WIND && want == FORTH && c > r->cleared() && c < r->cleared() + 60; }
+    void line() const;                            // and on the lower screen: the whole run in a glass, and where it is
+    bool cheers() const { return stage == WIND && ended > 0; }      // it has run to its end
     bool both() const { return big.have() && links.have(); }
-    void swap();                                  // to the other of the two: this one runs out, that one comes up
+    void pick(bool chain);                        // the other of the two: this one runs out, that one comes up
+    bool touch(bool down, bool held, int x, int y);      // true: the finger is busy here
+    bool over(int x, int y) const;                // is that on the glass or its wheel?
+    bool atReal() const { return real; }          // as fast as it was played, and not slower where it drains
+    bool dragged() const { return grab; }
     bool winds() const { return stage == WIND; }
     float night() const { return dark; }
     float wheel = 0;                              // how far the valve has been turned
@@ -51,7 +55,13 @@ private:
     int want = 0, t = 0, zero = 0, notch = 0;
     bool stamped = false;                         // the piece is among the grains
     float until = 1e9f;                           // what had not left by then stays
-    float let = 0;                                // how far the line has been let down
+    float let = 0;                                // how far the glass has been let down
+    static constexpr int LONG_ = 188, TALL = 44, LEFT = 119, TOP = 42;
+    static constexpr float FAST = 26;             // ticks a frame, at most, after a finger
+    gfx::Canvas print; bool inked[LONG_] = {};    // its picture, and which columns of it there are
+    int column(int tick) const;
+    void ink(int tick);
+    bool real = false, grab = false, ran = false; float goal = 0, off = 0, hot = 0; int ended = 0;
     float mid = 0, mids[sand::Reel::MARKS] = {};  // the height the clear was at, and each of a chain
     void plan(const Pump& pump);
     void show();                                  // the board at c

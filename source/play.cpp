@@ -193,7 +193,7 @@ void Play::start(u32 seed, Mode m) {
     }
 #endif
     if (again_.on()) again_.end(tank, below->pump);
-    below->mii[0].holding = Mii::NOTHING; below->turned = below->beside = 0;
+    below->mii[0].holding = Mii::NOTHING; below->turned = below->beside = below->works.slid = 0; below->byHand = false;
     again_.begin(b);
     sample.forget(); sample.clean(); tank.sample = nullptr; told = false;
     tank.reset();
@@ -271,19 +271,22 @@ void Play::rewind(u32 down, u32 held) {
     if (takings.full()) takings.up += ((away ? 0.f : 1.02f) - takings.up) * .09f;
     float lean = held & KEY_DRIGHT ? 1.f : held & KEY_DLEFT ? -1.f : 0;
     if (circlePosition p; !lean) { hidCircleRead(&p); if (std::abs(p.dx) > 40) lean = std::clamp(p.dx / 140.f, -1.f, 1.f); }
+    touchPosition at{}; const bool held_ = test::touch(at);
+    again_.touch(down & KEY_TOUCH, held_, at.px, at.py);
     again_.update(down, lean, tank, below->pump, takings.full() && !sample.showing() && below->pump.clear() && !below->pump.falling());
     if (again_.shows()) tank.sample = nullptr;
-    mii.holding = again_.leaving() || again_.cheers() ? Mii::NOTHING : Mii::TURN; mii.crank = below->turned = again_.wheel;
+    mii.holding = again_.leaving() || again_.cheers() ? Mii::NOTHING : Mii::TURN; below->turned = again_.wheel; below->byHand = true; below->nearer(!again_.leaving());
     // Over to the edge of the block, a small hop, and back again after. It watches its hands while it winds, and the tank when that runs.
-    const float there = again_.leaving() ? 0 : 1;
+    const float there = again_.leaving() || again_.cheers() ? 0 : 1;
     if ((there > .5f) == (below->beside < .02f || (there < .5f && below->beside > .98f))) mii.hop(1.1f);
     below->beside += std::clamp(there - below->beside, -.07f, .07f);
-    if (again_.pace() > .02f || !again_.shows()) mii.gaze(16, -20); else mii.gaze(-30, 14);
-    if (down & (KEY_L | KEY_R)) again_.swap();
+    const float round = 40 * below->beside;                             // (its body is turned to the wheel by then)
+    if (again_.cheers() || again_.dragged() || again_.pace() > .02f || !again_.shows()) mii.gaze(8 + round, -16); else mii.gaze(-6, 12);
+    if (down & (KEY_L | KEY_R)) again_.pick(down & KEY_L);
     mii.mood(again_.cheers() ? Mii::CHEER : Mii::LOOK);                 // that was the big one
     if (!again_.over()) return;
     again_.end(tank, below->pump);
-    mii.holding = Mii::NOTHING; mii.gaze(0, 0);
+    mii.holding = Mii::NOTHING; mii.gaze(0, 0); below->byHand = false; below->works.slid = 0; below->pump.bounds(113, 306);
     ended = 171; told = false;                                          // and it says once more how it went
 }
 
@@ -634,9 +637,9 @@ void Play::results() {
 }
 
 void Play::drawBottom() {
+    below->wall = again_.on() ? std::function<void()>([this] { again_.line(); }) : nullptr;
     below->draw();
     takings.draw();
-    if (again_.on()) again_.line();
     if (mode == FIRST) {                                              // asleep: only the button has a lamp over it
         const float n = .80f * (1 - lamps[1]);
         if (n > .01f) gfx::rect(0, 0, 320, 240, 0x1E1206 | (u32)(n * 255) << 24);

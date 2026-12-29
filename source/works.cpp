@@ -158,7 +158,11 @@ void Works::view(float t) const {
     tiles(shell, one, &blank, &room.tex, &ripple.tex, a, w, 1, 1, .05f);
 }
 
-V3 Works::stand(int k) const { return at(blocks[k], 165.5f, FEET); }
+V3 Works::stand(int k) const { return at(blocks[k], 165.5f, FEET) + V3{k ? 0 : -9.5f * slid, 0, 0}; }
+V3 Works::rim(float a, float out, float near_) {      // leaning as it is drawn in `all`
+    const float r = 12.4f + out, x = r * std::cos(a), y0 = r * std::sin(a), y = y0 * std::cos(.12f) + near_ * std::sin(.12f), z = y0 * std::sin(.12f) - near_ * std::cos(.12f);
+    return at(27, VALVE, PIPE) + V3{0, 0, -19} + V3{x * std::cos(.16f) + z * std::sin(.16f), y, z * std::cos(.16f) - x * std::sin(.16f)};
+}
 void Works::place(int n, float px0, float px1) { nblocks = n; blocks[0] = px0; blocks[1] = px1; }
 
 void Works::all(float valve, float clockAt, float shake, const C3D_Mtx* onto) const {

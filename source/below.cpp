@@ -18,6 +18,7 @@ bool Below::init(const MiiParts& p) {
 }
 void Below::cast(int k) {
     n = k;
+    beside = turned = works.slid = 0; byHand = false; wall = nullptr;      // (a game can be left in the middle of a replay)
     works.ready(0, false); works.ready(1, false);
     floats.hang(false, false);
     for (int j = 0; j < 2; j++) { floats.hold(j, -1); mii[j].holding = Mii::NOTHING; }
@@ -38,10 +39,33 @@ V3 Below::flight(int k, bool away) const {
     const float u = k / 46.f, x0 = SPOT[!away] + (away ? 14 : -14), x1 = SPOT[away], px = x0 + (x1 - x0) * u, py = 112 - 170 * u * (1 - u), z = 278;
     return {(px - 160) * z / 320, (100 - py) * z / 320, z};
 }
+// At the valve it stands in front of the pipes, turned to them. (Beside them, its hair was in the pipe and a foot in the air.)
+V3 Below::feet(int k) const { return works.stand(k) + (k ? V3{0, high, 0} : V3{-15.1f * beside, leap, -9 * beside}); }
+float Below::yaw(int k) const { return (k ? .30f : n == 2 ? -.30f : 0) + (k ? 0 : .9f * beside); }
+// Hand over hand. One pulls the rim up its near side while the other comes back down in front of it; for a moment both have hold of it.
+void Below::nearer(bool on) {
+    const float to = on ? 1 : 0;
+    if (std::fabs(works.slid - to) < .001f) return;
+    if (works.slid == 1 - to) snd::play(SFX_KNOCK, .5f, .6f, -.5f);
+    works.slid = std::clamp(works.slid + (on ? .05f : -.05f), 0.f, 1.f);
+    if (on && works.slid == 1) pump.bounds(103, 306);                    // the heap leans on it
+    if (!on && works.slid == 0) pump.bounds(113, 306);
+}
+void Below::reach() {
+    constexpr float LOW = -.35f, HIGH = 1.40f, HOLDS = .6f, ROUND_ = (HIGH - LOW) / HOLDS;
+    const float at = (wheel + turned) / ROUND_;
+    for (int k = 0; k < 2; k++) {
+        const float u = at + k * .5f - std::floor(at + k * .5f), v = std::max(0.f, (u - HOLDS) / (1 - HOLDS)), e = v * v * (3 - 2 * v), off = std::sin(v * (float)M_PI);
+        mii[0].grasp[k] = mii[0].toBody(Works::rim(u < HOLDS ? LOW + u * ROUND_ : HIGH + (LOW - HIGH) * e, 5 * off, 1 + 6 * off), feet(0), Works::SIZE, yaw(0));
+    }
+    mii[0].pull = at - std::floor(at);
+    mii[0].near_ = beside > .8f;
+}
 void Below::update(bool running) {
     t++;
     busy = running;
-    if (running) wheel += .12f;
+    if (running && !byHand) wheel += .12f;
+    if (mii[0].holding == Mii::TURN) reach();
     up += ((aside ? 1.f : 0.f) - up) * .05f;
     works.lifted = 190 * up * up;
     pump.step();
@@ -68,7 +92,7 @@ bool Below::finger(bool down, bool held, int x, int y) {
     if (!held || leap > 4) return false;
     bool hit = false;
     for (int k = 0; k < who(); k++) {
-        const float dx = x - SPOT[k], neck = 165.5f - 59 * mii[k].height(), hip = 165.5f - 26 * mii[k].height();
+        const float dx = x - SPOT[k] + (k ? 0 : 26 * beside), neck = 165.5f - 59 * mii[k].height(), hip = 165.5f - 26 * mii[k].height();
         const bool head = y < neck, on = y > neck - 54 && y < 172 && std::fabs(dx) < (head ? 27 : 22);
         if (down && on) {
             hit = true;
@@ -127,21 +151,22 @@ void Below::draw() {
     pump.step();
     works.step();
     works.view(t / 60.f);
-    const V3 feet[2] = {works.stand(0) + V3{-19.5f * beside, leap, 0}, works.stand(1) + V3{0, high, 0}};
-    static constexpr float yaw[2] = {-.30f, .30f};
+    const V3 feet[2] = {this->feet(0), this->feet(1)};
+    const float yaw[2] = {this->yaw(0), this->yaw(1)};
     Works::shading(true);
     pump.heap(&Works::shadow());
-    for (int k = 0; k < who(); k++) mii[k].draw(works.stand(k) + V3{k ? 0 : -19.5f * beside, k ? high : leap, 0}, Works::SIZE, k ? .30f : n == 2 ? -.30f : 0, &Works::shadow());
+    for (int k = 0; k < who(); k++) mii[k].draw(feet[k], Works::SIZE, yaw[k], &Works::shadow());
     for (const auto& f : fly) if (f.t) pail.tumble(f.c, flight(f.t, f.away), (f.away ? -1 : 1) * f.t * .19f, 1.15f, &Works::shadow());
     if (n == 2) floats.draw(mii, feet, yaw, &Works::shadow()), hooks.draw(pail, &Works::shadow());
     Works::shading(false);
     works.draw(wheel + turned, needle, busy ? std::sin(t * 1.9f) : 0);
-    for (int k = 0; k < who(); k++) mii[k].draw(works.stand(k) + V3{k ? 0 : -19.5f * beside, k ? high : leap, 0}, Works::SIZE, k ? .30f : n == 2 ? -.30f : 0);
+    for (int k = 0; k < who(); k++) mii[k].draw(feet[k], Works::SIZE, yaw[k]);
     for (const auto& f : fly) if (f.t) pail.tumble(f.c, flight(f.t, f.away), (f.away ? -1 : 1) * f.t * .19f, 1.15f);
     if (n == 2) floats.draw(mii, feet, yaw, nullptr), hooks.draw(pail, nullptr);
     pump.heap(nullptr);
     if (guest) guest->bottom();
     scene::end();
+    if (wall) gfx::over(), wall();
     if (hung) hung->draw();                                                // behind the sand that falls
     gfx::over();
     if (guest) guest->flat();
