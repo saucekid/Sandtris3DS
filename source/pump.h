@@ -13,6 +13,7 @@ public:
     void reset();
     void bounds(int l, int r) { left = l; right = r; }   // the piles stay between these: the blocks stand there
     void drop(int x, u8 color, float speed);       // a grain comes through the grate at column x of the tank
+    void rise(int x, u8 color);                    // and one goes the whole way back up through it
     void spill(float x, float y, float vx, u8 color);      // one from somewhere in the room
     void step();
     void build();                                  // this frame's heap
@@ -45,7 +46,7 @@ public:
     float ghostAt = 0, ghostV = 0, ghostWas = 0, ghostU = 0;        // the moment and the pace now, and as drawn
 private:
     static constexpr int MAX = 7000, FLOOR = 226, FULL = 118;
-    struct Grain { s16 x, y, vx, vy; u8 c; } g[MAX];      // 1/16 pixels
+    struct Grain { s16 x, y, vx, vy; u8 c; bool up = false; } g[MAX];      // 1/16 pixels
     int n = 0, left = 2, right = 317;
     s16 top[320];
     u8 pile[240][320];

@@ -734,6 +734,16 @@ def sfx_tick(i):                                          # an old wall clock as
     return hall(mix((0, 1, struck(.09, f, WOOD, 1910 + i, .014, .85)), (.012, .7, struck(.12, f * 2.9, GLAZE, 1912 + i, .010, .9)), (.004, .6, soft(thump(210, 120, .08, .01, .025), 2))), .13)[:int(.4 * SR)]
 
 
+def sfx_rewind(i):                                       # sand falls, blocks land, a clock ticks: all of it from the end to the beginning
+    s = 1.75
+    u = T(s) / s
+    fall = grit(s, 1941, 26000, 500, 6200) * (.25 + .75 * np.sin(np.pi * u) ** .7)
+    lands = [(.10 + .30 * k, .9 - .08 * k, mix((0, 1, soft(thump(190 - 12 * k, 70, .26, .02, .10), 3)), (0, .5, struck(.22, 430 + 50 * k, WOOD, 1942 + k, .05, .9)))) for k in range(5)]
+    ticks = [(.05 + .15 * k, .35, struck(.10, (690, 560)[k & 1], WOOD, 1950 + k, .02, .85)) for k in range(11)]
+    x = mix((0, .55, fall), *lands, *ticks)
+    return hall(x[::-1], .10)[:int(1.95 * SR)]
+
+
 def sfx_sproing(i):                                       # the mainspring lets go of everything at once
     s = 1.3
     t = T(s)
@@ -759,7 +769,7 @@ SFX = {'move': (-14, 5), 'turn': (-11, 4), 'land': (-8, 5), 'slam': (-3, 4), 'ho
        'gulp': (-6, 2), 'hack': (-3, 2), 'pop': (-8, 3), 'clank': (-6, 3), 'burst': (-2, 1), 'strain': (-8, 2), 'press': (-6, 1), 'squirt': (-8, 2), 'latch': (-6, 1),
        'slurp': (-9, 2), 'drip': (-11, 3), 'pump': (-8, 2), 'slap': (-3, 1), 'squeak': (-13, 2), 'rattle': (-8, 2), 'box': (-3, 1), 'toss': (-10, 1), 'tumble': (-5, 1),
        'valve': (-6, 1), 'heave': (-4, 2), 'ebb': (-5, 1), 'vacuum': (-10, 1), 'shower': (-13, 1), 'sip': (-14, 1), 'leak': (-10, 1), 'gush': (-9, 1), 'bare': (-3, 1), 'creak': (-7, 1), 'bore': (-8, 2), 'roll': (-12, 1), 'dip': (-6, 1), 'peel': (-4, 1), 'flake': (-8, 1),
-       'frost': (-10, 1), 'shatter': (-2, 1), 'tick': (-7, 2), 'sproing': (-4, 1), 'breath': (-13, 1), 'clap': (-13, 4)}
+       'frost': (-10, 1), 'shatter': (-2, 1), 'tick': (-7, 2), 'sproing': (-4, 1), 'breath': (-13, 1), 'clap': (-13, 4), 'rewind': (-6, 1)}
 
 
 def loud(x):

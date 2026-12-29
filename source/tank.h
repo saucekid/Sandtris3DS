@@ -17,6 +17,7 @@ public:
     const Sample* sample = nullptr;               // stands in the tank after a game
     void stir() { seen = ~0u; }                   // something in it moved that the board knows nothing of
     float part = 0;                               // of the way to the next tick, when time goes slowly
+    u8 dulls = 0; float dull = 0;                 // a bit for each colour that is no use now, and how far that shows
     int sunk = 0;                                 // the board is drawn so many rows lower, or higher if it is less than 0: it runs out or comes in, and the board itself knows nothing of it
     static constexpr int VISIBLE_ROWS = sand::VISIBLE;
     bool init();
@@ -63,6 +64,8 @@ public:
     struct Taken { s16 x, y; u8 c; };
     int take(int x0, int x1, int y0, int y1, int most, Taken* out);
     bool frozen(int c, int r) const { for (const Word& w : words) if (w.t && r >= w.y && r < w.y + w.h && c >= w.x && c < w.x + w.w) { const u8 v = w.cell[r - w.y][c - w.x]; if (v != 255 && v >= 2 + 24) return true; } return false; }      // a letter stands there, and it is ice
+    int missing(int x0, int x1, int most, Taken* out);                              // where some of what was taken belongs
+    void untake(int x0, int x1);                                                  // and there it is again, as if nobody had taken any
     void tint(int x0, int x1, int color, int y0 = 0, int y1 = 999);
     void bump(float v) { vjolt += v; }
     void spray(float x, float y, int color, int n, float hard);                 // grains that jump up and to the sides
@@ -95,7 +98,7 @@ private:
     struct { float x, y, vx, vy; u8 c, life; } dust[DUST] = {};
     static constexpr int ROWS = 68, FALLS = 3000;
     static constexpr u8 NOBODY = 255;
-    struct Word { u8 cell[ROWS][sand::W], look[ROWS + 4][sand::W + 3], hole[ROWS]; s16 x, y, w, h, t, life; bool eaten; int room, poured; u8 color, px; How how; } words[WORDS] = {};      // x, y: its top left
+    struct Word { u8 cell[ROWS][sand::W], look[ROWS + 4][sand::W + 3], hole[ROWS], had[ROWS][sand::W]; s16 x, y, w, h, t, life; bool eaten; int room, poured; u8 color, px; How how; } words[WORDS] = {};      // x, y: its top left
     struct Fall { s16 y, vy; u8 x, row, w, v; } falls[FALLS];         // on its way into word w; 1/16 pixels
     int nfall = 0;
     struct Shot { float x, y, vx, vy; s16 wait; u8 r, c, v; } shots[420];       // on its way into the sign
@@ -136,5 +139,6 @@ private:
     bool still = false;
     sand::Rng rng;
 };
+void strike(u8 colors, float how);             // pieces in these colours are drawn grey and struck out from here on; 0: none
 void drawPiece(const sand::Piece& p, float cx, float cy, float scale);           // centred
 extern const u32 kInk[6];                         // white, the four sands, bleached: as drawing colours

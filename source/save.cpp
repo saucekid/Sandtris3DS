@@ -57,6 +57,8 @@ void loadSave() {
     if (const int n = test::value("newly", 0)) for (int b = 0; b < club::BADGES; b++) if (b >= n - 1 && b < n + 1) save.club.set(b);
     for (int p = 0; p < 3; p++) { char k[4] = {'d', 'o', (char)('0' + p), 0}; if (const int w = test::value(k, 0)) { save.club.done[p] = save.club.goal(p) * w / 100; if (w > 99) save.club.paid |= 1 << p; } }
     if (const int n = test::value("found", 0)) save.club.badges |= (u32)n << club::OLD, save.locker.found = (u8)n;
+    for (const auto& [name, row] : {std::pair{"along", (int)locker::ALONG}, {"line", (int)locker::LINES}}) if (const int n = test::value(name, 0)) save.locker.get(locker::FIRST[row] + n), save.locker.on(row) = (s8)(locker::FIRST[row] + n);
+    if (const int n = test::value("hat", 0)) save.locker.get(locker::FIRST[locker::HATS] + n), save.locker.on(locker::HATS) = (s8)(locker::FIRST[locker::HATS] + n), save.locker.on(locker::HEAD) = -1, save.locker.odd = 0;
     if (const int n = test::value("odd", 0)) save.club.badges |= 1u << (club::OLD + n - 1), save.locker.found |= (u8)(1 << (n - 1)), save.locker.odd = 0, save.locker.put(n - 1);
     if (const int n = test::value("holes", 0)) save.club.holes = n;
 #endif

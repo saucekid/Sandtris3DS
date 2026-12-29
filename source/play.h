@@ -17,7 +17,7 @@
 // Sounds for what a board just did. A rival's are quieter, and come from their side.
 void cue(const sand::Board& b, bool rival);
 // The music follows a board: how high the sand is, what was just drained, what hangs overhead, how long is left.
-void score(const sand::Board& b, int ticksLeft = -1);
+void score(const sand::Board& b, int ticksLeft = -1, float pace = 1);
 // The lane ropes a tank hangs between, in the colours from the kiosk, over the red and white ones in the picture.
 namespace ropes {
 bool init();
@@ -94,7 +94,7 @@ private:
     void host(); void meet(); void part();
     int took = 0;                                 // frames the fight has lasted
     float deep = 1;                               // how far down the shaft behind the sand is
-    float hurried = 0; bool fast = false;         // X while something mends: three times as fast, up to the results; and the strip that says so
+    bool fast = false;                            // a press while something mends: three times as fast, up to the results
     void step(u32 down, u32 held);
     bool mending() const;
     float prompt = 0;                             // the strip with the last move, on its way up

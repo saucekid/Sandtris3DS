@@ -14,7 +14,7 @@
 
 namespace {
 using namespace locker;
-constexpr int ICON[ROWS] = {5, 8, 15, 32, 38, 58, 62, 76, 86, 94}, SHELF[ROWS] = {VIEWS, HEAD, HATS, EYES, SUITS, ALONG, MOVES, SHOUTS, TOWELS, LINES};      // from the top
+constexpr int ICON[ROWS] = {5, 8, 15, 32, 38, 58, 67, 82, 92, 100}, SHELF[ROWS] = {VIEWS, HEAD, HATS, EYES, SUITS, ALONG, MOVES, SHOUTS, TOWELS, LINES};      // from the top
 constexpr int place(int r) { int k = 0; while (SHELF[k] != r) k++; return k; }
 constexpr float DEEP = 140, BASE = 194, CELLW = 60, ROWH = 71, TOP = 3, LEFT = 44;
 constexpr int POUR = 76, OPENS = 80, DONE = 132;
@@ -197,7 +197,7 @@ void Kiosk::dress(Mii& you, bool trying) const {
     auto worn = [&](int r) { const int i = trying && row == r ? item() : on[r]; return i < 0 ? -1 : i - FIRST[r]; };
     const bool hat = trying && row == HEAD ? false : worn(HATS) >= 0;
     const int odd = trying && (row == HEAD || row == HATS) ? 0 : save.locker.odd;
-    you.wear(odd > 0 ? Mii::CAPS + wardrobe::HATS + odd - 1 : hat ? Mii::CAPS + worn(HATS) : worn(HEAD), worn(EYES), worn(SUITS), worn(ALONG), worn(TOWELS));
+    you.wear(odd > 0 ? Mii::CAPS + wardrobe::HATS + odd - 1 : hat ? Mii::CAPS + hatOf(worn(HATS)) : worn(HEAD), worn(EYES), worn(SUITS), worn(ALONG), worn(TOWELS));
 }
 
 // One colour of your sand. What the chosen thing costs stands off the top; what is missing is drawn as an empty outline.
@@ -247,10 +247,10 @@ void Kiosk::shown_(int i, int in, int leave) const {
     if (i >= FIRST[HATS]) return;
     if (i >= FIRST[LINES]) {                                                                // the ropes beside the tank: let down link by link, and pulled up again
         if (leave > 30) return;
-        const Rect* b = &shop::BEAD[(i - FIRST[LINES]) * 2];
+        const Rect* b = &shop::BEAD[(i - FIRST[LINES]) * 4];
         for (int k = 0; k < 2; k++) for (int q = 0; q < 25; q++) {
             const float w = std::clamp((in - q * .8f) / 14, 0.f, 1.f), y = -10 + q * 9.f - (1 - w * (2 - w)) * 250 - away * 250;
-            if (y > -12) put(b[q / 3 % 2], (k ? 376.f : 252.f) + std::round((4 + 6 * std::exp(-in * .04f)) * std::sin(t * .03f + q * .16f + k * 2) * q / 25), y);
+            if (y > -12) put(b[q / 3 % shop::HUES[i - FIRST[LINES]]], (k ? 376.f : 252.f) + std::round((4 + 6 * std::exp(-in * .04f)) * std::sin(t * .03f + q * .16f + k * 2) * q / 25), y);
         }
     } else if (i >= FIRST[TOWELS]) {                                                         // the line runs, and brings the next towel along
         if (leave > 24) return;
@@ -442,8 +442,8 @@ void Kiosk::drawBottom() const {
     char s[16];
     if (have[i]) { if (row == MOVES) gfx::label(FONT_NUMBER, "SET", 116, 222, gfx::WHITE, 0, .93f); }
     else if (!k.a) {
-        char how[40]; std::snprintf(how, sizeof how, "%s", club::howTo(i));
-        for (int b = club::TENTANKS; b < club::BADGES; b++) if (int at, of; club::prizeOf(b) == i) club::toward(b, known(), 0, at, of), std::snprintf(how, sizeof how, "%s: %d OF %d", club::howTo(i), at, of);
+        char how[48], what[40]; club::fill(what, sizeof what, club::howTo(i), club::askedOf(i)); std::snprintf(how, sizeof how, "%s", what);
+        for (int b = club::TENTANKS; b < club::BADGES; b++) if (int at, of; club::prizeOf(b) == i) { club::toward(b, known(), 0, at, of); if (of) std::snprintf(how, sizeof how, "%s: %d OF %d", what, at, of); }
         gfx::label(FONT_NUMBER, how, 14, 222, gfx::WHITE, 0, std::min(.93f, 204 / gfx::width(FONT_NUMBER, how)));
     }
     else for (int q = 0; q < (k.b ? 2 : 1); q++) {

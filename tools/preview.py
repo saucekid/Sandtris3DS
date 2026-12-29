@@ -144,7 +144,7 @@ def rope(im, x0, y0, x1, y1, r=4, step=9, phase=0, drop=(4, 5), quiet=False):
     if quiet:                                                # round the tank they step back: the sand comes first
         c = np.where((((i + phase) // 3) % 4 == 1)[..., None], (.60, .20, .22), (.50, .68, .70))
         if TANKROPE:
-            c = np.where(((i // 3) % 2 == 1)[..., None], np.array(TANKROPE[0]), np.array(TANKROPE[1])) / 255 * .80
+            c = np.array(TANKROPE)[(i // 3 + 1).astype(int) % len(TANKROPE)] / 255 * .80
     t = side / r
     light = np.where(t > .5, .62, np.where(t > .05, .84, 1.0)) - .1 * (fr > .72)      # three tones, like everything else here
     spec = (abs(t + .42) < .2) & (abs(fr - .42) < .2)

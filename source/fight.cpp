@@ -125,6 +125,7 @@ void Fight::update(const Boss& q, const Board& b, bool gone) {
         fresh = false;
         for (Bit& g : bit) if (g.life) {
             g.life--;
+            if (g.home == 2) { const float u = g.life / (float)BACKFALL; g.x = g.tx + (g.vx - g.tx) * u; g.y = g.ty + (g.vy - g.ty) * u * u; continue; }
             if (g.home && kind == HOSE) {                                 // sucked up: slow to come loose, then faster and faster, and round as it goes in
                 const float dx = mouthX + (rnd((int)(&g - bit)) - .5f) * 30 - g.x, dy = mouthY_ + 2 - g.y, d = std::max(1.f, std::hypot(dx, dy)), k = .10f + 9 / (d + 9), turn_ = (&g - bit) & 1 ? .16f : -.16f;
                 g.vx = g.vx * .90f + dx / d * k - dy / d * turn_; g.vy = g.vy * .92f + dy / d * k + dx / d * turn_ * .3f;
@@ -144,17 +145,18 @@ void Fight::update(const Boss& q, const Board& b, bool gone) {
                     else { g.y -= g.vy; g.vx = g.vy = 0; if (g.life > 5) g.life = 5; }
                 }
             }
-            if (kind == LANE && !g.home && (g.x < TX + 1 || g.x > TX + W - 3)) { g.x = std::clamp(g.x, TX + 1.f, TX + W - 3.f); g.vx *= -.35f; }      // off the glass, and down it
+            if ((kind == LANE || (kind == CLOCK && stage == INTRO)) && !g.home && (g.x < TX + 1 || g.x > TX + W - 3)) { g.x = std::clamp(g.x, TX + 1.f, TX + W - 3.f); g.vx *= -.35f; }      // off the glass, and down it
             if (kind == LANE && stage == INTRO && !g.home && g.y > TY + VISIBLE + 2 && g.c && g.c < 5) below->pump.drop((int)g.x - TX, g.c, 1.6f), below->pump.drop((int)g.x - TX + 3, g.c, 1.2f);      // the sand of its name comes down into the box
+            if (kind == CLOCK && stage == INTRO && !g.home && g.y > TY + VISIBLE + 2 && g.c && g.c < 5) below->pump.drop((int)g.x - TX, g.c, 1.4f), tank->grate.push((int)g.x - TX, .03f);      // through the grate, and up again when time turns
             if (!g.home && (g.y > TY + VISIBLE + 2 || g.y < -300 || g.x < TX || g.x > TX + W - 2)) g.life = 0;
         }
-        if (stage == INTRO && s >= 380) { stage = FIGHT; s = 0; break; }
+        if (stage == INTRO && s >= (kind == CLOCK ? 330 : 380)) { stage = FIGHT; s = 0; break; }
         if (stage == WIN) sign(q, b);
     }
     Mii& m = below->mii[0];
     if (cheer) cheer--;
     if (!over) {
-        m.mood(cheer ? Mii::CHEER : q.phase == Boss::WARN || q.phase == Boss::ACT ? Mii::BRACE : Mii::LOOK);
+        m.mood(cheer ? Mii::CHEER : q.phase == Boss::WARN || q.phase == Boss::ACT || (stage == INTRO && kind == CLOCK && turning) ? Mii::BRACE : Mii::LOOK);
         if (!cheer) m.watch(30, -36);                                     // it is the only one who can see all of it
     }
 }
@@ -853,9 +855,10 @@ void Fight::coil(const Boss& q) {
         hang = q.phase == Boss::WARN && !q.blow ? .8f : 0;
         if (q.phase == Boss::WARN && !q.blow && q.t % 34 == 0) { knock.v += .06f; snd::play(SFX_PUMP, .9f, .9f + q.t * .0025f); }
         if (grip && (q.t == 29 || q.heave == 2 || q.heave == 42)) snd::play(SFX_SQUEAK, 1, .9f + .3f * rnd(q.t), .3f);
-        if (grip) full += .10f - .22f * q.drains - (q.gasp > 40 ? .15f : 0);
+        if (grip) full += .10f - (q.gasp > 40 ? .20f : 0);
         if (q.blow) {                                                     // its end comes up under the grate, below the heap, and it blows itself up there
             if (q.phase == Boss::WARN && q.t > 40 && q.t % 9 == 0) { tank->grate.push(q.blobX - 7, .08f); tank->grate.push(q.blobX + 7, .08f); if (q.t % 27 == 0) snd::play(SFX_SLAP, .5f, .7f + .1f * rnd(q.t)); }
+            if (q.phase == Boss::ACT && q.pokes() && q.pokeT < Boss::TELL && q.pokeT % 5 == 1) { tank->grate.push(q.blobX - 7, .09f); tank->grate.push(q.blobX + 7, .09f); if (q.pokeT == 6) snd::play(SFX_SLAP, .5f, .9f + .2f * rnd(q.t)); }
             if (q.pumped) { snd::play(SFX_PUMP, 1.1f, .8f + q.blobH * .009f); knock.v += .06f; swallow = 0; tank->bump(-.8f); }
             if (q.squeezed) {
                 snd::play(SFX_SQUEAK, 1.1f, 1.25f - q.blobH * .008f); snd::play(SFX_POP, .8f, .6f);
@@ -866,8 +869,6 @@ void Fight::coil(const Boss& q) {
         }
         if (swallow < 1.3f) swallow += .055f;
         if (q.eased) {
-            char w[8] = "1 MORE"; w[0] = (char)('0' + q.need() - q.drains);
-            tank->say(w, NARROW / 2 + 4, 40, 1, Tank::QUICK, 20, 90);
             snd::play(SFX_SQUEAK, 1, 1.2f);
             knock.v -= .10f;
         }
@@ -918,7 +919,7 @@ void Fight::coil(const Boss& q) {
     const V3 u[7] = {room(290, -60 + r, 268), room(276, -8 + r, 264), room(246 + j, 42 + r, 256), room(222 + j, 92 + r, 250), room(190 + j, 124 + r, 248), room(158 + j, 118 + r, 248), room(138 + j, 96 + r, 248)};
     const float bx = 100 + q.blobX, push_ = under ? 5 * std::sin(q.t * .7f) * (q.phase == Boss::WARN ? smooth(40, 60, q.t) : 0) : 0;
     const V3 v[7] = {room(332, 214, 262), room(300 + j, 172, 258), room(250 + j, 142, 256), room(mixf(bx, 215, .55f), 112, 256), room(mixf(bx, 200, .1f) + j, 74, 260), room(bx + j * .4f, 34, 272), room(bx, -8 + push_ + 60 * (1 - away.x), 284)};
-    blobHigh += (q.blobH - blobHigh) * .35f; atBlob = (float)q.blobX;
+    blobHigh += (q.blobH - blobHigh) * .35f; atBlob += (q.blobX - atBlob) * (q.blobH ? .6f : .22f);
     blobW_ += ((q.blobH ? Boss::blobW(q.blobH) - 1 : 0) - blobW_) * .3f;
     beneath.go(under, .02f, .84f);
     V3 at[7];
@@ -1267,7 +1268,7 @@ u16 Fight::rubber(const Boss& q, int x, int y) const {
 void Fight::things(const Boss& q, const std::function<void(int, int, u16)>& dot) const {
     if (kind == ROLLER) return marks(q, dot);
     if (kind == CHILL) return frozen(q, dot);
-    if (kind == CLOCK) return;
+    if (kind == CLOCK) return studs(q, dot);
     if (kind == PIPES) {                                                  // loose grains that go ahead of the rest
         for (const Fizz& f : fizz) if (f.life) { const int x = (int)f.x - TX, y = (int)f.y - TY; if (x >= 0 && x < W && y >= 0 && y < sand::VISIBLE) dot(x, y, kGrain[f.c | (f.whole + (int)(f.sway * 3)) % 3 << 3]); }
         const int stay = q.hits ? 560 - 120 * q.hits : 9999, open_ = (q.t - 160) % stay;
@@ -1414,7 +1415,7 @@ void Fight::pipes(const Boss& q, const Board& b) {
                 }
             }
             if (mine && q.phase == Boss::ACT) y = 203, on = q.t > 14;
-            const bool stopped = pain < 96 && (k == q.pipe || hits == 3);
+            const bool stopped = pain < 96 && (k == q.pipe || hits == HITS);
             if (stopped) {                                                // stopped up: it heaves three times, then the pressure goes back the way it came
                 const float heave = pulse(pain, 10, 7) + pulse(pain, 26, 7) + pulse(pain, 42, 8);
                 y = (mine || k == q.pipe ? 197 : 206) - 8 * heave + 1.4f * std::sin(pain * 2.3f) * (1 - smooth(44, 56, pain)) + 100 * smooth(62, 96, pain); fat = pain < 50 ? .9f + .7f * heave : .5f; on = 0;

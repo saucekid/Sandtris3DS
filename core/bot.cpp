@@ -103,8 +103,8 @@ s32 Bot::rate(Piece p, int x) const {
                 else buried += patch[g].x1 - patch[g].x0;
             }
         }
-    int wide = x1 - x0 + 1, gain = wide - reachOf[p.color];
-    if (wide > edge) v += 900;
+    int wide = x1 - x0 + 1, gain = p.color == shun ? 0 : wide - reachOf[p.color];
+    if (wide > edge) v += p.color == shun ? -900 : 900;
     v += wide * 6 + (gain > 0 ? gain * (skill == 2 ? 14 : 9) : 0);
     v -= buried / (skill == 2 ? 2 : 3) + air / 4;
     v += peak * (skill == 2 ? 2 : 1);

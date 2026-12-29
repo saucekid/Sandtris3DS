@@ -91,6 +91,7 @@ void Board::start(u32 seed, bool vs, int startLevel) {
     shapeN = colorN = 0;
     fallAcc = lockT = das = dir = chainT = dryT = 0;
     over = holdUsed = changed = thin = false;
+    keeps = false; nagain = atAgain = 0;
     held = Piece{}; piece = Piece{};
     for (auto& n : next) n = deal();
     pieceLive = false;
@@ -178,7 +179,12 @@ void Board::advance() {
     Piece p = next[0];
     next[0] = next[1];
     next[1] = next[2];
-    next[2] = deal();
+    if (atAgain < nagain) next[2] = again[atAgain++];
+    else {
+        next[2] = deal();
+        if (!keeps) nagain = atAgain = 0;
+        else if (nagain < 16) again[nagain++] = next[2], atAgain = nagain;
+    }
     holdUsed = false;
     spawn(p);
 }

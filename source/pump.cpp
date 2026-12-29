@@ -141,6 +141,16 @@ bool Pump::atBin(Grain& q) {
     intoBin(std::clamp(x, 0, BINW - 1), q.c);
     return true;
 }
+// A fall, played backwards: off the heap, or the bare floor, slowly at first, and faster and faster up between the flaps.
+void Pump::rise(int x, u8 color) {
+    if (n >= MAX) return;
+    x = std::clamp(100 + x / 20 * 20 + 10 + (x % 20 - 10) * 6 / 10, left, right);
+    const int from = std::clamp(x + (int)rng.below(31) + (int)rng.below(31) - 30, left, right), y = std::min<int>(top[from], FLOOR) - 1;
+    if (top[from] < FLOOR) color = pile[top[from]][from], lift(from); else color = (u8)(color | (rng.below(2) + 1) << 3);
+    g[n] = {(s16)(from * 16), (s16)(y * 16), (s16)((x - from) * 64 / 44), 0, color};
+    g[n++].up = true;
+}
+
 void Pump::step() {
     grate.step();
     u16* a = air.data();
@@ -158,6 +168,11 @@ void Pump::step() {
     int m = 0;
     for (int i = 0; i < n; i++) {
         Grain q = g[i];
+        if (q.up) {
+            q.vy -= 3; q.y += q.vy; q.x = (s16)std::clamp(q.x + q.vx / 4, left * 16, right * 16);
+            if (q.y > 5 * 16) g[m++] = q;
+            continue;
+        }
         q.vy += 4;
         q.x = (s16)std::clamp(q.x + q.vx / 4, left * 16, right * 16);
         q.y += q.vy;

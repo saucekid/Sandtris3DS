@@ -379,7 +379,7 @@ void Versus::update(u32 down, u32 held, bool away) {
 
 void Versus::leave() { if (door || (s.phase == Phase::Lobby && !after)) storeSave(); if (door) door = 0; else if (!showing) bank(s.mine), settle(); showing = false; s.leave(); for (Mii& m : below->mii) m.act(-1); }
 const char* Versus::reason() const {
-    return s.why == Why::Left ? "THEY LEFT THE POOL." : s.why == Why::Version ? "DIFFERENT VERSIONS. UPDATE BOTH GAMES." : s.why == Why::Garbage ? "THE CONNECTION WAS GARBLED." : "THE CONNECTION WAS LOST.";
+    return s.why == Why::Left ? "THEY LEFT THE POOL." : s.why == Why::Version ? "DIFFERENT VERSIONS. UPDATE BOTH GAMES." : s.why == Why::Garbage ? "THE CONNECTION HAD ERRORS." : "THE CONNECTION WAS LOST.";
 }
 
 void Versus::drawTop(int eye) {

@@ -104,7 +104,8 @@ private:
     void drawAir() const;
     float mouthX = 160, mouthY_ = 0;                         // of the brush, on the top screen
     u8 dye = 1;
-    struct Bit { float x, y, vx, vy, tx, ty; u8 c, home; s16 life; } bit[BITS] = {};
+    struct Bit { float x, y, vx, vy, tx, ty; u8 c, home; s16 life; } bit[BITS] = {};      // home 2: a fall played backwards, from (vx, vy) up to (tx, ty)
+    static constexpr int BACKFALL = 26;
     int nextBit = 0;
     // Water in the tank, drop by drop, in grains of the board: it falls, breaks on what it hits, runs downhill and soaks away.
     struct Stream { float x = 160, head = 0, tail = 0; int wait = 0; } run_[5];      // what the showers let down, on its way out of the grate
@@ -166,8 +167,22 @@ private:
     int nextShard = 0;
     float tank_x(int at) const;
 public:
-    void frosting() const { if (kind == sand::CHILL) drawIced(); }      // goes on after the piece, which lies over the limbs
+    void frosting() const { if (kind == sand::CHILL) drawIced(); if (kind == sand::CLOCK) drawFlights(); }      // goes on after the piece, which lies over the limbs
 private:
+public:
+    // RUNS FAST, when it turns time back: how far the coming pieces have moved over for the one that flies to them (1: they stand still), the one that has to go for it, and how fast the music runs
+    int gap = 0; bool trades = false;             // the place among the next ones that is still empty; one from HOLD is on its way there, and that one's to HOLD
+    u8 dulls() const { return kind == sand::CLOCK ? dull_ : 0; }      // the colours it knows are struck out, in the tank and on the pieces
+    float dulled() const { return dyed; }
+    float slides() const { return kind == sand::CLOCK && slid < FLIGHT ? (slid + 1.f) / (FLIGHT + 1) : 1; }
+    sand::Piece shoved;
+    float pace() const { return turning ? .5f : 1; }
+private:
+    static constexpr int FLIGHT = 12;
+    struct Flight { sand::Piece p; float x = 0, y = 0; int t = 99; float tx = 314, ty = 50; } flight[8];
+    int slid = 99, nextFlight = 0; bool turning = false; float dyed = 0; u32 learnt[2] = {}; u8 dull_ = 0; int wag = 99; float turned = 0;      // the whole turn it goes too far
+    sand::Piece lastOne, wasNext[3];
+    void drawFlights() const; void studs(const sand::Boss& q, const std::function<void(int, int, u16)>& dot) const;
     void drawIced() const;                        // the frost on the piece that is still falling: over the piece, so not in the tank's picture
     s16 soilAt[sand::W] = {}, grew[sand::W] = {};   // the row the ground begins at in each column; when the frost got there (0: not yet)
     void feel(const sand::Board& b); float soil(float c) const; float downhill(float c) const { return (soil(c + 5) - soil(c - 5)) * .1f; }      // the ground, evened out a little; how steeply it goes down to the right
@@ -179,7 +194,7 @@ private:
     float spun = 0, goesTo = 0, lately = 0;
     int sweptTo = -99;
     struct Cog { float x = 0, y = 0, vx = 0, vy = 0, a = 0, va = 0; bool off = false; } cog[3];
-    void clock(const sand::Boss& q, const sand::Board& b); void drawClock(); void drawGears(); bool flick(int x, int y); void beat(float hard); void loosen(int n); float cogTurn(int k) const;
+    void clock(const sand::Boss& q, const sand::Board& b); void drawClock(); void drawGears(); float falls(int k) const; bool flick(int x, int y); void beat(float hard); void loosen(int n); float cogTurn(int k) const;
     V3 tipOf(int k, float u) const; V3 cogAt(int k) const;
     int wetAt = 999;                              // the row the stripe is still running at
     bool floored = false, snapped = false;
@@ -198,6 +213,7 @@ private:
     int atX = 60, atX2 = 60, atY = 100, wide = sand::W, hits = 0, pipe = 0, pipe2 = -1;
     void move(Chain& c, const V3* q, int n, float k = .035f, float damp = .80f) { if (fresh) c.set(q, n); else c.go(q, n, k, damp); }
     void puff(float x, float y, float vx, float vy, int c, int life = 90) { bit[nextBit = (nextBit + 1) % BITS] = {x, y, vx, vy, 0, 0, (u8)c, 0, (s16)life}; }
+    void unfall(float x, float y, float tx, float ty, int c) { bit[nextBit = (nextBit + 1) % BITS] = {x, y, x, y, tx, ty, (u8)c, 2, BACKFALL}; }
     void fly(float x, float y, float tx, float ty, int c) { bit[nextBit = (nextBit + 1) % BITS] = {x, y, 0, -.5f, tx, ty, (u8)c, 1, 60}; }
     void hose(const sand::Boss& q, const sand::Board& b); void necks(const sand::Boss& q, const sand::Board& b); void tubes(const sand::Boss& q); void coil(const sand::Boss& q); void lane(const sand::Boss& q, const sand::Board& b); void pipes(const sand::Boss& q, const sand::Board& b); void roller(const sand::Boss& q, const sand::Board& b);
     void drawHose(); void drawNecks(); void drawTubes(); void drawCoil(); void drawLane(); void drawPipes(); void drawRoller(); void drawTray(); void marks(const sand::Boss& q, const std::function<void(int, int, u16)>& dot) const;

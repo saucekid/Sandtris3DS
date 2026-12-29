@@ -135,7 +135,7 @@ template <class S> void heating(const V3* p, int n, float size, float frost, flo
     bell(p, n, size, frost, heat);
 }
 // A hand of the pace clock: a slim bar with a spear head.
-void hand(const V3* p, int n, float size, u32 ink);
+void hand(const V3* p, int n, float size, u32 ink, u32 dye = 0, u32 shaft = 0, float far = 0);      // dyed so far up from its tip: the head in one colour, the rest in another
 extern Mesh icicle, gear[3], spring;
 constexpr int TEETH[3] = {18, 12, 8};
 constexpr float COG = 2.6f;                       // half as far from tooth to tooth as they are wide, more or less: a wheel of n teeth is n * COG in radius

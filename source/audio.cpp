@@ -330,7 +330,7 @@ void frame() {
     dip += ((ducked > 0 ? .35f : 1) - dip) * .12f;
     if (ducked) ducked--;
     const bool layered = kStreams[playing] > 1;
-    speed += ((layered ? next == SONG_NONE ? .55f : pace : 1) - speed) * (next == SONG_NONE ? .03f : .02f);
+    speed += ((layered ? next == SONG_NONE ? .55f : pace : 1) - speed) * (next == SONG_NONE ? .03f : pace < .8f || speed < .8f ? .07f : .02f);
     static float swing = 0;
     swing += .03f;
     const float pans[LAYERS] = {0, 0, .1f, .5f * std::sin(swing), 0};             // the glitter wanders from side to side

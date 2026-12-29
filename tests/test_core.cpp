@@ -814,7 +814,7 @@ static void squeezer() {
     CHECK(won >= 14 && won <= 60);                        // the computer drops faster than is good for it here; one that waits wins two in three
 }
 
-// The two of update 1.1.0, by somebody who knows what to do: a frozen piece hard onto the ice; the pieces into the way of the hand. No grain is lost by either.
+// By somebody who knows what to do: a frozen piece hard onto the ice. No grain is lost by it.
 static void aimed(BossKind k) {
     int won = 0, hits = 0, cracks = 0, lost = 0; long ticks = 0;
     for (u32 s = 1; s <= 48; s++) {
@@ -824,13 +824,12 @@ static void aimed(BossKind k) {
         int i = 0; bool bad = false;
         for (; i < 60 * 60 * 6 && !b->over && q->phase < Boss::LAST; i++) {
             u8 in = bot.think(*b);
-            const bool ice = k == CHILL && q->phase == Boss::ACT && q->cold && !q->blow && q->floe[0].id && q->t > Boss::FROZEN, hand = k == CLOCK && q->phase == Boss::ACT && !q->blow && q->sweepX > -9 && q->sweepX < W + 8;
-            if ((ice || hand) && b->pieceLive && !b->clearT) {
-                int to = q->x;                                    // where the ice has the least on it; or some way before the hand
-                if (hand) to = std::clamp(q->sweepX + q->way_ * 22, 26, W - 26);
-                else { int best = 999; for (int c = q->floe[0].x0 + 20; c < q->floe[0].x1 - 20; c += 6) { int r = H - 1; while (r > 0 && Boss::whose(c, r) != 1) r--; while (r > 0 && Boss::whose(c, r) == 1) r--; int on = 0; while (r > 0 && b->cell(c, r)) r--, on++; if (on < best) best = on, to = c; } }
+            const bool ice = k == CHILL && q->phase == Boss::ACT && q->cold && !q->blow && q->floe[0].id && q->t > Boss::FROZEN;
+            if (ice && b->pieceLive && !b->clearT) {
+                int to = q->x;                                    // where the ice has the least on it
+                                { int best = 999; for (int c = q->floe[0].x0 + 20; c < q->floe[0].x1 - 20; c += 6) { int r = H - 1; while (r > 0 && Boss::whose(c, r) != 1) r--; while (r > 0 && Boss::whose(c, r) == 1) r--; int on = 0; while (r > 0 && b->cell(c, r)) r--, on++; if (on < best) best = on, to = c; } }
                 const int d = to - (b->px + 24);
-                in = d > 9 ? IN_RIGHT : d < -9 ? IN_LEFT : hand || q->iced() ? IN_SLAM : 0;      // it has to be ice by then
+                in = d > 9 ? IN_RIGHT : d < -9 ? IN_LEFT : q->iced() ? IN_SLAM : 0;      // it has to be ice by then
             }
             b->tick(in);
             int before = 0, after = 0, ice_ = 0, own = 0;
@@ -846,8 +845,125 @@ static void aimed(BossKind k) {
         CHECK(!bad);
         won += q->phase >= Boss::LAST; lost += b->over; ticks += i;
     }
-    std::printf("  %s: won %d of 48, lost %d, %.1f hits, %d cracks, %.0f s on average\n", k == CHILL ? "ice on ice" : "in the way of the hand", won, lost, hits / 48.0, cracks, ticks / 60.0 / 48);
+    std::printf("  %s: won %d of 48, lost %d, %.1f hits, %d cracks, %.0f s on average\n", "ice on ice", won, lost, hits / 48.0, cracks, ticks / 60.0 / 48);
     CHECK(won >= 8 && won <= 40);
+}
+
+// The clock's loop. Somebody who drains nothing gets every grain back where it was and the same pieces again, and then rows of what had been
+// drained from below, never from wall to wall; after three times it lets go. A drain breaks it.
+static void loop() {
+    int most = 0, longest = 0, went = 0, rows = 0, let = 0;
+    for (u32 s = 1; s <= 24; s++) {
+        auto b = fresh(s * 7); auto q = std::make_unique<Boss>(); Rng r; r.s = s * 11 + 3;
+        q->start(CLOCK, s); q->prepare(*b); q->begin(); q->hits = s % 3; q->visit = s % 4 == 3;
+        for (int x = 0; x < W; x++) for (int y = H - 34 - (int)(s * 5 % 40); y < H; y++) b->put(x, y, (u8)(1 + (x / 11 + y / 9) % 4 | r.below(4) << 3));
+        q->lastDrain = s % 2 ? 2600 : 0; q->lastColor = 3;
+        static u8 was[NCELLS]; std::vector<Piece> first, second; int back = 0, since = 0, sand0 = 0, fell = 0; bool had = false, over = false, held = false;
+        for (int i = 0; i < 60 * 200 && !b->over && !over; i++) {
+            u8 in = 0;
+            if (b->pieceLive && !had) { (back % 2 ? second : first).push_back(b->piece); held = false; }
+            had = b->pieceLive;
+            if (b->pieceLive && !b->clearT && b->py > 30) { in = !held && s % 5 == 0 && first.size() == 2 && back == 0 ? IN_HOLD : IN_SLAM; held = true; b->only = 0; if (in == IN_SLAM) b->px = std::clamp(b->px + r.below(60) - 30, 0, W - 48); if (b->collides(b->piece, b->px, b->py)) b->px = 36; }
+            const u8 keep = b->only; b->only = 0; b->tick(in); b->only = keep;
+            CHECK(!b->clearT);
+            q->tick(*b); b->only = 0;
+            if (q->began) { std::memcpy(was, b->cells(), NCELLS); (back % 2 ? second : first).clear(); sand0 = count(*b); }
+            if (q->loop == Boss::FLIES && q->loopT == 0) {
+                CHECK(!std::memcmp(was, b->cells(), NCELLS)); CHECK(q->out == q->down && q->down == q->notches);
+                since = i; went++;
+            }
+            if (q->rose) { rows++; fell++; CHECK(count(*b) == sand0 + fell * W); }
+            if (q->phase == Boss::ACT && q->loop == Boss::READY && since) { const bool enough = fell >= 12 || b->topRow() < RIM + 80; CHECK(enough); fell = 0; back++; since = 0; most = std::max(most, Boss::taped()); }
+            if (q->loop >= Boss::WIND) longest = std::max(longest, q->loopT);
+            if (first.size() == (size_t)q->notches && second.size() == first.size() && s % 5) for (size_t k = 0; k < first.size(); k++) CHECK(first[k].shape == second[k].shape && first[k].color == second[k].color);
+            over = q->phase == Boss::AWAY && q->misses;
+        }
+        CHECK(over || b->over); let += over;
+        if (over) { CHECK(q->fails == q->tries() && !b->keeps); int n = b->pieces; for (int i = 0; i < 200; i++) b->tick(IN_SLAM); CHECK(b->pieces > n || b->over); }
+    }
+    std::printf("  went back %d times, %d rows came up again, it let go %d times of 24; at most %d K\n", went, rows, let, most / 1024);
+    CHECK(went > 40 && most > 0);
+    // the first drain of all does not: it is what sends time back, and all of it is there again
+    for (int hits = 0; hits < 3; hits++) {
+        auto b = fresh(9); auto q = std::make_unique<Boss>();
+        q->start(CLOCK, 4); q->prepare(*b); q->begin(); q->hits = hits;
+        for (int x = 0; x < W; x++) for (int y = H - 40; y < H; y++) b->put(x, y, (u8)(y > H - 13 ? 1 + x / 20 % 3 : x < W - 14 ? 4 : 2));
+        static u8 was[NCELLS]; int n = 0, snaps = 0; bool back = false;
+        for (int i = 0; i < 60 * 40 && !back; i++) {
+            if (b->pieceLive && q->loop == Boss::COUNT && q->phase == Boss::ACT && b->py > 20) { if (q->down == 1 && !n) b->piece = {1, 4, 0}, b->px = W - 36, n = 1; b->tick(IN_SLAM); } else b->tick(0);
+            q->tick(*b); snaps += q->snapped; CHECK(!q->hit);
+            if (q->began) std::memcpy(was, b->cells(), NCELLS);
+            back = q->loop == Boss::FLIES;
+        }
+        CHECK(n == 1 && snaps == 1 && back && b->clears == 1); CHECK(!std::memcmp(was, b->cells(), NCELLS));
+        CHECK(q->hits == hits && q->fails == 1 && q->down <= 3);
+        for (int k = 0; k < 60; k++) { b->tick(0); q->tick(*b); CHECK(!q->rose); if (q->began) std::memcpy(was, b->cells(), NCELLS); }
+        CHECK(q->loop == Boss::COUNT && !q->provoked && q->knows == 4);
+        int shrugs = 0; n = snaps = 0; back = false;                                      // the same thing again is no use, however often
+        for (int i = 0; i < 60 * 40 && !back; i++) {
+            if (b->pieceLive && q->loop == Boss::COUNT && b->py > 20) { if (q->down == 1 && !n) b->piece = {1, 4, 0}, b->px = W - 36, n = 1; b->tick(IN_SLAM); } else b->tick(0);
+            q->tick(*b); snaps += q->snapped; shrugs += q->shrugs; CHECK(!q->hit);
+            if (q->began) std::memcpy(was, b->cells(), NCELLS);
+            back = q->loop == Boss::FLIES;
+        }
+        CHECK(n == 1 && !snaps && shrugs == 1 && back && b->clears == 2 && q->hits == hits); CHECK(!std::memcmp(was, b->cells(), NCELLS));
+    }
+    // another colour breaks it, whichever hit it is
+    for (int hits = 0; hits < 3; hits++) {
+        auto b = fresh(9); auto q = std::make_unique<Boss>();
+        q->start(CLOCK, 4); q->prepare(*b); q->begin(); q->hits = hits;
+        for (int x = 0; x < W; x++) for (int y = H - 40; y < H; y++) b->put(x, y, (u8)(y > H - 13 ? 1 + x / 20 % 3 : x < W - 14 ? 4 : 2));
+        int n = 0;
+        for (int i = 0; i < 60 * 40 && !q->hit && q->loop < Boss::WIND; i++) {
+            if (b->pieceLive && q->loop == Boss::COUNT && q->phase == Boss::ACT && b->py > 20) { if (q->down == 1 && !n) b->piece = {1, 4, 0}, b->px = W - 36, n = 1; b->tick(IN_SLAM); } else b->tick(0);
+            q->tick(*b); if (q->began) q->knows = 1;
+        }
+        CHECK(n == 1 && q->hit && q->hits == hits + 1 && !b->keeps);
+    }
+}
+
+// Chains. The one that sets it off teaches it two colours at the most; later on one that comes to a third is a hit, whatever it began with.
+static void learns() {
+    for (int first = 1; first < 5; first++) for (int then = 1; then < 5; then++) for (int last = 1; last < 5; last++) {
+        auto b = fresh(9); auto q = std::make_unique<Boss>();
+        q->start(CLOCK, 4); q->prepare(*b); q->begin();
+        for (int x = 0; x < W; x++) for (int y = H - 40; y < H; y++) b->put(x, y, (u8)(1 + (x / 20 + y / 14) % 4));
+        auto until = [&](int loop) { for (int i = 0; i < 60 * 40 && !(q->loop == loop && q->phase == Boss::ACT && !q->blow && (loop != Boss::COUNT || q->down == 1)); i++) { b->only = 0; b->tick(q->loop == Boss::COUNT && q->phase == Boss::ACT && b->py > 20 ? IN_SLAM : 0); q->tick(*b); } };
+        auto drains = [&](int c) { b->only = 0; b->tick(0); b->nevents = 1; b->events[0] = {}; b->events[0].type = Ev::Clear; b->events[0].a = 1500; b->clearColor = (u8)c; q->tick(*b); };
+        until(Boss::COUNT);
+        CHECK(q->loop == Boss::COUNT && q->down == 1);
+        drains(first); CHECK(!q->hit && q->snapped);
+        drains(then); drains(last); CHECK(!q->hit && !q->snapped && q->gone == 4500);
+        const int second = then != first ? then : last != first ? last : 0;
+        CHECK(q->knows == first && q->also == second);
+        until(Boss::FLIES); until(Boss::COUNT);
+        CHECK(q->loop == Boss::COUNT && q->down == 1 && q->knows == first);
+        drains(first); CHECK(!q->hit && q->shrugs);
+        if (second) { drains(second); CHECK(!q->hit && q->shrugs); }
+        int other = 1; while (q->known(other)) other++;
+        drains(other); CHECK(q->hit && q->hits == 1);
+    }
+}
+
+// However well you play, no hit without having been sent back first.
+static void rewinds() {
+    for (int skill = 2; skill < 4; skill++) {                             // the second one keeps off the colour it knows
+        int won = 0, lost = 0, hits = 0, back = 0, quick = 999; long ticks = 0;
+        for (u32 s = 1; s <= 24; s++) {
+            auto b = fresh(s * 31); Bot bot; bot.start(2, s);
+            auto q = std::make_unique<Boss>(); q->start(CLOCK, s); q->prepare(*b); q->begin();
+            int i = 0, since = 0;
+            for (; i < 60 * 60 * 6 && !b->over && q->phase < Boss::LAST; i++) {
+                bot.shun = skill == 3 && q->phase == Boss::ACT && !q->blow ? q->knows : 0;
+                b->tick(bot.think(*b)); q->tick(*b);
+                if (q->loop == Boss::FLIES && q->loopT == 0 && q->phase == Boss::ACT) back++, since++;
+                if (q->hit) { hits++; CHECK(since > 0); since = 0; }
+            }
+            ticks += i; if (q->phase >= Boss::LAST) won++, quick = std::min(quick, i / 60); else lost++;
+        }
+        std::printf("  %s: won %d of 24, %d hits, sent back %d times, %ld s on average, the quickest %d s\n", skill == 2 ? "just plays       " : "keeps off colour", won, hits, back, ticks / 24 / 60, quick);
+        CHECK(back >= hits);
+    }
 }
 
 // DO NOT SQUEEZE: its end swells under the sand. No grain is lost by that, it leaves nothing behind, and two hard drops squeeze it flat.
@@ -875,6 +991,30 @@ static void bulge() {
         std::printf("  bulge %d high, squeezed %d times, over after %d ticks\n", high, squeezes, i);
         CHECK(high >= (slams ? 14 : 24)); CHECK(i < 1500);
         CHECK(slams ? squeezes == 2 && q->hits == 1 : squeezes == 0 && !q->hits);
+    }
+    // Once it has been hurt it pokes up here and there: never twice in one place, and no grain is lost by it.
+    for (int hits = 1; hits < 3; hits++) {
+        auto b = fresh(3);
+        auto q = std::make_unique<Boss>();
+        q->start(COIL, 3); q->prepare(*b); q->begin(); q->hits = hits;
+        for (int x = 0; x < W; x++) for (int y = H - 50 + x % 9; y < H; y++) b->put(x, y, (u8)(1 + (x / 3 + y / 3) % 4));
+        q->turnB = false;
+        auto sand = [&] { int n = 0; for (int k = 0; k < NCELLS; k++) n += b->cells()[k] && !fixed(b->cells()[k]); return n; };
+        int places = 0, last = -99, high = 0; bool up = false, seen = false;
+        for (int i = 0; i < 2000 && !(seen && q->phase == Boss::AWAY && !q->blobH); i++) {
+            b->pieceLive = false; b->tick(0);
+            const int n = sand();
+            q->tick(*b);
+            CHECK(sand() == n);
+            seen |= q->blow && q->phase == Boss::ACT;
+            if (q->blobH && !up) { CHECK(std::abs(q->blobX - last) >= 34); last = q->blobX; places++; }
+            up = q->blobH > 0; high = std::max(high, q->blobH);
+            int cells = 0, want = 0;
+            for (int r = 0; r < H; r++) for (int c = 0; c < W; c++) cells += fixed(b->cell(c, r)), want += q->blob(c, r, q->blobH);
+            CHECK(cells == want);
+        }
+        std::printf("  after %d hits: up in %d places, %d high\n", hits, places, high);
+        CHECK(seen); CHECK(places >= 4); CHECK(high >= 14); CHECK(!q->blobH);
     }
     // It lifts the sand: over the middle of it the layers lie in the order they lay in, and are as thick as they were.
     auto b = fresh(3);
@@ -1069,14 +1209,14 @@ static void visits() {
 // Somebody who knows what each boss wants, and otherwise plays on.
 static u8 knowing(Bot& bot, Board* b, Boss* q) {
     const BossKind k = q->kind;
+    bot.shun = k == CLOCK && q->phase == Boss::ACT && !q->blow ? q->knows : 0;
     u8 in = bot.think(*b);
-    const bool ice = k == CHILL && q->phase == Boss::ACT && q->cold && !q->blow && q->floe[0].id && q->t > Boss::FROZEN, hand = k == CLOCK && q->phase == Boss::ACT && !q->blow && q->sweepX > -9 && q->sweepX < W + 8;
-    if ((ice || hand) && b->pieceLive && !b->clearT) {
-        int to = q->x;                                    // where the ice has the least on it; or some way before the hand
-        if (hand) to = std::clamp(q->sweepX + q->way_ * 22, 26, W - 26);
-        else { int best = 999; for (int c = q->floe[0].x0 + 20; c < q->floe[0].x1 - 20; c += 6) { int r = H - 1; while (r > 0 && Boss::whose(c, r) != 1) r--; while (r > 0 && Boss::whose(c, r) == 1) r--; int on = 0; while (r > 0 && b->cell(c, r)) r--, on++; if (on < best) best = on, to = c; } }
+    const bool ice = k == CHILL && q->phase == Boss::ACT && q->cold && !q->blow && q->floe[0].id && q->t > Boss::FROZEN;
+    if (ice && b->pieceLive && !b->clearT) {
+        int to = q->x;                                    // where the ice has the least on it
+                { int best = 999; for (int c = q->floe[0].x0 + 20; c < q->floe[0].x1 - 20; c += 6) { int r = H - 1; while (r > 0 && Boss::whose(c, r) != 1) r--; while (r > 0 && Boss::whose(c, r) == 1) r--; int on = 0; while (r > 0 && b->cell(c, r)) r--, on++; if (on < best) best = on, to = c; } }
         const int d = to - (b->px + 24);
-        in = d > 9 ? IN_RIGHT : d < -9 ? IN_LEFT : hand || q->iced() ? IN_SLAM : 0;      // it has to be ice by then
+        in = d > 9 ? IN_RIGHT : d < -9 ? IN_LEFT : q->iced() ? IN_SLAM : 0;      // it has to be ice by then
     }
     if (k == PIPES) {
     const bool open = q->upside && q->mark && !q->tilt;
@@ -1117,7 +1257,7 @@ static void some(int k, u32 games, u32 part) {
         const int from = b->level, from_ = b->depth() / 3600 * 3600;
         int held_ = 0;
         do b->tick(0); while (b->pieceLive);
-        q->start((BossKind)(k % BOSSES), s); q->visit = true; q->prepare(*b); b->guard(true); q->begin();
+        q->start((BossKind)(k % BOSSES), s); q->visit = true; q->usual = 216 + 17 * ((std::getenv("DEEP") ? std::atoi(std::getenv("DEEP")) : b->level) - 1); q->prepare(*b); b->guard(true); q->begin();
         const int first = b->pieces;
         int i = 0;
         for (; i < 60 * 240 && !b->over && b->level == from && q->phase < Boss::LAST; i++) {
@@ -1216,7 +1356,7 @@ static void spam(BossKind k) {
             for (; i < 60 * 180 && !b->over && q->phase < Boss::LAST; i++) {
                 if (b->pieceLive && !had) { n++; to = way == 0 ? W / 2 : way == 2 ? 20 + n % 3 * 40 : 12 + r.below(W - 24); }
                 had = b->pieceLive;
-                if (way == 1) to = k == CLOCK ? q->sweepX + q->way_ * 24 : k == COIL ? q->blobX : k == TUBES || k == PIPES ? q->mark ? W / 2 : q->x : q->x;
+                if (way == 1) to = k == COIL ? q->blobX : k == TUBES || k == PIPES ? q->mark ? W / 2 : q->x : q->x;
                 const int d = std::clamp(to, 24, W - 24) - (b->px + 24);
                 b->tick(!b->pieceLive || b->clearT ? 0 : d > 7 ? IN_RIGHT : d < -7 ? IN_LEFT : IN_SLAM); q->tick(*b);
             }
@@ -1493,12 +1633,13 @@ static void purse() {
         k.sand[c.a] = FULL; CHECK(!k.buy(i) && k.sand[c.a] == FULL);
         int n = 0; for (int j = 0; j < THINGS; j++) n += k.has(j) && COST[j].much; CHECK(n == 1);
     }
+    CHECK(COST[FIRST[HATS] + 12].much > 0 && FIRST[LINES + 1] - FIRST[LINES] == 11 && FIRST[ROWS] == THINGS);      // the cup is for sale, and there are eleven ropes
     CHECK(!k.buy(-1) && !k.buy(THINGS) && !k.has(-1) && !k.has(THINGS));
     k.first(0); k.get(FIRST[HEAD] + 7); k.on(HEAD) = 7; k.on2[0] = k.on2[1] = 0; k.tidy();      // a save from before there were hats
     CHECK(k.on(VIEWS) == FIRST[VIEWS] && k.on(HEAD) == 7 && k.on(HATS) == -1 && k.on(SUITS) == -1 && k.top() == 7);
     k.get(FIRST[HATS] + 2); k.on(HATS) = (s8)(FIRST[HATS] + 2); k.tidy();
     CHECK(k.on(HEAD) == -1 && k.top() == FIRST[HATS] + 2);
-    for (int c = 0; c < 256; c++) for (int h = 0; h < 256; h++) CHECK(crown((u8)c, (u8)h) == (h < 12 + ODD ? 8 + h : c < 8 ? c : -1));      // whatever another console says it wears
+    for (int c = 0; c < 256; c++) for (int h = 0; h < 256; h++) CHECK(crown((u8)c, (u8)h) == (h < 13 + ODD ? 8 + h : c < 8 ? c : -1));      // whatever another console says it wears
     s32 by[5] = {7, 0x7fffffff, -5, 3, 0}; k.first(0); k.earn(by); k.earn(by);
     CHECK(k.on(ALONG) == -1 && k.sand[1] == FULL && k.sand[2] == 0 && k.sand[3] == 6);
     // from before there were twelve hats, sixteen towels or sixteen moves: every single thing is still there, and still worn
@@ -1514,7 +1655,7 @@ static void purse() {
         k.key[0] = 14; k.key[1] = 13; k.key[2] = 15; k.key[3] = 18;      // two of them the other way round: that is kept as well
         k.tidy();
         CHECK(k.key[0] == FIRST[MOVES] + 1 && k.key[1] == FIRST[MOVES] && k.key[3] == FIRST[MOVES] + 5);
-        CHECK(k.ready == 6 && k.has(now) && now >= FIRST[row] && now < FIRST[row + 1]);
+        CHECK(k.ready == 7 && k.has(now) && now >= FIRST[row] && now < FIRST[row + 1]);
         for (int q = 0; q < ROWS; q++) if (q != MOVES) CHECK(k.on(q) == (q == row ? now : q == LINES || q == VIEWS ? FIRST[q] : -1));
         for (int j = 0; j < THINGS; j++) CHECK(k.bit(j) == (j == now));
         Kept same = k; k.tidy(); CHECK(!std::memcmp(&same, &k, sizeof k));
@@ -1523,15 +1664,15 @@ static void purse() {
         const int n = from == 1 ? 61 : from == 2 ? 69 : 79; k.first(0); k.ready = (uint8_t)from;
         for (int i = 0; i < n; i++) if (i < 64) k.have[i >> 3] |= (u8)(1 << (i & 7)); else k.seen[0] = (s32)((u32)k.seen[0] | 1u << (i - 64));
         k.tidy(); int got = 0; for (int j = 0; j < THINGS; j++) got += k.bit(j);
-        CHECK(got == n); for (int j = 23; j < 31; j++) CHECK(!k.bit(j)); for (int j : {13, 14, 37, 54, 83, 84, 89, 90, 91, 96, 99, 100, 101}) CHECK(!k.bit(j));
+        CHECK(got == n); for (int j = 23; j < 31; j++) CHECK(!k.bit(j)); for (int j : {13, 14, 37, 54, 61, 65, 78, 89, 90, 95, 96, 97, 102, 105, 106, 107, 108}) CHECK(!k.bit(j));
     }
-    for (int from = 4; from < 6; from++) for (int i = 0; i < 95 + from; i++) {      // and from before the seventh room, or the disguise and the drain snake
-        static const int WERE[2][ROWS + 1] = {{0, 8, 14, 30, 37, 54, 60, 72, 84, 90, 99}, {0, 8, 14, 30, 37, 54, 60, 72, 84, 91, 100}}; const int (&OLD)[ROWS + 1] = WERE[from - 4];
+    for (int from = 4; from < 7; from++) for (int i = 0; i < (from < 6 ? 95 + from : 102); i++) {      // and from before the seventh room, the disguise and the drain snake, or the foam cup
+        static const int WERE[3][ROWS + 1] = {{0, 8, 14, 30, 37, 54, 60, 72, 84, 90, 99}, {0, 8, 14, 30, 37, 54, 60, 72, 84, 91, 100}, {0, 8, 15, 31, 38, 55, 61, 73, 85, 92, 102}}; const int (&OLD)[ROWS + 1] = WERE[from - 4];
         int row = 0; while (i >= OLD[row + 1]) row++;
         const int now = i - OLD[row] + FIRST[row];
-        k.first(0); k.ready = (u8)from; for (int q = 0; q < 4; q++) k.key[q]--; k.on(LINES) = 54; k.on(VIEWS) = 84; k.get(i); if (row != MOVES) k.on(row) = (s8)i;
+        k.first(0); k.ready = (u8)from; if (from < 6) for (int q = 0; q < 4; q++) k.key[q]--; k.on(LINES) = (s8)OLD[LINES]; k.on(VIEWS) = (s8)OLD[VIEWS]; k.get(i); if (row != MOVES) k.on(row) = (s8)i;
         k.tidy();
-        CHECK(k.ready == 6 && k.has(now)); for (int j = 0; j < THINGS; j++) CHECK(k.bit(j) == (j == now));
+        CHECK(k.ready == 7 && k.has(now)); for (int j = 0; j < THINGS; j++) CHECK(k.bit(j) == (j == now));
         if (row != MOVES) CHECK(k.on(row) == now); CHECK(k.key[0] == FIRST[MOVES]);
     }
     Rng r; r.s = 77;
@@ -1742,7 +1883,7 @@ static void clubs() {
     Known none = {};
     auto empty = [] { Kept k; std::memset(&k, 0, sizeof k); return k; };
     // every secret comes only from what it is for, once, with its hat on; and the count of badges does not tell
-    for (int q = 0; q < 12; q++) {
+    for (int q = 0; q < 14; q++) {
         Kept k = empty(); locker::Kept purse; purse.first(0); purse.get(3); purse.on(locker::HEAD) = 3;
         Game g; g.start(q < 6 ? ENDLESS : VERSUS); g.ended = true; g.tipped = 1;
         int want = -1;
@@ -1759,6 +1900,8 @@ static void clubs() {
         case 9: g.pieces = 40; break;
         case 10: g.clears = 2; g.by[1] = 900; break;
         case 11: g.clears = 5; g.by[1] = 900; want = ONECOLOR; break;
+        case 12: g.kind = ENDLESS; g.level = 100; want = AROUND; break;
+        case 13: g.kind = ENDLESS; g.level = 99; break;
         }
         const int badges = k.count();
         Report r = settle(k, purse, g, none);
@@ -1767,7 +1910,7 @@ static void clubs() {
         CHECK(purse.odd == want + 1 && purse.found == k.secrets() && (want < 0 ? purse.on(locker::HEAD) == 3 : purse.on(locker::HEAD) == -1 && purse.hatWorn() == 12 + want));
         const auto before = purse; k.tidy(); purse.tidy(); CHECK(!std::memcmp(&before, &purse, sizeof purse));
         Report again; CHECK(want < 0 || (!k.find(want, purse, again) && !again.count));
-        if (want >= 0) { CHECK(purse.put(want) && !purse.odd && !purse.put((want + 1) % 6) && !purse.put(-1) && !purse.put(6)); }
+        if (want >= 0) { CHECK(purse.put(want) && !purse.odd && !purse.put((want + 1) % SECRETS) && !purse.put(-1) && !purse.put(SECRETS)); }
     }
     // every badge, one at a time, and none that was not earned
     for (int b = 0; b < BADGES; b++) {
@@ -1781,6 +1924,7 @@ static void clubs() {
         case SEABED: w.drained = 10000000; also = 1 << DROP | 1 << BATHTUB | 1 << WHOLEPOOL; break;
         case SPLOSH: g.biggest = 8000; also = 1 << FLUSH; break;
         case TRENCH: g.level = 35; g.holds = 1; also = 1 << DEEPEND | 1 << NIGHT; break;
+        case PRESSURE: g.level = 50; g.holds = 1; also = 1ull << DEEPEND | 1ull << NIGHT | 1ull << TRENCH; break;
         case BAREHANDS: g.level = 20; also = 1 << DEEPEND | 1 << NIGHT | 1 << POCKETS; break;
         case TIDE: g.chain = 7; also = 1 << RIPPLE | 1 << WAVE; break;
         case UNTOUCHED: g.kind = VERSUS; g.won = true; g.skill = 2; also = 1 << BONEDRY | 1 << BEAT2; break;
@@ -1807,8 +1951,8 @@ static void clubs() {
         }
         Report r = settle(k, purse, g, w);
         const uint64_t all = k.badges | (uint64_t)k.more << OLD; const int prize = prizeOf(b);
-        CHECK(all == ((1ull << b) | also) && k.fresh == k.badges && k.moreFresh == k.more && r.count == k.count() + (prize >= 0));
-        for (const Prize& p : PRIZE) CHECK(purse.has(p.thing) == (p.thing == prize));
+        CHECK(all == ((1ull << b) | also) && k.fresh == k.badges && k.moreFresh == k.more && r.count == k.count() + (prize >= 0) + (b == PRESSURE));
+        for (const Prize& p : PRIZE) CHECK(purse.has(p.thing) == (p.thing == prize || (b == PRESSURE && p.badge == TRENCH)));      // whoever is down there came past the trench
         r = settle(k, purse, g, w); CHECK(r.count == 0);
         for (int c = 1; c < 5; c++) CHECK(purse.sand[c] == 0);
     }
@@ -2116,7 +2260,7 @@ int main(int argc, char** argv) {
     g_self = argv[0];
     if (argc > 4 && !std::strcmp(argv[1], "some")) { g_real = argc > 5; g_knows = argc > 6; some(std::atoi(argv[2]), (u32)std::atoi(argv[3]), (u32)std::atoi(argv[4])); return 0; }
     struct { const char* n; void (*f)(); } all[] = {{"falls", falls}, {"buttons", buttons}, {"lessons", lessons}, {"shows", shows_}, {"bridges", bridges}, {"wet", wet}, {"buckets", buckets}, {"fine", fine}, {"toys", toys}, {"toyEdges", toyEdges}, {"sameSeed", sameSeed},
-        {"saves", saves}, {"clean", clean}, {"lossy", lossy}, {"awful", awful}, {"endings", endings}, {"rooms", rooms}, {"ends", ends}, {"sinks", sinks}, {"depthOfTools", depthOfTools}, {"hanging", hanging}, {"liar", liar}, {"bots", bots}, {"middle", middle}, {"peak", peak}, {"visits", visits}, {"swim", swim}, {"turns", turns}, {"helps", [] { helpers(HOSE, 60); }}, {"favour", [] { helpers(ROLLER, 900); }}, {"plugger", plugger}, {"bulge", bulge}, {"walls", walls}, {"squeezer", squeezer}, {"midway", midway}, {"boss1", [] { bosses(0); }}, {"boss2", [] { bosses(1); }}, {"boss3", [] { bosses(2); }}, {"boss4", [] { bosses(3); }}, {"boss5", [] { bosses(4); }}, {"boss6", [] { bosses(5); }}, {"boss7", [] { bosses(6); }}, {"ice", [] { aimed(CHILL); }}, {"jam", [] { aimed(CLOCK); }}, {"boss8", [] { bosses(7); }}, {"boss9", [] { bosses(8); }}, {"waits", waits}, {"painter", painter}, {"touches", touches}, {"spam1", [] { spam(HOSE); }}, {"spam2", [] { spam(NECKS); }}, {"spam3", [] { spam(TUBES); }}, {"spam4", [] { spam(COIL); }}, {"spam5", [] { spam(LANE); }}, {"spam6", [] { spam(PIPES); }}, {"spam7", [] { spam(ROLLER); }}, {"spam8", [] { spam(CHILL); }}, {"spam9", [] { spam(CLOCK); }}, {"unstuck", unstuck}, {"brimful", brimful}, {"levels", levels}, {"chains", chains}, {"bare", bare}, {"buries", buries}, {"purse", purse}, {"clubs", clubs}, {"notes", notes}, {"frames", frames}, {"grows", grows}, {"reels", reels}, {"links", links}, {"puzzles", puzzles}, {"shelf", shelf}, {"bench", bench}};
+        {"saves", saves}, {"clean", clean}, {"lossy", lossy}, {"awful", awful}, {"endings", endings}, {"rooms", rooms}, {"ends", ends}, {"sinks", sinks}, {"depthOfTools", depthOfTools}, {"hanging", hanging}, {"liar", liar}, {"bots", bots}, {"middle", middle}, {"peak", peak}, {"visits", visits}, {"swim", swim}, {"turns", turns}, {"helps", [] { helpers(HOSE, 240); }}, {"favour", [] { helpers(ROLLER, 900); }}, {"plugger", plugger}, {"bulge", bulge}, {"walls", walls}, {"squeezer", squeezer}, {"midway", midway}, {"boss1", [] { bosses(0); }}, {"boss2", [] { bosses(1); }}, {"boss3", [] { bosses(2); }}, {"boss4", [] { bosses(3); }}, {"boss5", [] { bosses(4); }}, {"boss6", [] { bosses(5); }}, {"boss7", [] { bosses(6); }}, {"ice", [] { aimed(CHILL); }}, {"loop", loop}, {"rewinds", rewinds}, {"learns", learns}, {"boss8", [] { bosses(7); }}, {"boss9", [] { bosses(8); }}, {"waits", waits}, {"painter", painter}, {"touches", touches}, {"spam1", [] { spam(HOSE); }}, {"spam2", [] { spam(NECKS); }}, {"spam3", [] { spam(TUBES); }}, {"spam4", [] { spam(COIL); }}, {"spam5", [] { spam(LANE); }}, {"spam6", [] { spam(PIPES); }}, {"spam7", [] { spam(ROLLER); }}, {"spam8", [] { spam(CHILL); }}, {"spam9", [] { spam(CLOCK); }}, {"unstuck", unstuck}, {"brimful", brimful}, {"levels", levels}, {"chains", chains}, {"bare", bare}, {"buries", buries}, {"purse", purse}, {"clubs", clubs}, {"notes", notes}, {"frames", frames}, {"grows", grows}, {"reels", reels}, {"links", links}, {"puzzles", puzzles}, {"shelf", shelf}, {"bench", bench}};
     for (auto& t : all) {
         if (argc > 1 && std::strcmp(argv[1], t.n)) continue;
         std::printf("%s\n", t.n);

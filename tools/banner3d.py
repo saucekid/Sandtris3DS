@@ -681,11 +681,11 @@ def shot(args):
             b1 = ((xx - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (yy - y[0])) / det
             b2 = ((x[1] - x[0]) * (yy - y[0]) - (xx - x[0]) * (y[1] - y[0])) / det
             b = np.stack([1 - b1 - b2, b1, b2], -1)
-            z = b @ d[i]
+            z = 1 / (b @ (1 / d[i]))                             # what is linear on the screen is one over the distance
             on = (b >= -1e-6).all(-1) & (z < depth[y0:y1, x0:x1])
             if not on.any():
                 continue
-            b = b[on]
+            b = b[on] / d[i] * z[on][:, None]
             uv = b @ t[i] * 256
             c = tex[np.clip(uv[:, 1], 0, 255).astype(int), np.clip(uv[:, 0], 0, 255).astype(int)].astype(float)
             depth[y0:y1, x0:x1][on] = z[on]

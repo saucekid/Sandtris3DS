@@ -156,6 +156,21 @@ void hat(int k, const Head& h, Made& out) {
         pailOf(o, 8, x * .62f, z * .62f, 13, YELLOW);
         out.pivot = {0, y + 24, 0}; out.way = Made::WOBBLE; out.shine = .3f;
         break; }
+    case LEGS: {                                                                                // somebody dived in from the other side: the sand closes round the waist, the legs are made anew every frame (mii.cpp)
+        static const float p[][2] = {{20, -9}, {18.5f, -5}, {15, -1.2f}, {11, 1.6f}, {8.6f, 3.0f}, {7, 3.2f}, {0, 2}};
+        lathe(b, {0, crest, 0}, 1, 1, p, 7, 20, [](int j, float a) { const float n = noise(j * 7 + 3, (int)(a * 9)); return n < .3f ? blend(YELLOW, 0xFF2A6CB0, .28f) : n > .8f ? blend(YELLOW, WHITE, .35f) : YELLOW; });
+        out.shine = .05f;
+        break; }
+    case CUP: {                                                                                 // white foam. Crews send such cups down on the outside of their submarines, and they come back tiny
+        static const float wall[][2] = {{0, 0}, {10.4f, 0}, {10.4f, 0}, {11, 1.2f}, {12.1f, 9}, {12.1f, 9}, {13.0f, 16}, {13.0f, 16}, {13.4f, 18.6f}, {13.4f, 18.6f}, {14.4f, 26}, {16.0f, 26.4f}, {16.2f, 27.6f}, {15.6f, 28.8f}};
+        lathe(o, {0, 0, 0}, 1, 1, wall, 14, 24, [](int j, float) { return j == 5 || j == 6 ? BLUE : j == 7 || j == 8 ? RED : WHITE; });
+        static const float lid[][2] = {{15.6f, 28.4f}, {15.4f, 30.2f}, {14.2f, 30.6f}, {13.2f, 30.6f}, {12.4f, 33.4f}, {12.4f, 33.4f}, {0, 33.8f}};
+        lathe(o, {0, 0, 0}, 1, 1, lid, 7, 24, [](int, float) { return blend(WHITE, SKY, .30f); });
+        const V3 straw[5] = {{3, 30, 0}, {4.6f, 40, 0}, {6.2f, 43.4f, 0}, {9, 45, 0}, {15, 47.4f, 0}}; const float sr[5] = {1.7f, 1.7f, 1.7f, 1.7f, 1.7f};
+        o.tube(straw, sr, 5, 7, YELLOW);
+        for (int n = 0; n < o.v; n++) w[n].p = {w[n].p.x * .90f, w[n].p.y * .66f, w[n].p.z * .90f};      // no taller than the screen has room for
+        out.pivot = {0, crest - 2.2f, 0}; out.way = Made::SHRINK; out.shine = .12f;
+        break; }
     case BUCKET: {
         float y, x, z; seat(.30f, y, x, z);
         static const float p[][2] = {{.98f, 0}, {1.05f, -1}, {1.10f, .6f}, {1.07f, 3}, {1.01f, 3.2f}, {.94f, 15}, {.94f, 15}, {.90f, 21}, {.90f, 21}, {.80f, 36}, {.76f, 37.5f}, {.76f, 37.5f}, {.58f, 37.5f}, {.56f, 36}, {0, 36}};

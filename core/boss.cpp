@@ -1,5 +1,6 @@
 #include "boss.h"
 #include "crack.h"
+#include "puzzle.h"
 #include "things.h"
 
 #include <algorithm>
@@ -26,6 +27,9 @@ u16 queue[NCELLS];                               // cells the paint is spreading
 int queued = 0, dealt = 0;
 u8 dye = 0;                                      // and its colour. It runs on after a drain has ended what counts as painted
 u8 floeOf[NCELLS];                               // HEATING OFF: which floe a grain is frozen into
+Tape tape;                                        // what the sand did in this loop
+u32 tapeRoom[Boss::TAPEROOM];
+int tapeAt[Boss::LOOPMOST];                // where on it each piece came down
 
 // A thing turned by sixteenths, made when it is first needed: a bit for every grain, the very ones that are drawn.
 struct Posed { int w = 0, h = 0, x = 0, y = 0; u64 m[GRAINS]; bool at(int c, int r) const { return r >= 0 && r < h && c >= 0 && c < w && m[r] >> c & 1; } };
@@ -79,11 +83,12 @@ void Boss::start(BossKind k, u32 seed) {
     lastKind = rng.below(SHAPES_THROWN);
     pipe = rng.below(3);
     queued = dealt = 0;
+    tape.give(nullptr, 0);
     std::memset(floeOf, 0, sizeof floeOf);
 }
 int Boss::whose(int c, int r) { return floeOf[r * W + c]; }
 void Boss::prepare(Board& b) {
-    b.toyIn = 1 << 28; b.base = PACE; b.ramp = 0; b.gap = 7;
+    b.toyIn = 1 << 28; b.base = pace(); b.ramp = 0; b.gap = 7;
     for (auto& n : b.next) n.toy = NO_TOY;
     b.held.toy = b.piece.toy = NO_TOY;
     for (int i = 0; i < NCELLS; i++) if (solid(b.g[i])) b.g[i] = (u8)((1 + (b.g[i] >> 3 & 3)) | (i * 7 % 4) << 3), b.wake(i % W, i / W);      // toys are taken away; sand of their colour fills the place
@@ -115,6 +120,7 @@ void Boss::release(Board& b) {
         if (c) b.wake(i % W, i / W);
     }
     floes = 0;
+    b.keeps = false;
     if (!going) b.spawnT = 30;
     b.gap = 15;
     b.rush = 0;
@@ -149,7 +155,7 @@ int Boss::near() const {
     case HOSE: n = phase == WARN || phase == ACT ? 15 : 0; break;         // any drain will do, but only while it is at work
     case NECKS: n = plug * 100 / hold(); break;
     case TUBES: n = painted && paintT ? 60 : 0; break;                   // painted: now drain that colour
-    case COIL: n = drains * 100 / (blow ? flat() : need()); break;
+    case COIL: n = blow ? drains * 100 / flat() : 0; break;
     case ROLLER: n = laid() ? 10 + shut * 8 / 10 : 0; break;
     case LANE: n = visit ? 0 : back * 100 / wants(); for (int i = 0; i < nthings; i++) if (things[i].freed) { n += 50 / wants(); break; } break;
     case PIPES:
@@ -157,7 +163,7 @@ int Boss::near() const {
         else if (mark && upside) n = (borne - mark + PILE[hits < 3 ? hits : 2]) * 70 / PILE[hits < 3 ? hits : 2];
         break;
     case CHILL: n = floes && phase == ACT && t > FROZEN && !blow ? (100 - held_) * 100 / 66 : 0; break;
-    case CLOCK: n = phase == ACT && !blow ? load * 100 / jam() - 25 : 0; break;
+    case CLOCK: n = phase == ACT && !blow && loop <= HOLDS && (knows || (visit && hits)) && !provoked ? 20 : 0; break;      // another colour, and in time
     default: break;
     }
     return n < 0 ? 0 : n > 100 ? 100 : n;
@@ -173,7 +179,7 @@ void Boss::hurt() {
     hits++;
     drains = misses = since = 0;
     hit = true;
-    if (hits >= 3) go(LAST, 0); else go(HURT, 120);
+    if (hits >= HITS) go(LAST, 0); else go(HURT, 120);
 }
 
 void Boss::ebb(Board& b) {
@@ -182,7 +188,7 @@ void Boss::ebb(Board& b) {
     b.over = false; tick(b); b.over = was;
 }
 void Boss::tick(Board& b) {
-    hit = eased = coughed = thrown = letGo = fell = turned = blew = heavy = squeezed = pumped = broke = cracked = froze = landed_ = ticked = false; thud = 0;
+    hit = eased = coughed = thrown = letGo = fell = turned = blew = heavy = squeezed = pumped = broke = cracked = froze = landed_ = ticked = shrugs = snapped = lifted = began = rose = gives = false; thud = 0;
     took = 0;
     if (b.over || phase == ENTER) return;
     since++; waited += b.brim;
@@ -206,9 +212,9 @@ void Boss::tick(Board& b) {
     if (cleared) switch (kind) {
         case HOSE: if (fighting) hurt(); break;
         case TUBES: if (painted && paintT && (b.g[b.order[0]] & COLOR) == painted && phase < HURT) { painted = 0; hurt(); } break;
-        case COIL:                                                        // one drain makes it gasp; it takes more to break its grip
+        case COIL:                                                        // while it squeezes nothing hurts it: a drain only makes it gasp for a moment. Only the bulge can be hurt
             if (phase != ACT || blow || wide >= narrow() + 20) break;
-            if (++drains >= need()) { drains = gasp = 0; hurt(); } else { eased = true; gasp = 80; t = t > 260 ? t - 260 : 0; }
+            eased = true; gasp = 60; t += 60;
             break;
         case LANE:                                                        // a thing goes down with the sand it was lying in
             for (int i = 0; i < nthings; i++) for (int j = b.orderN; j-- && !things[i].freed;) {
@@ -225,6 +231,7 @@ void Boss::tick(Board& b) {
             if (phase == ACT && (blow ? laid() : tint == coat && wet > 240)) { if (!b.brim) b.lag += wet; hurt(); }      // paint is no sand: it does not count towards the depth
             break;
         }
+        case CLOCK: counted(b, cleared); break;
         case PIPES: heap = heap + cleared / 3 > 900 ? 900 : heap + cleared / 3; break;
         default: break;
     }
@@ -234,6 +241,7 @@ void Boss::tick(Board& b) {
         if (e.type != Ev::Slam || e.x < blobX - blobW(blobH) - 4 || e.x > blobX + blobW(blobH) + 4) continue;
         squeezed = true;
         blobTo = blobH > 22 ? blobH - 16 : 6;
+        if (pokes()) blobTo = 0, pokeT = TELL + stays_();                 // off it goes
         if (++drains >= flat()) { blobTo = 0; hurt(); }
     }
     if (kind == TUBES && land >= 0) paint(b);
@@ -251,7 +259,8 @@ void Boss::tick(Board& b) {
         }
     }
     if (kind == ROLLER && coat) for (int i = 0; i < b.nevents; i++) if ((b.events[i].type == Ev::Land || b.events[i].type == Ev::Slam) && b.events[i].a == coat) answered = true, b.only = 0xFF, b.changed = true;
-    if (b.clearT || b.workT) return;
+    if (kind == CLOCK && holdsTime && loop == COUNT) landing(b);
+    if (b.clearT || b.workT) { if (kind == CLOCK && holdsTime && loop <= HOLDS) tape.see(b.g); return; }
     t++;
     lost++;
     if (paintT) paintT--;
@@ -346,17 +355,17 @@ void Boss::necks(Board& b) {
     if (hits == 2 || phase == BEATEN) b.dry();                                               // the water runs hot
     if (phase == AWAY && t >= len) {
         for (auto& n : nozzle) n = 0;
-        const int want = hits && !visit ? 3 : 2;
+        const int want = visit && pace() > 300 ? 1 : hits && !visit ? 3 : 2;      // deep down the pieces are quick enough: one shower will do
         for (int n = 0; n < want;) { const int k = rng.below(NOZZLES); if (!nozzle[k]) nozzle[k] = 1, n++; }
         go(WARN, 130);
-    } else if (phase == WARN && t >= len) { for (auto& n : nozzle) n = (u8)(n ? 2 : 0); go(ACT, visit ? 560 : 780); }
+    } else if (phase == WARN && t >= len) { for (auto& n : nozzle) n = (u8)(n ? 2 : 0); go(ACT, visit ? briefer(560, 300) : 780); }
     else if (phase == ACT && t >= len && !plug) { for (auto& n : nozzle) n = 0; go(AWAY, 230); }
     else if (phase == HURT && t >= len) { for (auto& n : nozzle) n = 0; go(AWAY, 200); }
     if (phase != ACT) { plug = 0; plugged = -1; return; }
     bool held = false;
     for (int k = 0; k < NOZZLES; k++) if (nozzle[k] == 2) {
         const int mid = swayX(k), reach = t < 14 ? -1 : (68 * (t - 14) + 3 * (t - 14) * (t - 14)) / 40;      // how far the water has fallen since the tap opened
-        for (int n = 0; n < (visit ? 1 : 3); n++) {
+        for (int n = visit && pace() > 200 ? t & 1 : 0; n < (visit ? 1 : 3); n++) {
             const int c = mid - 9 + rng.below(19), r = c < 0 || c >= W ? VISIBLE : surface(b, c);
             if (r - mouth() > reach) continue;                             // it is wet where the drops are, and no sooner
             for (int j = 0; j < 7 && r + j < VISIBLE; j++) { u8& g = b.g[(RIM + r + j) * W + c]; if (loose(g)) g |= WET; }
@@ -364,7 +373,7 @@ void Boss::necks(Board& b) {
         int top = VISIBLE, full = 0;
         for (int c = mid - 6; c <= mid + 6; c++) if (c >= 0 && c < W) { const int s = surface(b, c); full += s <= mouth(); if (s < top) top = s; }
         const int far = top - mouth();
-        for (int n = far > reach || (visit && (t >> 1) % 5 < 3) ? 0 : far < 44 ? 2 + ((t + k) & 1) : (t + k) % 2 == 0; n > 0; n--) {      // the jet digs: the top is washed off and down the sides, the harder the nearer
+        for (int n = far > reach || (visit && (t >> 1) % 5 < (pace() > 250 ? 4 : 3)) ? 0 : far < 44 ? 2 + ((t + k) & 1) : (t + k) % 2 == 0; n > 0; n--) {      // the jet digs: the top is washed off and down the sides, the harder the nearer
             const int c = mid - 9 + rng.below(19), side = mid + (rng.below(2) ? 1 : -1) * (12 + rng.below(9));
             if (c >= 0 && c < W && side >= 0 && side < W) {
                 const int r = surface(b, c), to = surface(b, side) - 1;
@@ -555,8 +564,23 @@ void Boss::coil(Board& b) {
         b.only = 0xFF;
         if (phase == AWAY) { if (!blobH) blow = false; return; }
         if (phase == HURT) { if (t >= len) go(AWAY, 100); return; }
-        if (phase == WARN && t >= len) { drains = blobH = blobTo = 0; go(ACT, 270); }
+        if (phase == WARN && t >= len) { drains = blobH = blobTo = pokeT = 0; go(ACT, pokes() ? 540 : 270); }
         if (phase != ACT) return;
+        if (pokes()) {
+            if (pokeT == 0) pumped = true;
+            pokeT++;
+            blobTo = pokeT > TELL && pokeT <= TELL + stays_() ? 16 + 2 * hits : 0;
+            const int half = blobW(blobH) + 2;
+            const bool under = b.pieceLive && b.px + 4 * CELL > blobX - half && b.px < blobX + half && b.py + 4 * CELL > RIM + surface(b, blobX) - 14;
+            if (blobH > blobTo) swell(b, blobH - 1); else if (blobH < blobTo && !under && !b.clearT) swell(b, blobH + 1);
+            if (pokeT > TELL + stays_() && !blobH) {
+                if (t >= len) { drains = 0; go(AWAY, 60); return; }
+                const int was = blobX;
+                for (int k = 0; k < 20 && (blobX - was) * (blobX - was) < 34 * 34; k++) blobX = 22 + rng.below(W - 43);      // somewhere else
+                pokeT = 0;
+            }
+            return;
+        }
         const bool more_ = t < 28 * 5 ? !drains : drains && t % 84 < 28 && t > 28 * 7 && blobTo < 24;
         if (more_ && t % 28 == 1) pumped = true;
         if (more_ && t % 28 == 21) blobTo += visit ? 5 + hits : 7 + hits;                    // the gulp of air has come all the way along it by now
@@ -579,7 +603,7 @@ void Boss::coil(Board& b) {
     }
     else if (phase == ACT) { if (wide > narrow() && t > 28) { if (t % 2 == 0) squeeze(b); knead(b); } } else if (wide < W && (lost_ || (t % 3 == 0 && (phase != HURT || t > 14)))) widen(b);      // no faster than the sand can follow. The arm lies against the wall before the wall moves, and has let go before it comes back
     if (phase == AWAY && t >= len && wide == W && !blobH) {
-        blow = turnB = !turnB;
+        blow = turnB = !turnB || (visit && (hits == 2 || (hits && rng.below(2))));      // on a visit it often comes up again at once when it has been hurt: there is no other place to hurt it
         if (blow) blobX = highest(b, 20, 34, W - 34);
         go(WARN, blow ? 90 : 120);
     }
@@ -590,7 +614,7 @@ void Boss::coil(Board& b) {
             for (int c = 0; c < W; c += 4) sand += VISIBLE - surface(b, c);
             grip += CELL * std::clamp(sand / (W / 4) / 40, 1, 2);
         }
-        go(ACT, visit ? 600 : 900);
+        go(ACT, visit ? 540 : 630);
     }
     else if (phase == ACT && t >= len) go(AWAY, (visit ? 330 : 130) - hits * 20);
     else if (phase == HURT && t >= len) go(AWAY, 160);
@@ -871,7 +895,7 @@ void Boss::pipes(Board& b) {
                 if (bears >= 24) loaded = heavy = true;                     // it has to stay that deep once it has slumped
             }
             pipe2 = (pipe + 1 + t / 240 % 2) % 3;                         // another goes on blowing meanwhile, and that fills the tank
-            if (t > 160 && t % 240 < (visit ? 95 : 170)) {
+            if (t > 160 && t % 240 < (visit ? briefer(95, 45) : 170)) {
                 const int c = PIPE_X[pipe2] - 7 + rng.below(15), i = (RIM + 12 + rng.below(6)) * W + c;
                 if (t % 240 > 26 && !(b.pieceLive && c >= b.px && c < b.px + 4 * CELL && i / W >= b.py && i / W < b.py + 4 * CELL) && !b.g[i]) { b.put(c, i / W, (u8)((1 + rng.below(4)) | rng.below(4) << 3)); b.changed = true; }
                 blew = true;
@@ -1207,32 +1231,129 @@ void Boss::chill(Board& b) {
     }
 }
 
-// ---- 9. The hands of the clock. One goes through the heap tick by tick and takes the top along; so much sand in its way that it cannot get on, and the works give. ----
-int Boss::cut_(int c) const {
-    const int d = c - W / 2, q = arm * arm - d * d;
-    int r = 1; while (r * r < q) r++;
-    return q <= 0 ? HUB : HUB + r;
+// ---- 9. The clock. ----
+static int tapeTop = 0;
+int Boss::taped() { return tapeTop; }
+float Boss::wound() const { return loop < WIND ? 0 : loop > WIND || !full ? 1 : 1 - (float)tape.length() / full; }
+// From here on everything is written down. What is known to be coming already is part of it.
+void Boss::begins(Board& b) {
+    int m = 0;
+    for (int i = b.atAgain; i < b.nagain; i++) b.again[m++] = b.again[i];
+    b.nagain = (u8)m; b.atAgain = 0; b.keeps = true;
+    for (int i = 0; i < 3; i++) next0[i] = b.next[i];
+    held0 = b.held;
+    tape.give(tapeRoom, sizeof tapeRoom); tape.start(b.g);
+    holdsTime = began = true; undid = provoked = false;
+    notch = down = out = drains = gone = 0;
+    loop = COUNT; loopT = 0;
 }
-// The top of one column goes along with it, down to where the tip passes; what is too much for it spills over behind.
-void Boss::plough(Board& b, int c) {
-    if (c < 0 || c >= W) return;
-    const int low = std::min(cut_(c), VISIBLE - 6);
-    int n = 0;
-    for (int r = surface(b, c); r < low && n < 34; r++, n++) {
-        u8& g = b.g[(RIM + r) * W + c];
-        if (!loose(g) || g & GOING) continue;
-        for (int tries = 0; tries < 4; tries++) {
-            int to = c + way_ * (5 + rng.below(15));
-            if (to < 0 || to >= W) to = c + way_ * (to < 0 ? c : W - 1 - c) * rng.below(100) / 100;
-            int s = surface(b, to) - 1;
-            if (tries > 1 || s < std::min(cut_(to), VISIBLE) - 30) { to = c - way_ * (4 + rng.below(9)); if (to < 0 || to >= W) continue; s = surface(b, to) - 1; }
-            if (s < 12 || s >= VISIBLE || b.g[(RIM + s) * W + to]) continue;
-            if (b.pieceLive && to >= b.px && to < b.px + 4 * CELL && RIM + s >= b.py && RIM + s < b.py + 4 * CELL) continue;
-            b.g[(RIM + s) * W + to] = g; g = 0;
-            b.wake(c, RIM + r); b.wake(to, RIM + s);
-            b.changed = true;
-            break;
+// It lets go of time, whatever it was at: the sand falls on from where it is.
+void Boss::frees(Board& b) {
+    if (!holdsTime) return;
+    holdsTime = false;
+    if (loop >= WIND) { for (int i = 0; i < 3; i++) b.next[i] = next0[i]; b.held = held0; b.holdUsed = false; b.atAgain = 0; }
+    b.keeps = false;
+    for (int i = 0; i < NCELLS; i++) if (b.g[i]) b.wake(i % W, i / W);
+    b.changed = true;
+    if (!b.pieceLive) b.spawnT = 14;
+    b.base = pace();
+}
+// One row of what had been drained comes up through the grate, in patches, and lifts all the rest.
+void Boss::rise(Board& b) {
+    if (b.topRow() <= RIM + 5 * CELL + 6) { owed = 0; return; }          // it leaves room to play in
+    std::memmove(b.g, b.g + W, NCELLS - W);
+    const int band = risen / CELL % 16, y = risen % CELL;
+    for (int c = 0; c < W; c++) {
+        const int at = c + (band & 1 ? 9 : 0) + (int)((u32)(risen / 2 * 7 + 3) * 2654435761u >> 30);
+        b.g[(H - 1) * W + c] = (u8)(patch[band][at / 24 % 6] | Board::shadeAt(c % CELL, CELL - 1 - y) << 3);
+    }
+    owed--; risen++;
+    rose = b.changed = true;
+}
+// A drain while it counts. The first one teaches it a colour and it turns back at once; from then on only another colour breaks it, be it at the end of a chain.
+void Boss::counted(Board& b, int cleared) {
+    lastDrain = cleared; lastColor = b.clearColor;
+    if (phase != ACT || blow || loop == READY || loop > HOLDS) return;
+    const u8 c = b.clearColor;
+    gone += cleared;
+    if (provoked && !known(c) && !also) also = c;                         // the chain goes on into another colour: it learns that one as well
+    if (provoked || known(c)) { undid = true; shrugs = !provoked; loopT = 0; return; }      // it will take that back
+    if (!knows && !(visit && hits)) {                                     // a visit is short: once is all it learns there
+        knows = c;
+        undid = spared = provoked = snapped = true; notch = notches;
+        if (loop == COUNT && !b.pieceLive) b.spawnT = 1 << 28, loop = HOLDS;
+        loopT = 0;
+        return;
+    }
+    frees(b);
+    hurt();
+}
+void Boss::landing(Board& b) {
+    for (int i = 0; i < b.nevents; i++) if (b.events[i].type == Ev::Land || b.events[i].type == Ev::Slam) {
+        tape.see(b.g, true);
+        if (down < LOOPMOST) drop[down] = {b.piece, (s16)b.px, (s16)b.py}, tapeAt[down++] = std::max(0, tape.length() - 1);
+        ticked = true;
+        if (notch < notches) notch++;
+        if (notch >= notches) b.spawnT = 1 << 28, loop = HOLDS, loopT = 0;
+        return;
+    }
+}
+void Boss::looping(Board& b) {
+    loopT++;
+    switch (loop) {
+    case READY:                                                           // between two pieces, and not while a chain is still going: that one belongs to what was before
+        if (b.pieceLive) { loopT = 0; break; }
+        if ((b.clearT || !b.still()) && loopT < 90) { if (b.spawnT < 2) b.spawnT = 2; break; }
+        begins(b);
+        break;
+    case COUNT: {
+        tape.see(b.g);
+        b.base = visit ? std::min(pace() * (4 + fails) / 4, std::max(usual, PACE)) : PACE * (4 + fails) / 4;
+        break;
+    }
+    case HOLDS:                                                           // whatever still drains counts
+        tape.see(b.g);
+        if (loopT < 44 || (!b.still() && loopT < (b.clearT || b.workT ? 110 : 70))) break;      // a few last grains are not worth a wait
+        tape.see(b.g, true);
+        full = tape.good() ? tape.length() : 0; out = 0; tapeTop = (int)tape.used();
+        for (int y = 0; y < H; y++) b.lo[y] = W, b.hi[y] = -1;            // from here on nothing falls by itself
+        loop = WIND; loopT = 0;
+        break;
+    case WIND: {
+        // One piece after the other, each slow to come loose and quick to be out.
+        const int k = down - 1 - out, from = k + 1 < down ? tapeAt[k + 1] : full, u = std::min(loopT - out * BACKFOR, BACKFOR);
+        if (k >= 0) {
+            const int left_ = from - (int)((long long)(from - tapeAt[k]) * u * u * (3 * BACKFOR - 2 * u) / (BACKFOR * BACKFOR * BACKFOR));
+            while (tape.length() > left_) tape.back(b.g);
+            if (u >= BACKFOR) { out++; lifted = true; b.next[2] = b.next[1]; b.next[1] = b.next[0]; b.next[0] = drop[k].p; b.next[0].rot = 0; }
+        } else {
+            while (tape.length()) tape.back(b.g);                         // what the sand had still been doing when it began
+            gives = b.held.shape != held0.shape || b.held.color != held0.color; heldWas = b.held;
+            for (int i = 0; i < 3; i++) b.next[i] = next0[i];
+            b.held = held0; b.holdUsed = false; b.atAgain = 0;
+            fails++; loop = FLIES; loopT = 0;
         }
+        b.changed = false;
+        break; }
+    case FLIES:
+        if (loopT < 16) break;
+        loop = RISE; loopT = 0; risen = 0;
+        owed = undid ? 0 : std::clamp(lastDrain / W, CELL, 2 * CELL);
+        for (int j = 0; j < 16; j++) for (int k = 0; k < 6; k++) {        // no colour lies beside itself, and none goes from wall to wall
+            const int mine = lastColor < WHITE ? lastColor : 0;
+            int c = mine;
+            if (!mine || k % 3 != j % 3) do c = 1 + rng.below(4); while (c == mine || (k && patch[j][k - 1] == c) || (k == 5 && patch[j][0] == c));
+            patch[j][k] = (u8)c;
+        }
+        break;
+    case RISE:
+        if (owed > 0) { if (loopT % RISES == 0) rise(b); break; }
+        if (loopT < 20) break;
+        lastDrain = 0;                                                    // that has been paid
+        if (fails >= tries()) { frees(b); go(AWAY, visit ? 200 : 260); break; }
+        frees(b);
+        loop = READY; loopT = notch = down = 0; provoked = false; b.spawnT = 14;
+        break;
     }
 }
 // Every step of it goes through the heap: grains roll off whatever stands higher, and those near the top change places.
@@ -1258,63 +1379,38 @@ void Boss::shake(Board& b, int rolls, int swaps) {
 }
 void Boss::clock(Board& b) {
     if (mayT) mayT--;
-    const bool sweeping = phase == ACT && !blow;
-    if (!sweeping) b.only = 0xFF; else if (!mayT) b.only = 0;
-    b.base = PACE;
+    const bool looped = phase == ACT && !blow;
+    if (!looped) b.only = 0xFF; else if (!mayT) b.only = 0;               // only what you have just landed drains: what comes back up joins nothing by itself
+    if (!looped) frees(b);
+    b.base = pace();
     switch (phase) {
-    case AWAY: load = 0; if (t >= len) {
+    case AWAY: if (t >= len) {
         int sand = 0;
         for (int c = 0; c < W; c++) sand += VISIBLE - surface(b, c);
         turnB = !turnB;
-        if (visit && hits) turnB = false;                                 // who has it on the run gets the hand again at once: a visit is short
+        if (visit && hits) turnB = false;                                 // who has it on the run gets the loop again at once: a visit is short
         blow = turnB;
-        if (sand < 30 * W) blow = true;
-        arm = std::clamp(VISIBLE - sand / W + (visit ? 20 : 4) - HUB, 72, VISIBLE - 10 - HUB);
-        way_ = rng.below(2) ? 1 : -1;
-        sweeps = hits == 2 || visit ? 3 : 2;
-        sweepX = way_ > 0 ? -10 : W + 9;
-        stall = 0; beat = BEAT;
-        go(WARN, 120);
+        if (sand < (visit ? 6 : 12) * W) blow = turnB = true;                          // too little to turn back; the next time, then
+        loop = READY; loopT = notch = fails = drains = 0;
+        notches = visit && hits ? LOOPMOST : 6; down = 0; spared = false;
+        knows = also = 0;
+        go(WARN, visit && hits ? 60 : 120);
     } break;
     case WARN: if (t >= len) go(ACT, blow ? 520 : 9999); break;
-    case ACT: {
-        if (blow) {                                                       // time runs in steps: nothing falls, and then all of it does
-            const int k = t % BEAT;
-            b.base = k < 7 ? 1024 : 1;
+    case ACT:
+        if (!blow) { looping(b); break; }
+        {                                                                 // time runs in steps: nothing falls, and then all of it does
+            const int k = t % beat();
+            b.base = visit ? k < leap() ? 1400 : 1 : k < 7 ? 1024 : 1;
             if (k == 0) {
                 ticked = true;
-                shake(b, visit ? 420 : 110, visit ? 420 : 40);
+                shake(b, visit ? 320 : 95, visit ? 320 : 34);
             }
-            if (t >= len) { b.base = PACE; go(AWAY, visit ? 90 : 150); }
-            break;
+            if (t >= len) { b.base = pace(); go(AWAY, visit ? 90 : 150); }
         }
-        int deep = 0, n = 0;
-        for (int c = sweepX + way_ * 3, k = 0; k < 18; k++, c += way_) if (c >= 0 && c < W) { deep += std::max(0, cut_(c) - surface(b, c)); n++; }
-        load = n > 5 ? deep / n : 0;
-        if (load >= jam()) {                                              // it pushes, and bends
-            if (++stall == 1) beat = 14;
-            if (stall % 14 == 0) ticked = true;
-            if (stall >= 48) { stall = 0; b.only = 0xFF; hurt(); }
-            break;
-        }
-        if (stall) stall--;
-        if (--beat > 0) break;
-        beat = load * 10 > jam() * 6 ? 13 : 8;                            // the more there is before it the slower it gets
-        ticked = true;
-        {                                                                 // the heap may have drained meanwhile: the hand slides out after it. It never gives way, so what you pile up in front of it counts
-            int sand = 0;
-            for (int c = 0; c < W; c++) sand += VISIBLE - surface(b, c);
-            const int to = std::clamp(VISIBLE - sand / W + (visit ? 20 : 4) - HUB, 72, VISIBLE - 10 - HUB);
-            arm += std::clamp(to - arm, 0, 6);
-        }
-        shake(b, 0, visit ? 260 : 12);
-        for (int k = 0; k < STEP; k++) { sweepX += way_; plough(b, sweepX); }
-        if (way_ > 0 ? sweepX < W + 8 : sweepX > -9) break;
-        if (--sweeps > 0) { way_ = -way_; beat = 70; }
-        else go(AWAY, (visit ? 150 : 300) - hits * 40);
-        break; }
-    case HURT: load = 0; if (t >= len) go(AWAY, 210); break;
-    default: load = 0; break;
+        break;
+    case HURT: if (t >= len) go(AWAY, visit ? 30 : 210); break;
+    default: break;
     }
 }
 

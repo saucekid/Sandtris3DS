@@ -46,6 +46,8 @@ public:
     void gaze(float yaw, float pitch) { gx = yaw; gy = pitch; }      // degrees; where it would like to look
     void buoy(int ticks) { floats = ticks; }              // it weighs nothing for so long, and comes down gently
     int floats = 0;
+    void lit(int color) { dangle.lit(color); }            // that colour just drained
+    void under(int depth) { deep = depth; deepT = 40; }    // how far down it is; told again and again, or it is up here
 #ifdef SELFTEST
     static const C3D_Mtx* stage;                 // where a film puts it, turned and squashed
     int when = 0;                                // the time in a film: it glances, sways and blinks by that, so one shot goes on where the last one was
@@ -90,7 +92,7 @@ private:
     float reach(V3 from, V3 dir, bool skin = false) const;          // how far out that way the last of it is
     wardrobe::Made worn;                         // the hat's two parts
     Dangle dangle;                               // what moves by itself
-    scene::Mesh along;
+    scene::Mesh along, combs;
     Regalia regalia;                             // what the hard badges won
     V3 lensAt[2], lensOut[2], crown[3];          // the glasses of the goggles, and three places on the cap, in the head's own units
     scene::Mesh sheen;                           // light on the cloth
@@ -125,7 +127,9 @@ private:
     MiiLook look;
     Mood want = IDLE;
     float gx = 0, gy = 0;
-    struct Spring { float x = 0, v = 0; void go(float to, float k, float c) { v += (to - x) * k; v *= c; x += v; } } hip[3], lean, bow, turn[3], hand[2][3], foot[2][3], squash, drag[2], slosh, bob;
+    struct Spring { float x = 0, v = 0; void go(float to, float k, float c) { v += (to - x) * k; v *= c; x += v; } } hip[3], lean, bow, turn[3], hand[2][3], foot[2][3], squash, drag[2], slosh, bob, tight = {1, 0};
+    int deep = 0, deepT = 0;
+    float kick = 0;
     float y = 0, vy = 0, breath = 0;
     int t = 0, blink = 90, crouch = 0, glance = 60;
     float gazeX = 0, gazeY = 0;

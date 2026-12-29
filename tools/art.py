@@ -70,8 +70,8 @@ ROPEX = 127, 259, 37, 169, 217, 349
 
 
 def rope_sheet(pool):
-    a = np.zeros((256, 512, 4))
-    for i, r in enumerate(pool.map(ropes, range(1, 6), 1)):
+    a = np.zeros((256, 1024, 4))
+    for i, r in enumerate(pool.map(ropes, range(1, 11), 1)):
         a[:240, i * 96:i * 96 + 96] = r
     Image.fromarray((np.clip(a, 0, 1) * 255).astype('u1')).save(OBJ + 'ropes.png')
     pack(OBJ + 'ropes.png', ROM + 'ropes.t3x', 'rgba5551')

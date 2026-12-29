@@ -16,7 +16,7 @@ using namespace sand;
 namespace {
 constexpr int START = 216, SWIM = 17;            // how fast ENDLESS begins, in 1/256 grain a tick (4.3 s across the tank, 3.6 elsewhere), and how much faster each depth is
 constexpr int TX = 140, TY = 12;                   // the tank's place on the top screen
-constexpr int READY = 170, MINUTES = 3 * 60 * 60;
+constexpr int READY = 170, MINUTES = club::MINUTES * 60 * 60;
 void commas(char* out, int v) {
     char d[16];
     int n = std::snprintf(d, sizeof d, "%d", v), o = 0;
@@ -84,7 +84,7 @@ void cue(const Board& b, bool rival) {
     }
 }
 
-void score(const Board& b, int left) {
+void score(const Board& b, int left, float pace) {
     static float joy = 0;
     static int glad = 0;
     if (b.ticks < 2) joy = glad = 0;
@@ -99,7 +99,7 @@ void score(const Board& b, int left) {
     for (int i = 0; i < b.npours; i++) heat = std::max(heat, .35f + .55f * (1 - std::min<int>(b.pours[i].wait, POUR_WAIT) / (float)POUR_WAIT));
     if (left >= 0 && left < 30 * 60) heat = std::max(heat, .45f + .55f * (1 - left / 1800.f));
     const float beat = b.clears || b.pieces > 8 || b.level > 1 ? 1 : b.pieces > 4 ? .55f : 0;      // the drums come in once you are going
-    snd::mood(beat, 1 - .6f * heat * heat, joy * (1 - .5f * heat), heat, 1 + .06f * heat * heat);
+    snd::mood(beat, 1 - .6f * heat * heat, joy * (1 - .5f * heat), heat, (1 + .06f * heat * heat) * pace);
 }
 
 bool Wall::init() {
@@ -139,7 +139,7 @@ namespace ropes {
 gfx::Picture pic;
 bool init() { return gfx::load(pic, "romfs:/ropes.t3x"); }
 void draw(int tank, int which, float alpha) {
-    if (which < 1 || which > 5 || alpha <= 0) return;
+    if (which < 1 || which > 10 || alpha <= 0) return;
     for (int k = 0; k < 2; k++) gfx::patch(pic, 1 + 16 * ((which - 1) * 6 + tank * 2 + k), 0, 14, 240, kRope[tank * 2 + k], 0, alpha);
 }
 }
@@ -157,7 +157,7 @@ void Play::start(u32 seed, Mode m) {
     if (m != LESSON && m != FIRST && m != PUZZLE) game.start(m == ENDLESS ? club::ENDLESS : m == TIMED ? club::TIMED : club::REPAIR);
     b.gives = 1; verdict = 0;                                 // (a puzzle has no toys)
     b.start(seed, false, test::value("level", 1));
-    took = 0; prompt = hurried = 0; fast = false; deep = b.level; below->omen.clear();
+    took = 0; prompt = 0; fast = false; deep = b.level; below->omen.clear();
     tank.tip = 0;
     tank.behind(m == LESSON || m == FIRST ? 0 : save.locker.worn(locker::VIEWS));
     fighting = mode == REPAIR;
@@ -237,7 +237,7 @@ void Play::meet() {
     for (int i = 0; i < 3; i++) if (b.next[i].toy) tank.carryOff(b.next[i].toy, b.next[i].color, 174, 38 + i * 37);
     if (b.held.toy) tank.carryOff(b.held.toy, b.held.color, -54, 38);
     foe.start((BossKind)which, b.ticks + 1);
-    foe.visit = true;
+    foe.visit = true; foe.usual = START + (b.level - 1) * SWIM;
     foe.prepare(b);
     b.guard(true);
     fight.start((BossKind)which, &tank, below, true);
@@ -245,6 +245,10 @@ void Play::meet() {
 }
 void Play::part() {
     foe.release(b);
+    if (mode == ENDLESS) {                                               // on from the speed it had, and bit by bit back to the usual one
+        const int v = foe.pace();
+        b.base = std::min(v, START); b.ramp = std::clamp((v - START) / std::max(1, b.level - 1), 0, SWIM);
+    }
     b.guard(false);
     fighting = false;
     tank.among = nullptr;
@@ -453,10 +457,9 @@ bool Play::mending() const {
 }
 void Play::update(u32 down, u32 held) {
     if (!mending()) fast = false;
-    else if (down & KEY_X && !fast) fast = true, snd::play(SFX_FLICK);
+    else if (foe.t > 30 && down & (KEY_A | KEY_B | KEY_START | KEY_TOUCH)) fast = true, down = 0;      // as in its intro; not from a press that was still meant for the game
     step(down, held);
     for (int i = 0; i < 2 && fast && mending(); i++) step(0, held);
-    hurried = std::clamp(hurried + (mending() && !fast && prompt <= 0 && ended < 150 ? .04f : -.05f), 0.f, 1.f);
 }
 void Play::step(u32 down, u32 held) {
     clock++;
@@ -464,6 +467,8 @@ void Play::step(u32 down, u32 held) {
     dusk += std::clamp(hour - dusk, -.004f, .004f);                   // the light changes over four seconds
     Pump& pump = below->pump;
     Mii& mii = below->mii[0];
+    if (mode == ENDLESS && !ended) mii.under(b.level);
+    for (int i = 0; i < b.nevents; i++) if (b.events[i].type == Ev::Clear && b.orderN > 0) mii.lit(colorOf(b.cells()[b.order[0]]));
     touchPosition at;
     if (test::touch(at) && !below->finger(down & KEY_TOUCH, true, at.px, at.py) && down & KEY_TOUCH && fighting) fight.poke(at.px, at.py);
     if (count) {
@@ -476,7 +481,7 @@ void Play::step(u32 down, u32 held) {
         fight.update(foe, b, false);
         if (fight.ready()) foe.begin();
     } else if (!ended) {
-        if (mode != LESSON && mode != FIRST) score(b, mode == TIMED ? std::max(left, 0) : -1);
+        if (mode != LESSON && mode != FIRST) score(b, mode == TIMED ? std::max(left, 0) : -1, fighting ? fight.pace() : 1);
         if (mode == FIRST) snd::song(SONG_DAY); else if (mode != LESSON) snd::song(hour == 0 ? SONG_DAY : hour == 1 ? SONG_EVENING : SONG_NIGHT);
         u8 in = stick::steer(held);
         in |= save.keys.play(save.keys.menu(down));                    // (what comes in is as the menus see it)
@@ -513,6 +518,8 @@ void Play::step(u32 down, u32 held) {
                 did = k;
                 if (test::value("plant", 0)) foe.dig = true;
                 if (k % 10 == 7) foe.turnB = false;
+                if (k % 10 == 1 && foe.kind == CLOCK) foe.turnB = true;
+                if (k % 10 == 4 && foe.kind == CLOCK) foe.knows = 2, foe.also = 0;
                 if (k % 10 == 7 && foe.kind == HOSE) foe.belly = 700, foe.blow = false;
                 if (k % 10 == 1 && foe.kind == HOSE) foe.belly = 0;
                 if (k % 10 == 1 || k % 10 == 7) foe.phase = Boss::AWAY, foe.t = 1, foe.len = 1;
@@ -542,7 +549,7 @@ void Play::step(u32 down, u32 held) {
             if (mode == ENDLESS) b.wait(foe.stays(b));                  // who is at it may finish the job: until then the next depth is only just not reached
             tank.upside = foe.upside;
             if (foe.phase < Boss::LAST) took++;
-            if (mode == ENDLESS && b.level > met && foe.phase < Boss::LAST && !b.over) {      // you got past it
+            if (mode == ENDLESS && b.level > met && foe.phase < Boss::LAST && !b.over && !foe.turnsBack()) {      // you got past it
                 foe.dismiss();
                 b.guard(false);
                 below->aside = false;
@@ -580,7 +587,7 @@ void Play::step(u32 down, u32 held) {
         // a clear that is running when the time is up still counts, and so does what a toy won by it does
         if (mode == PUZZLE) {}
         else if (mode == REPAIR ? (b.over && foe.phase < Boss::LAST) || (fixed() && fight.done()) : b.over || (mode == TIMED && left <= 0 && !b.clearT && !b.workT)) { if (mode == LESSON) round++, start(3, LESSON); else end(); }
-        joy = b.clearT || tank.loose || pump.falling() > 60 ? joy + 1 : 0;
+        joy = fighting && foe.turnsBack() ? 0 : b.clearT || tank.loose || pump.falling() > 60 ? joy + 1 : 0;
         mii.mood(joy > 45 || (mode == PUZZLE && verdict > 24 && solved()) ? Mii::CHEER : deep || verdict > 24 ? Mii::BRACE : joy ? Mii::LOOK : Mii::IDLE);
         if (fighting && !foe.going) mii.mood(joy > 45 ? Mii::CHEER : foe.phase == Boss::WARN || foe.phase == Boss::ACT ? Mii::BRACE : fight.unseen() ? Mii::BRACE : foe.phase >= Boss::HURT || fight.glad() ? Mii::CHEER : Mii::LOOK);
     } else if (again_.on()) rewind(down, held);
@@ -665,16 +672,16 @@ void Play::drawBottom() {
         }
     } else if (mode == LESSON) coach.draw(228, 158, .35f);
     if (mode == PUZZLE) { drawPuzzle(); return; }
-    const float up = prompt > 0 ? prompt : hurried;
-    if (up <= 0) return;
-    const float u = up * up * (3 - 2 * up);
+    if (prompt <= 0) return;
+    const float u = prompt * prompt * (3 - 2 * prompt);
     gfx::shake(30 * (1 - u));                                         // the water comes up with what to press in it
-    bar(prompt > 0 ? fight.move() : "\3FASTER", nullptr, 0, 1 - fight.flooded());      // where a fight has flooded the room, the words float in that water
+    bar(fight.move(), nullptr, 0, 1 - fight.flooded());      // where a fight has flooded the room, the words float in that water
     gfx::shake(0);
 }
 
 void Play::drawTop(int eye, bool paused) {
     const Board& b = again_.shows() ? again_.pic : this->b;
+    tank.dulls = fighting ? fight.dulls() : 0; tank.dull = fight.dulled(); strike(tank.dulls, tank.dull);
     tank.paint(b);
     wall->draw(dusk, clock);
     gfx::near(0);
@@ -691,8 +698,12 @@ void Play::drawTop(int eye, bool paused) {
     tank.through(TX, 232);
     if (mode == PUZZLE) drawFlood();
     gfx::near(1);
-    if (mode != PUZZLE) drawPiece(b.held, 86, 50, .76f);
-    for (int i = 0; i < 3; i++) drawPiece(tank.coming(b, i), 314, 50 + i * 37, i ? .58f : .78f);
+    const bool trade = fighting && fight.slides() < 1 && fight.trades;           // what was put aside and what came for it change places again
+    if (mode != PUZZLE && !trade) drawPiece(b.held, 86, 50, .76f);
+    const float moved = fighting ? fight.slides() : 1;                        // a piece on its way back to them pushes the others down
+    const int gap = moved < 1 ? fight.gap : 3;
+    for (int i = 0; i < 3; i++) if (i != gap) { const float at = i > gap && !trade ? i - 1 + moved : i; drawPiece(tank.coming(b, i), 314, 50 + at * 37, .78f - .20f * std::min(1.f, at)); }
+    if (moved < 1 && !trade) drawPiece(fight.shoved, 314, 50 + (2 + moved) * 37, .58f * (1 - moved));
     char s[24];
     gfx::rect(281, 73, 66, 67, 0x50281400);                    // only the next one is in the light
     constexpr u32 NAVY = 0xFF4A2E08;
@@ -782,6 +793,7 @@ void Play::drawTop(int eye, bool paused) {
     }
     if (mode == FIRST) dark(), place();
     if (mode == LESSON) if (const float v = veil(aired, airs()); v > 0) gfx::over(), gfx::rect(TX, TY, W, VISIBLE, 0x1E1206 | (u32)(v * 255) << 24);
+    strike(0, 0);
     static float dim = 0;                                                   // it is still, and a little darker: the game waits
     if (!eye) dim += ((paused ? 1.f : 0.f) - dim) * .18f;
     if (dim > .02f) { gfx::over(); gfx::near(0); gfx::rect(0, 0, 400, 240, 0x2A1804 | (u32)(dim * 0x70) << 24); }

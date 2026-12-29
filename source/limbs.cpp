@@ -354,7 +354,7 @@ void bell(const V3* p, int n, float size, float frost, float heat) {
     Mtx_Scale(&w, size, size, size);
     inked(horn, w, blend(blend(0xFF4274C4, 0xFF2A3CF0, heat * .7f), 0xFFFFF8E8, frost * .85f), .6f, false);
 }
-void hand(const V3* p, int n, float size, u32 ink) {
-    limb(p, n, 44, 7, [&](float u) { return size * (u < .74f ? 3.4f - 1.2f * u : u < .79f ? mixf(2.5f, 7.6f, (u - .74f) * 20) : std::max(.25f, 7.6f * (1 - (u - .79f) / .21f))); }, [&](float u) { return u > .56f && u < .66f ? ENAMEL : ink; }, .5f);
+void hand(const V3* p, int n, float size, u32 ink, u32 dye, u32 shaft, float far) {
+    limb(p, n, 44, 7, [&](float u) { return size * (u < .74f ? 3.4f - 1.2f * u : u < .79f ? mixf(2.5f, 7.6f, (u - .74f) * 20) : std::max(.25f, 7.6f * (1 - (u - .79f) / .21f))); }, [&](float u) { return u > .56f && u < .66f ? ink == ENAMEL ? RED : ENAMEL : blend(ink, u > .74f ? dye : shaft, std::clamp((u - 1 + far * 1.1f) * 10, 0.f, 1.f)); }, .5f);
 }
 }

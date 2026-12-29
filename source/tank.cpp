@@ -188,6 +188,7 @@ void Tank::signTo(u16* px) const {
 }
 int Tank::take(int x0, int x1, int y0, int y1, int most, Taken* out) {
     int n = 0;
+    for (Word& w : words) if (w.t && w.t < w.life - CRUMBLE && !w.eaten) std::memcpy(w.had, w.cell, sizeof w.had);
     for (Word& w : words) if (w.t && w.t < w.life - CRUMBLE) for (int c = std::max(0, x0 - w.x); c < std::min<int>(w.w, x1 - w.x); c++) for (int r = std::max(0, y0 - w.y); r < std::min<int>(w.h, y1 - w.y); r++) {
         u8& v = w.cell[r][c];
         if (v < SAND || v == CLAIMED || rng.below(3)) continue;
@@ -197,6 +198,17 @@ int Tank::take(int x0, int x1, int y0, int y1, int most, Taken* out) {
         w.eaten = true;
     }
     return n;
+}
+int Tank::missing(int x0, int x1, int most, Taken* out) {
+    int n = 0;
+    for (const Word& w : words) if (w.t && w.eaten) for (int c = std::max(0, x0 - w.x), k = 0; c < std::min<int>(w.w, x1 - w.x); c++) for (int r = 0; r < w.h; r++) if (w.cell[r][c] == NONE && w.had[r][c] >= SAND && w.had[r][c] != CLAIMED && (c * 5 + ++k) % 7 == 0) {
+        if (n == most) return n;
+        out[n++] = {(s16)(w.x + c), (s16)(w.y + r), (u8)colorOf_(w.had[r][c])};
+    }
+    return n;
+}
+void Tank::untake(int x0, int x1) {
+    for (Word& w : words) if (w.t && w.eaten) for (int c = std::max(0, x0 - w.x); c < std::min<int>(w.w, x1 - w.x); c++) for (int r = 0; r < w.h; r++) if (w.cell[r][c] == NONE) w.cell[r][c] = w.had[r][c];
 }
 void Tank::tint(int x0, int x1, int color, int y0, int y1) {
     for (Word& w : words) if (w.t && w.y + w.h / 2 >= y0 && w.y + w.h / 2 < y1) for (int c = std::max(0, x0 - w.x); c < std::min<int>(w.w, x1 - w.x); c++) for (int r = 0; r < w.h; r++) {
@@ -531,7 +543,21 @@ void Tank::paint(const Board& b) {
             hot[k][i] = plug || (i & COLOR) == b.workColor ? (u16)o : v;
         }
     }
-    const int lit = net ? 0 : plug ? VISIBLE - std::min(b.workT, PLUG_ROWS) : VISIBLE;
+    static u16 bar[2][128];                                          // the stripes across a colour that is no use
+    const bool dulled = !plug && !net && dulls && dull > .01f;
+    if (dulled) {
+        const int f = (int)(dull * 32);
+        for (int i = 0; i < 128; i++) for (int k = 0; k < 2; k++) {
+            const u16 v = (k ? kCrust : kGrain)[i];
+            hot[k][i] = bar[k][i] = v;
+            if (!(dulls >> (i & COLOR) & 1)) continue;
+            const int r = v >> 11 & 31, g = v >> 6 & 31, b_ = v >> 1 & 31, grey = 7 + (r * 5 + g * 8 + b_ * 3) / 48;
+            auto ink = [&](int mul, int own) { auto to = [&](int q) { const int d = (grey + q / own) * mul >> 4; return q + ((d - q) * f >> 5); }; return (u16)(to(r) << 11 | to(g) << 6 | to(b_) << 1 | 1); };
+            hot[k][i] = ink(16, 4); bar[k][i] = ink(8, 5);
+        }
+    }
+    const bool spent = dulled && dull > .8f;                         // and no flash for it either
+    const int lit = net || dulled ? 0 : plug ? VISIBLE - std::min(b.workT, PLUG_ROWS) : VISIBLE;
     for (int y = 0; y < VISIBLE; y++, c0 += way, over += way) {
         const u16 *grain = y >= lit ? hot[0] : kGrain, *crust = y >= lit ? hot[1] : kCrust;
         u16* row = px + gfx::swizY[0][y];
@@ -540,7 +566,9 @@ void Tank::paint(const Board& b) {
             u16 v = 0;
             if (c && !fixed(c)) {
                 v = (over[x] & COLOR) ? grain[c & 127] : crust[c & 127];
-                if ((c & GOING) && x < front) v = front - x < 60 ? 0xFFFF : (u16)(((v & 0xF7BC) >> 1) + 0x7BDF) | 1;
+                const bool no = dulled && dulls >> (c & COLOR) & 1;
+                if (no && (x + y) % 12 < 5) v = bar[!(over[x] & COLOR)][c & 127];
+                if ((c & GOING) && x < front && !(no && spent)) v = front - x < 60 ? 0xFFFF : (u16)(((v & 0xF7BC) >> 1) + 0x7BDF) | 1;
             }
             row[gfx::swizX[x]] = v;
         }
@@ -551,8 +579,9 @@ void Tank::paint(const Board& b) {
     for (int i = 0; i < loose; i++) {
         const int x = g[i].x >> 4, y = g[i].y >> 4;
         if (y < 0 || y >= VISIBLE) continue;
-        px[gfx::swizX[x] + gfx::swizY[0][y]] = g[i].c ? kGrain[g[i].c | 16] : CHALK[2];
-        if (y) px[gfx::swizX[x] + gfx::swizY[0][y - 1]] = g[i].c ? kGrain[g[i].c] : CHALK[0];
+        const u16* ink = dulled ? hot[0] : kGrain;
+        px[gfx::swizX[x] + gfx::swizY[0][y]] = g[i].c ? ink[g[i].c | 16] : CHALK[2];
+        if (y) px[gfx::swizX[x] + gfx::swizY[0][y - 1]] = g[i].c ? ink[g[i].c] : CHALK[0];
     }
     for (const Word& w : words) if (w.t) { if (&w - words == sign) signTo(px); else letter(w, px); }
     for (int i = 0; i < nfall; i++) {
@@ -595,12 +624,26 @@ static void grainsOf(const Sunk& q, float turn, u16* px) {
     }
 }
 
+static u8 struck = 0; static float struckBy = 0;
+void strike(u8 colors, float how) { struck = colors; struckBy = how; }
+static u32 spent(int color, u32 c) {                                   // the ink of a colour that is no use now
+    if (!(struck >> color & 1)) return c;
+    u32 to = c & 0xFF000000;
+    for (int k = 0; k < 24; k += 8) { const float a = (float)(c >> k & 255), b = (float)(0x8098A8 >> k & 255); to |= (u32)(a + (b - a) * struckBy) << k; }
+    return to;
+}
+static void strikeCell(int color, float x, float y, float size) {      // grey, with the stripes the sand of that colour has
+    if (!(struck >> color & 1) || struckBy < .02f) return;
+    const u32 a = (u32)(190 * struckBy) << 24, d = (u32)(200 * struckBy) << 24;
+    gfx::rect(x, y, size, size, 0x5C6058 | a);
+    gfx::line(x + 1, y + size - 1, x + size - 1, y + 1, size * .3f, 0x2C2A20 | d);
+}
 void drawPiece(const Piece& p, float cx, float cy, float s) {
     if (!p.color) return;
     int r0 = 4, r1 = 0, c0 = 4, c1 = 0;
     for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) if (p.at(r, c)) { r0 = std::min(r0, r); r1 = std::max(r1, r); c0 = std::min(c0, c); c1 = std::max(c1, c); }
     const float k = CELL * s, x = cx - (c0 + c1 + 1) * k / 2, y = cy - (r0 + r1 + 1) * k / 2;
-    for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) if (p.at(r, c)) gfx::sprite(SPR_CELL_1 + p.color - 1, x + c * k, y + r * k, s);
+    for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) if (p.at(r, c)) gfx::sprite(SPR_CELL_1 + p.color - 1, x + c * k, y + r * k, s), strikeCell(p.color, x + c * k, y + r * k, k);
     if (p.toy) { int r, c; p.toyAt(r, c); drawToy(p.toy, p.color, x + (c + .5f) * k, y + (r + .5f) * k, 1); }
 }
 
@@ -610,7 +653,7 @@ void Tank::pieceOver(const Board& b, float tx, float ty) const {
     for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) if (p.at(r, c)) {
         const int by = b.py - RIM + r * CELL;
         const float y = upside ? ty + VISIBLE - by - CELL : ty + by;
-        if (by >= -2) gfx::sprite(SPR_CELL_1 + p.color - 1, tx + b.px + c * CELL, y);
+        if (by >= -2) gfx::sprite(SPR_CELL_1 + p.color - 1, tx + b.px + c * CELL, y), strikeCell(p.color, tx + b.px + c * CELL, y, CELL);
     }
 }
 
@@ -627,24 +670,25 @@ void Tank::draw(const Board& b, float tx, float ty, bool mine) {
     };
     if (b.pieceLive && !b.over && !done) {
         const Piece& p = b.piece;
+        const u32 line_ = spent(p.color, pale[p.color]);
         const float gy = ty + b.ghostY() - RIM, gx = tx + b.px;
         if (mine) for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) {
             if (!p.at(r, c)) continue;
             const int up = upside ? r + 1 : r - 1, low = upside ? r - 1 : r + 1;      // which of its rows is drawn above, which below
             const float x = gx + c * CELL, y = upside ? 2 * ty + VISIBLE - gy - (r + 1) * CELL : gy + r * CELL;
             if (y < ty || y + CELL > ty + VISIBLE) continue;
-            gfx::rect(x, y, CELL, CELL, (pale[p.color] & 0xFFFFFF) | 0x26000000);
-            if (up < 0 || up > 3 || !p.at(up, c)) gfx::rect(x, y, CELL, 1, pale[p.color]);
-            if (low < 0 || low > 3 || !p.at(low, c)) gfx::rect(x, y + CELL - 1, CELL, 1, pale[p.color]);
-            if (c == 0 || !p.at(r, c - 1)) gfx::rect(x, y, 1, CELL, pale[p.color]);
-            if (c == 3 || !p.at(r, c + 1)) gfx::rect(x + CELL - 1, y, 1, CELL, pale[p.color]);
+            gfx::rect(x, y, CELL, CELL, (line_ & 0xFFFFFF) | 0x26000000);
+            if (up < 0 || up > 3 || !p.at(up, c)) gfx::rect(x, y, CELL, 1, line_);
+            if (low < 0 || low > 3 || !p.at(low, c)) gfx::rect(x, y + CELL - 1, CELL, 1, line_);
+            if (c == 0 || !p.at(r, c - 1)) gfx::rect(x, y, 1, CELL, line_);
+            if (c == 3 || !p.at(r, c + 1)) gfx::rect(x + CELL - 1, y, 1, CELL, line_);
         }
         gfx::canvas(glass[page], tx, ty);
         toyWords();                                                      // words and loose sand stay behind the piece you are steering
         for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) {
             const int by = b.py - RIM + r * CELL;
             const float x = tx + b.px + c * CELL, y = upside ? ty + VISIBLE - by - CELL : ty + by;
-            if (p.at(r, c) && by >= -2) gfx::sprite(SPR_CELL_1 + p.color - 1, x, y);
+            if (p.at(r, c) && by >= -2) gfx::sprite(SPR_CELL_1 + p.color - 1, x, y), strikeCell(p.color, x, y, CELL);
         }
         if (p.toy) { int r, c; p.toyAt(r, c); const float y = b.py - RIM + r * CELL + 6; if (y > 0) drawToy(p.toy, p.color, tx + b.px + c * CELL + 6, ty + y, 1); }
     } else { gfx::canvas(glass[page], tx, ty); toyWords(); }
@@ -652,7 +696,7 @@ void Tank::draw(const Board& b, float tx, float ty, bool mine) {
         const float line = ty + VISIBLE - std::min(b.workT, PLUG_ROWS);
         for (int x = (int)(b.ticks / 2) % 8 - 8; x < W; x += 8) { const float l = std::max(0, x), r = std::min(W, x + 5); if (r > l) gfx::rect(tx + l, line - 1, r - l, 1, gfx::WHITE); }
     }
-    for (const auto& d : dust) if (d.life && d.y >= 0) gfx::rect(tx + (int)d.x, ty + (int)d.y, 2, 2, (kInk[d.c] & 0xFFFFFF) | (u32)std::min(255, d.life * 16) << 24);
+    for (const auto& d : dust) if (d.life && d.y >= 0) gfx::rect(tx + (int)d.x, ty + (int)d.y, 2, 2, (spent(d.c, kInk[d.c]) & 0xFFFFFF) | (u32)std::min(255, d.life * 16) << 24);
     for (const auto& c : carried) if (c.kind) drawToy(c.kind, c.color, tx + c.x, ty + c.y, 1);
     if (gain.t) {
         // out with a snap, a breath to read it, and off

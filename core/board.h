@@ -100,6 +100,8 @@ public:
     bool pieceLive = false, holdUsed = false, over = false;
     void rest() { pieceLive = false; spawnT = gap = 1 << 28; }      // no piece comes until one is handed over
     void hand(Piece p) { spawn(p); holdUsed = false; }
+    // The clock's loop: pieces that are known already and come before any new one is dealt. While `keeps`, every new one is written down there.
+    Piece again[16]; u8 nagain = 0, atAgain = 0; bool keeps = false;
     int ghostY() const;
     int speed() const { return gravity(); }      // of the piece, in 1/256 grain a tick
     static u8 shadeAt(int gx, int gy); // the shade a block's grain gets
@@ -140,6 +142,7 @@ public:
     void drain(int rows);
     void sift();                                 // nothing but the sand goes on: what still hangs in the air comes down              // after the end: everything sinks this far, out through the bottom
     bool still() const { if (clearT || workT || changed) return false; for (int y = 0; y < H - 1; y++) if (lo[y] <= hi[y]) return false; return true; }      // nothing moves any more (the lowest row never can)
+    bool awake(int y) const { return lo[y] <= hi[y]; }
     int topRow() const;                // highest row with settled sand (H if empty)
 
     static constexpr int MAX_EVENTS = 24;

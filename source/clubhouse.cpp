@@ -158,8 +158,9 @@ void Today::draw() const {
         const club::Task& w = club::TASK[club::taskOf(k.day, p)];
         const float mid = r.x + r.w / 2;
         gfx::text(FONT_TEXT, club::PART[p], mid, 4, gfx::INK, .5f, .85f);
-        gfx::label(FONT_TEXT, w.a, mid, 20, gfx::WHITE, .5f, fit(FONT_TEXT, w.a, 92, 1.05f));
-        gfx::label(FONT_TEXT, w.b, mid, 36, gfx::WHITE, .5f, fit(FONT_TEXT, w.b, 92, 1.05f));
+        char a[24], b[24]; club::fill(a, sizeof a, w.a, club::asks(w)); club::fill(b, sizeof b, w.b, club::asks(w));
+        gfx::label(FONT_TEXT, a, mid, 20, gfx::WHITE, .5f, fit(FONT_TEXT, a, 92, 1.05f));
+        gfx::label(FONT_TEXT, b, mid, 36, gfx::WHITE, .5f, fit(FONT_TEXT, b, 92, 1.05f));
         commas(q, sizeof q, club::PAYS[p]);
         const bool done = k.paid >> p & 1;
         const float wide = gfx::width(FONT_NUMBER, q, .85f) + 17, x = std::round(mid - wide / 2);
@@ -186,7 +187,7 @@ namespace {
 int seat(int b) { return b >= 18 && b < 24 ? b + 6 : b >= 24 && b < 30 ? b - 6 : b; }
 int row(int b) { return b == club::TENTANKS ? 3 : seat(b) / 6; }      // ten puzzles is one of the odd jobs, all of them one of the hard ones
 int outline(int b) { return b >= 24 && b < 28 ? 2 : b == club::TENTANKS ? 4 : b > club::TENTANKS ? 5 : b / 6; }          // all repairs are shields
-constexpr float TX = 8, TY = 5, CW = 49, CH = 45; float bx(int b) { return TX + 5 + (row(b) == 3 ? (b == club::TENTANKS ? 6 : seat(b) % 6) * 42.f + 3 : (b < club::TENTANKS ? b % 6 : 1.5f + (b - club::CLEARWATER) * 2) * CW + (CW - 36) / 2); } float by(int b) { return TY + 12 + row(b) * CH + (CH - 36) / 2; } constexpr float FALL = clubart::TOWEL.h + 18.f, LONG = clubart::TOWEL.h - 208.f; float down(int b, float now) { return !row(b) ? 0 : row(b) > 5 ? LONG : std::clamp(now, std::max(0.f, by(b) - 164), std::min(LONG, by(b) - 12)); } constexpr u64 FRONT = (1ull << club::BADGES) - 1; float sx(int s) { return TX + 45 + s % 3 * 89; } float sy(int s) { return TY + 44 + s / 3 * 76; } }
+constexpr float TX = 8, TY = 5, CW = 49, CH = 45; float bx(int b) { return TX + 5 + (row(b) == 3 ? (b == club::TENTANKS ? 6 : seat(b) % 6) * 42.f + 3 : (b < club::TENTANKS ? b % 6 : .5f + (b - club::CLEARWATER) * 2) * CW + (CW - 36) / 2); } float by(int b) { return TY + 12 + row(b) * CH + (CH - 36) / 2; } constexpr float FALL = clubart::TOWEL.h + 18.f, LONG = clubart::TOWEL.h - 208.f; float down(int b, float now) { return !row(b) ? 0 : row(b) > 5 ? LONG : std::clamp(now, std::max(0.f, by(b) - 164), std::min(LONG, by(b) - 12)); } constexpr u64 FRONT = (1ull << club::BADGES) - 1; float sx(int s) { return s < 4 ? TX + 26 + s * 72 : TX + 62 + (s - 4) * 72; } float sy(int s) { return TY + 44 + s / 4 * 76; } }
 void Towel::open() { t = 0; sewing = wave = -1; grains = 0; shown = 1; aim = false; at = 0; fresh = 0; for (int b = 0; b < club::BADGES + (int)club::SECRETS; b++) if (save.club.isFresh(b)) fresh |= 1ull << b;
     side = (fresh & ~FRONT) != 0; roll = side; down_ = low = down(pick, 0);                                         // what was found is shown first
     if (!(save.club.secrets() >> odd & 1) && save.club.secrets()) odd = __builtin_ctz(save.club.secrets());
@@ -382,7 +383,7 @@ void news::add(const club::Report& r) {
     case club::News::BADGE: if (badges <= 3) push("NEW BADGE", club::BADGE[k].name, clubart::BADGE[k]); break;
     case club::News::TASK: { char s[32], n[12], h[24]; commas(n, sizeof n, club::PAYS[k]); std::snprintf(s, sizeof s, "+%s", n); std::snprintf(h, sizeof h, "%s DONE", club::PART[k]); push(h, s, clubart::ICON[0], club::colorOf(save.club.day)); break; }
     case club::News::SECRET: push("SECRET FOUND", club::SECRET[k].name, clubart::SECRET[k]); if (ncards) cards[ncards - 1].secret = true; break;
-    case club::News::CARD: push("SWIM CARD FULL", "50,000 OF EACH", clubart::ICON[0]); break;
+    case club::News::CARD: { char s[24]; push("SWIM CARD FULL", club::fill(s, sizeof s, "# OF EACH", club::CARD), clubart::ICON[0]); } break;
     case club::News::THING: push("IN THE KIOSK FOR YOU", Kiosk::called(k), clubart::ICON[2]); break;
     }
 }

@@ -14,6 +14,7 @@ public:
         float girth = 0;                         // what is worn stands off so much further
         float yaw = 0;                           // which way all of it faces
         int t = 0;
+        float deep = 0;                          // how far down in Endless, 1 at depth 50
         bool low = false;                        // no room for a neck that stands up
         C3D_Mtx head;
     };
@@ -22,6 +23,8 @@ public:
     void step(const Body& b);
     scene::Mesh round(const Body& b, u32 favourite) const;
     scene::Mesh top(const Body& b) const;
+    scene::Mesh glow(const Body& b) const;       // what shines by itself
+    void lit(int color) { if (color > 0 && color < 5) hue = color, flash = 1; }
     V3 medal() const { return hung[0].p; }
     V3 medalFace() const { const V3 way = hung[0].p - hung[0].q; return norm(V3{std::clamp(way.x * .9f, -.6f, .6f), .10f, 1}); }
 private:
@@ -48,6 +51,10 @@ private:
     static constexpr int COILS = 14, TURNS = 8;      // of the drain snake
     float crawl = 0, rear = 0, fright = 0, stretch = 1, stretchV = 0; int cycle = 0;      // where its head is on its way round, how far that is up
     V3 snakeAt(float k) const;                   // so many coils behind its neck; below 0: its neck and head
+    // the comb jelly: where it is, how fast, which way its mouth points; its two lines; the colour that was drained last and how much of it is still to be seen
+    static constexpr int FISHING = 9;
+    V3 swimAt, swimV, mouth{0, 1, 0}; Dot tail[2][FISHING]; float lap = 0, roll_ = 0, flash = 0; int hue = 0;
+    void jelly(V3& side, V3& back) const;
     // on the head
     struct Spring { float x = 0, v = 0; void go(float to, float k, float c) { v += (to - x) * k; v *= c; x += v; } } tilt[2], tip, stalk[10][2];
     float ballX = 20, ballV = 0, ballY = 8, ballVy = 0, ballA = 0, squash = 0, arm = 0, armV = .05f, fish = 0, fishV = .02f, fishUp = 0;

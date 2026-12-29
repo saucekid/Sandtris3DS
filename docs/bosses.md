@@ -9,12 +9,12 @@ All nine are playable: REPAIRS in the solo menu, and in Endless every fifth dept
 | BAG FULL | the hose sucks up the top of the highest sand, then comes back and blows it all out again, mixed | drain any colour while it is there |
 | PUSH | two showers (three after the first hit) wet the sand under them and wash the tops off towers, the harder the closer a tower gets | keep one shower head buried for three seconds |
 | KEEP DRY | the tubes bleach sand white over up to 88 columns, and white joins with nothing | paint white sand with a piece (one paints about 1500 grains), then drain that colour |
-| DO NOT SQUEEZE | two attacks in turn: the arm pushes the right wall in and mixes the colours beside it, or its end comes up through the grate and swells under the sand | drain twice while it holds on, or drop two pieces hard on the bulge; three of either for the last hit |
+| DO NOT SQUEEZE | two attacks in turn: the arm pushes the right wall in and mixes the colours beside it, or its end comes up through the grate and swells under the sand | drop two pieces hard on the bulge (in Endless one will do for the first hit). Nothing hurts it while it squeezes; a drain then costs it one second |
 | LOST PROPERTY | the rope throws up to five solid things in, aiming for the gap your widest colour still has to close | drain next to a thing so it drops out below; two of them make a hit, and three the last one |
 | BACKWASH | pipes blow the sand up, then gravity turns over and another pipe keeps blowing | while down is up, pile sand on the ceiling over the open pipe, down to the dashed line: it gets too heavy, gravity gives in and it all drops down the pipe |
 | WET PAINT | a paint roller dips into the tray in the pump room, then lays one coat over the top 11 grains of your sand, in the colour you drained last; every other time it pulls one stripe from top to bottom instead, which cuts the sand in two | coat: put that colour in the 26 columns it leaves open before it dries. Stripe: bridge it with any colour and drain |
 | HEATING OFF | the heating pipe blows cold and freezes a sheet of your sand solid. Ice joins with nothing and holds up what lies on it. Between its attacks the pipe aims at the piece you are steering and freezes it in the air; land it sooner and it misses | drain the sand under the sheet until it falls, or drop a frozen piece hard on it (the first sheet breaks at once, later ones take two) |
-| RUNS FAST | in turn: a clock hand goes through the heap tick by tick and pushes the top along, or time runs in jumps, and every tick shakes the heap | pile sand in the hand's way until it bends and jams |
+| RUNS FAST | in turn: a loop in time, in which the hand goes on a notch with each of six pieces and then runs back and takes them all out again, or time runs in jumps, and every tick shakes the heap | the first drain makes it turn back at once, and its hand takes on that colour; drain another colour, with the same pieces, before the hand is round |
 
 **What a thing does to the sand.** Where it lands the sand goes up on both sides in its own layers, as deep as the thing is heavy
 (`HEAVY`, `Board::aside`). One that has been let go never stays: after 8 ticks without getting lower it slides sideways, after 36 it takes
@@ -79,7 +79,7 @@ plates that fall off one by one, over 72 ticks (`core/crack.h`). Paint does not 
 computer players 819 got past or repaired it, against 824 of 900 with nobody there. Its badge is ROLLER, in the fifth row of the towel. The roller's axle runs straight back towards the middle of the tank, as everything drawn in it does (`held` in
 `source/fight.cpp`); the tray lies flat on the pump room's floor, and an old heap is pumped away before it slides in. In the intro the roller waits for it: no dip before the tray is there.
 
-Three hits, then one last move on the touch screen or with A. Pieces fall slower than in any other mode and do not speed up (`PACE` in `core/boss.h`).
+Three hits, then one last move on the touch screen or with A. In REPAIRS pieces fall slower than in any other mode and do not speed up (`PACE` in `core/boss.h`). In Endless they fall at three quarters of the speed of the depth you came with (`Boss::pace`), and never slower than in REPAIRS. The faster they fall the shorter PUSH washes and BACKWASH blows; from about depth 13 PUSH opens one shower only.
 
 **How it is doing** is told by the two lane ropes the tank hangs between (`source/tally.cpp`). On the right rope three red floats sit
 at the top. A hit sends one down to the floor, where it flashes and turns green. The next one creeps down while a hit is building
@@ -97,21 +97,21 @@ there. (Since protocol 14 Endless shows only the blue float: nothing has to be r
 have hit it, the next depth waits just short of the line so you can finish the job, and the blue float hangs above the floor. It stops
 waiting 20 seconds after your last hit (30 for HEATING OFF and RUNS FAST), when the boss gets its attacks through, or after 40 seconds in
 all (`stays`, `held`, `waited` in `core/boss.cpp`). It never waits in a tank that is filling up. In Endless some rules are lighter: one
-lost thing or one crack is a hit, RUNS FAST swings its hand again right after a hit, PUSH opens two showers instead of three and is
+lost thing or one crack is a hit, RUNS FAST begins its next loop right after a hit, PUSH opens two showers instead of three and is
 choked in 2 seconds instead of 3, and BACKWASH blows less. The test `swim` plays 96 visits to each boss, once just playing on and once by somebody who goes
 for it, and fails if fewer than half get past, or if nobody can repair it.
 
 | 96 visits | past, just playing | lost, just playing | repaired, going for it |
 |---|---|---|---|
-| BAG FULL | 60 | 21 | 15 |
-| PUSH | 62 | 24 | 10 |
-| KEEP DRY | 77 | 14 | 5 |
-| DO NOT SQUEEZE | 75 | 21 | 31 |
-| LOST PROPERTY | 77 | 14 | 5 |
-| BACKWASH | 65 | 30 | 54 |
-| WET PAINT | 83 | 5 | 2 (8 just playing) |
-| HEATING OFF | 76 | 20 | 27 |
-| RUNS FAST | 67 | 11 | 7 (18 just playing) |
+| BAG FULL | 70 | 15 | 11 |
+| PUSH | 68 | 21 | 7 |
+| KEEP DRY | 82 | 10 | 4 |
+| DO NOT SQUEEZE | 86 | 9 | 26 |
+| LOST PROPERTY | 81 | 13 | 2 |
+| BACKWASH | 72 | 24 | 45 |
+| WET PAINT | 85 | 8 | 1 (3 just playing) |
+| HEATING OFF | 77 | 19 | 20 |
+| RUNS FAST | 87 | 8 | 2 |
 
 PUSH lost 26 of 48 before this, BACKWASH 19 of 48.
 
@@ -154,11 +154,11 @@ The computer players do not know how to fight a boss; they just play. That still
 | BAG FULL | 8 | 16 | 1.8 | 76 |
 | PUSH | 8 | 16 | 2.3 | 72 |
 | KEEP DRY | 13 | 11 | 2.3 | 71 |
-| DO NOT SQUEEZE | 2 | 22 | 1.3 | 67 |
+| DO NOT SQUEEZE | 0 | 24 | 0.2 | 53 |
 | LOST PROPERTY | 8 | 16 | 1.6 | 70 |
 | BACKWASH | 0 | 24 | 1.5 | 100 |
 
-DO NOT SQUEEZE and BACKWASH are beaten by aiming, which these players never do. Two others do aim: one goes for the bulge and wins 15 of 24, one piles over the open pipe and wins 19 of 24.
+DO NOT SQUEEZE and BACKWASH are beaten by aiming, which these players never do. Two others do aim: one goes for the bulge and wins 14 of 72, one piles over the open pipe and wins 19 of 24.
 
 Processor time for one frame at old 3DS speed in the emulator, 3D on, while the computer plays. A frame lasts 16.7 ms.
 
@@ -186,10 +186,26 @@ Rules: `Boss::chill` and `Boss::clock` in `core/boss.cpp`. Drawing: `source/heat
 - The cold follows the ground: the bell keeps its distance to the sand below it, what splashes runs downhill and falls over edges, and
   crystals shoot up where the frost arrives, longer on a peak and leaning out from a slope. Drawing only, no rules. `set hill 1` to `4`
   starts on low, sloped, peaked or high ground.
-- The hand gets longer when the heap drains away under it, never shorter, so what you pile up in front of it always counts. While
-  it sweeps only a colour you have just landed can drain, so it cannot finish a join for you. Test `jam`.
+- The loop: `Boss::looping`. From the moment it begins, the sand is written down on the same tape the puzzles wind back on (`core/puzzle.h`,
+  220 KB at the most in the tests, of 430). After the last notch it waits for the sand to come to rest, so a slow drain or a late chain still counts. Then
+  each piece gets 22 ticks to come out again and flies back to NEXT, which gives the same ones in the same order, and falls a quarter faster every time.
+- It winds on too far: what you had drained before the loop comes back up through the grate, 12 to 24 rows of it, in patches that never
+  reach from wall to wall. Points are kept, and it stops while there is still room for a piece. After three times it lets go (two in Endless).
+- The first drain of an attack does not hurt it: the hand goes straight to the last notch, takes that drain back and soaks up its colour from the
+  tip (`knows`). That colour is no use from then on: it drains, the hand shrugs, and it is taken back with the rest. Another colour breaks the
+  loop, and what has landed stays. So the drain that worked cannot simply be repeated, and no hit comes without a rewind (test `rewinds`).
+- Chains count link by link. If the drain that sets it off goes on into another colour, it learns that one as well, two at the most: the head of the hand
+  takes the first and its shaft the second. Later on a chain that comes to a colour it does not know is a hit, whatever it began with. A chain
+  that is still running when a loop is due is over before the loop begins. Test `learns`.
+- A colour it knows is struck out: grey with dark stripes, in the tank and on every piece, also in HOLD and NEXT, on the studs, in the spray and in the outline of where a piece lands. It drains without a flash, and the hand swings to and fro: no.
+- Going back takes everything along: the flaps of the grate lift for the sand, and a piece that was put aside flies from HOLD to its place in NEXT.
+- The jumps in time follow Endless (`usual`, `leap`): on average pieces fall at least a third faster than they do at that depth, with 20 ticks a beat; in REPAIRS a fifth faster than before.
+- The hand is white until it has learned a colour, and turns white again before the next attack. While it runs, only a colour you have just landed can drain. Test `loop`.
+- In Endless it learns only once: after the first hit any drain breaks it, and the loops are eight pieces long.
+- The studs under the hand take the colour of the piece that lit them.
 - Lower screen of HEATING OFF: a radiator with nine ribs, frozen into three blocks of clear ice, one for each hit still to do. A hit sends a lump of heat along the pipe; when it gets there a block cracks, falls and breaks, and that part of the radiator warms up. The last block holds until the player opens the valve. Icicles grow on the pipe with the cold and fall when it is hit; blocks and icicles answer to a touch.
 - FIXED! is drawn from only the part of each letter's square that the letter covers: 12.3 ms a frame down to 5.6 in Azahar, same picture to the pixel.
+- Intro of RUNS FAST: the big gear rolls in, the two small ones drop into its teeth, the spring opens. The hand ticks its name away, down through the grate. Then time goes back: the grains rise from the floor and every one is in its letter as the hand passes. The second time the ticks get quicker and quicker, and the hand cannot stop and swings out over the top.
 - Lower screen of RUNS FAST: gears turn a tooth with each tick, and each hit costs
   the clock one of them. You can tap both. That is only for fun.
 
@@ -197,10 +213,9 @@ Rules: `Boss::chill` and `Boss::clock` in `core/boss.cpp`. Drawing: `source/heat
 |---|---|---|---|
 | nobody there | 25 of 240 | | |
 | HEATING OFF | 20 of 96 | 2 of 24 | 19 of 48 |
-| RUNS FAST | 11 of 96 | 11 of 24 | 10 of 48 |
+| RUNS FAST | 11 of 96 | 8 of 24 | 6 of 24 |
 
-The one who knows the trick for RUNS FAST drops everything in front of the hand without looking at colours, which is why it does no
-better. DO NOT SQUEEZE lost 113 of 240 in Endless and now 98 of 480. PUSH lost 118 of 240, and now 24 of 96.
+The one who knows RUNS FAST is a strong player who keeps off the colour of the hand; the same strong player without that wins 8 of 24. DO NOT SQUEEZE lost 113 of 240 in Endless and now 98 of 480. PUSH lost 118 of 240, and now 24 of 96.
 
 ### The warning
 
@@ -249,6 +264,8 @@ Each one takes over one rule of the sand, and that same rule beats it:
 | 6 | BACKWASH | every pipe in the room | up through the grate | which way sand falls | run it out of sand |
 
 ## First drafts
+
+The six limbs at the tank
 
 The first pictures, made before there were rules. They showed that the tentacle hid too much, that the tubes need a lane down the middle for the piece, and that chrome has to be darker than enamel. A limb now builds only the half that faces the player, once for both eyes.
 
@@ -339,7 +356,7 @@ turned a planned heap into a mixed one.) Going out it moves a column every three
 
 **What it does to the tank.** It squeezes. The right wall moves inward by up to a third and the sand is pushed up. When it lets go, everything slides back. You hear the blower first and see the coil swell.
 
-**How to beat it.** A narrow tank is easier to join across. Join a colour while it squeezes, and the sudden drain pops a sucker off the glass and lets air out. The better you do, the thinner it gets.
+**How to beat it.** Drop pieces hard on the bulge. While it squeezes it cannot be hurt: you hold out, and a drain only makes it gasp for a moment and let go one second sooner. After the first hit the bulge no longer stays put: it pokes up in one place after another, the grate rattles there for a third of a second first, and it is up for about a second. A hard drop sends it off to the next place at once.
 
 **It gets worse.** It shakes the tank between squeezes, which throws loose sand up a little. For the last hit it is half empty and flops over the rim, and slams push it back out.
 

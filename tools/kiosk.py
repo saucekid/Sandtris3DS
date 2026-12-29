@@ -251,12 +251,13 @@ def bead(c):
     for y in (1, 2):
         for x in (2, 3, 4): a[y, x, :3] = a[y, x, :3] * .5 + .5
     return a
-ROPES = [(R, W), (B, Y), (G, W), (PINK, SKY), ((66, 98, 158), ORANGE), ((90, 60, 150), (190, 160, 240))]
+ROPES = [(R, W), (B, Y), (G, W), (PINK, SKY), ((66, 98, 158), ORANGE), ((90, 60, 150), (190, 160, 240)),
+         (R, Y, B, G), (Y, (44, 42, 50)), ((236, 78, 92), (238, 250, 214), (48, 146, 84)), ((184, 122, 70), (238, 206, 152)), ((52, 46, 58), (255, 146, 190), (250, 204, 74), (246, 244, 236))]
 def ropeicon(k):
     a = new(42, 34)
     for oy, off in ((5, 0), (20, 2)):
         for i in range(-1, 6):
-            b = bead(ROPES[k][(i + off + 1) // 3 % 2]); y = oy + round(1.3 * math.sin(i * .9 + oy)); x = 1 + i * 8
+            b = bead(ROPES[k][(i + off + 1) // (3 if len(ROPES[k]) < 3 else 2) % len(ROPES[k])]); y = oy + round(1.3 * math.sin(i * .9 + oy)); x = 1 + i * 8
             for yy in range(10):
                 for xx in range(8):
                     if b[yy, xx, 3] and 0 <= x + xx < 42: a[y + yy, x + xx] = b[yy, xx]
@@ -567,8 +568,17 @@ ITEMS += list(zip(("SHIVER", "WET EAR", "WAITING", "CANNONBALL", "NO WAY", "SIGH
 ITEMS += [(n, None) for n in ("NICE!", "OOPS!", "SORRY", "LUCKY", "AGAIN", "HA HA", "SPLOSH")]
 ITEMS += [(n, towelicon(k)) for k, n in enumerate(("DECKCHAIR", "CHECKS", "BUBBLES", "WAVES", "SUNSET", "CHEVRON", "LANE", "FINISH LINE", "HOT AND COLD", "FRESH PAINT", "LEFT FEET", "PLASTERS", "TENTACLE", "NIGHT POOL", "LAYERS", "PLUG CHAIN", "SEVEN WAVES"))]
 TOWELS = 17
-ITEMS += [(n, ropeicon(k)) for k, n in enumerate(("RED ROPE", "BLUE ROPE", "GREEN ROPE", "CANDY ROPE", "DUSK ROPE", "GRAPE ROPE"))]
+ITEMS += [(n, ropeicon(k)) for k, n in enumerate(("RED ROPE", "BLUE ROPE", "GREEN ROPE", "CANDY ROPE", "DUSK ROPE", "GRAPE ROPE", "SAND ROPE", "WASP ROPE", "MELON ROPE", "CORK ROPE", "LICORICE ROPE"))]
 ITEMS += [(n, blot(new(), f)) for n, f in (("BUCKET", bucket), ("VISOR", visor), ("PAPER BOAT", boat), ("PARASOL", parasol), ("CONE", cone), ("JELLYFISH", jelly), ("SANDCASTLE", castle), ("DIVER", diver), ("NOODLES", noodles), ("FISHBOWL", bowl), ("SPRINKLER", sprinkler), ("SPRINGBOARD", board))]
+def cup(x, y):                                                              # with what the sea makes of it beside it
+    if y < -9 and (seg(x, y, (-3, -8), (-1.4, -14)) < 1.2 or seg(x, y, (-1.4, -14), (5, -17)) < 1.2): return Y
+    def one(a, b):
+        if -10.5 < b < -7.4 and abs(a) < 9.6: return light(SKY, .6) if b < -9 else dark(W, .86)
+        if -7.4 <= b < 15 and abs(a) < 8.6 - (b + 7.4) * .12: c = B if -1 < b < 4 else R if 4 <= b < 6 else W; return dark(c, .82) if a > 4 else c
+    c = one(x + 4, y)
+    if c: return c
+    return one((x - 11) * 2.9, (y - 10) * 2.9)
+ITEMS.append(("FOAM CUP", blot(new(), cup)))
 def porthole(k):
     """A window in a white frame, with a piece of the real view in it."""
     import views
@@ -704,10 +714,71 @@ def lampcloth(x, y):
             if d < 1.1: return (226, 255, 226)
             if d < 1.9: return (70, 206, 214) if q % 2 else (214, 130, 214)
     return (92, 104, 140) if abs(x) < 3.6 and y % 2.4 < 1.5 else (62, 78, 116) if abs(x) < 3.6 else (28, 40, 82) if (int(x) + int(y)) % 4 else (44, 60, 108)
+def figure(paint_, legs_):
+    """One suit from neck to ankles, light from the upper left. The painter gets how far along the limb, and which part."""
+    def f(x, y):
+        u = abs(x); y += 17; half = 9.2 + .9 * math.cos((y - 4) / 14 * math.pi); c = None
+        if 0 <= y < 18 and u < half and not neck(x, y, 2.4): c = paint_(x, y)
+        elif 18 <= y < 33 and .9 < u < half + .2: c = legs_(x, y)
+        elif u > 6:
+            t = (u - 7.5) * .5 + y * .866; s = (u - 8.2) * .866 - (y - 1) * .5
+            if -1 < t < 15 and abs(s - .4) < 3.4: c = dark(paint_(x, y), .9 if x > 0 else 1)
+        if c is None: return None
+        return light(c, .25) if -half + 1.4 < x < -half + 3 else dark(c, .8) if x > half - 2.6 or .9 < x < 2.4 and y > 19 else c
+    return f
+def sandsuit():
+    """All four sands in wavy layers, as it is worn, running out at the cuffs and lying round its feet."""
+    def layer(x, y):
+        w = (y + 1.5 * math.sin(x * .42 + y * .1) + .8 * math.sin(x * .95 + 2)) / 4.9
+        c = (G, Y, R, B)[int(math.floor(w)) % 4]; n = noise(int(x + 40), int(y + 9))
+        if w % 1 < .22: c = light(c, .34)
+        return light(c, .22) if n > .86 else dark(c, .84) if n < .15 else c
+    fig = figure(layer, layer)
+    def f(x, y):
+        heap = 16.6 - 4.4 * max(0, 1 - (abs(x) / 15) ** 1.6) + .7 * math.sin(x * 1.3)
+        if y > heap and abs(x) < 15.5: c = (Y, R, G, B)[int((y - heap) * .62 + abs(x) * .16) % 4]; return light(c, .3) if y < heap + 1 else dark(c, .88) if noise(int(x + 30), int(y + 50)) < .3 else c
+        for px_, py_, c in ((-15.5, 1, R), (-14.5, 4, Y), (-15.5, 7.5, B), (15.5, 2, G), (14.5, 5.5, R), (15.5, 9, Y)):
+            if -.1 <= x - px_ < 1.9 and -.1 <= y - py_ < 1.9: return c
+        return fig(x, (y + 1.6) * 1.06 - .4)
+    return blot(new(), f)
+def lanternfish():
+    """A deep blue skin with a pale belly and lamps down its sides, and the lantern it is named after, hanging over the shoulder."""
+    SKIN, BELLY, GLOW = (44, 70, 134), (120, 146, 196), (112, 244, 236)
+    def cloth_(x, y):
+        for q in range(4):
+            for s in (-1, 1):
+                d = math.hypot(x - s * 6.3, y - 4 - q * 4.2)
+                if d < 1.25: return W
+                if d < 2.3: return GLOW
+        if abs(x) < 3.8 and y < 18: return dark(BELLY, .82) if y % 3 < 1 else BELLY
+        return light(SKIN, .16) if (int(x + 40) + int(y) * 2) % 5 == 0 else SKIN
+    def legs_(x, y):
+        d = math.hypot(abs(x) - 5.4, y - 25.5); return W if d < 1.2 else GLOW if d < 2.2 else cloth_(12, y)
+    fig = figure(cloth_, legs_); path = [(-3, -9), (-1, -15), (5, -17), (11, -15.4), (14.4, -11)]
+    def f(x, y):
+        d = math.hypot(x - 14.6, y + 6.6)
+        if d < 2.5: return W if x + y < 8.2 else (255, 244, 170)
+        if d < 4.4: return Y
+        if min(seg(x, y, path[i], path[i + 1]) for i in range(4)) < 1.15 and (y < -10): return light(SKIN, .30) if y < -15 else SKIN
+        if d < 5.6 and (int(x + 40) + int(y + 40)) % 2: return light(Y, .1)
+        return fig((x + 3.4) * 1.10, (y - 2.0) * 1.10)
+    return blot(new(), f)
+def comb(x, y):
+    """A comb jelly on a slant: see-through, with lights of all four colours down its combs and two fishing lines behind it."""
+    c, s = math.cos(.42), math.sin(.42); a, b = (x - 2) * c + (y + 4) * s, (y + 4) * c - (x - 2) * s
+    r = 10.4 * math.sqrt(max(0, 1 - (b / 12.4) ** 2)) * (1 + .22 * b / 12.4)
+    if abs(b) < 12.4 and abs(a) < r:
+        for k in (-.62, 0, .62):
+            if abs(a - k * r) < 1.15 and -9.6 < b < 9.4: q = (R, Y, G, B)[min(3, int((b + 9.6) / 4.8))]; return W if (b + 9.6) % 4.8 < 1.2 else q
+        if abs(a) > r - 1.1 or abs(b) > 11.4: return (150, 214, 240) if a + b > 0 else (226, 248, 255)
+        return (40, 104, 160) if a > r * .3 else (58, 132, 186)
+    for e in (-1, 1):
+        if 8 < b < 25 and abs(a - e * 4.4 - 1.7 * math.sin(b * .55 + e)) < .85: return (255, 196, 226)
 ITEMS += [("JUST A TOWEL", wrapicon()), ("BUBBLE BATH", foamicon())]
-ITEMS += [("SAND SUIT", whole(sandcloth, lambda x, y: dark((198, 150, 96), .84) if noise(int(x + 40), int(y)) < .16 else (198, 150, 96))), ("LANTERN FISH", whole(lampcloth, lambda x, y: (70, 206, 214) if 24 < y < 26 and 4 < abs(x) < 6 else (28, 40, 82)))]
+ITEMS += [("SAND SUIT", sandsuit()), ("LANTERN FISH", lanternfish())]
 ITEMS += [(n, porthole(k)) for k, n in enumerate(("TILES", "KELP", "SLIDE", "CISTERN", "LAUNDRY", "PADDLING POOL", "POOLROOMS"))]
 ITEMS += [(n, blot(new(), f)) for n, f in (("BATH PLUG", plug), ("SUDS", bubbles), ("BALLOON", balloon), ("TOWEL CAPE", cape), ("LANE SCARF", scarf), ("FLAG LINE", flagline), ("HANDFUL", handful), ("LOCKER KEY", lockerkey), ("GOLD MEDAL", medal), ("DRAIN SNAKE", snake))]
+ITEMS.append(("COMB JELLY", blot(new(), comb)))
 def word(s, c):
     """In a balloon cut from enamel, in letters of loose sand."""
     import font
@@ -746,8 +817,11 @@ def main():
         else: a = outline(a, INK)
         add('I%d' % len(names), a); names.append(n)
     add('SHUT', locker(False)); add('OPEN', locker(True)); add('LEAF', leaf()); add('BADGE', outline(badge(), INK))
+    dyed, beads = {}, []
     for i, p in enumerate(ROPES):
-        for j in range(2): add('BEAD%d' % (i * 2 + j), bead(p[j]))
+        for j in range(4):
+            if (c := p[j % len(p)]) not in dyed: dyed[c] = 'DYE%d' % len(dyed); add(dyed[c], bead(c))
+            beads.append(dyed[c])
     for i in range(TOWELS):
         a = np.zeros((26, 100, 4))
         for yy in range(26):
@@ -764,7 +838,8 @@ def main():
         f.write('#pragma once\n// Written by tools/kiosk.py\n#include "atlas.h"\nnamespace shop {\n')
         f.write('constexpr Rect ITEM[] = {%s};\n' % ', '.join(r('I%d' % i) for i in range(len(names))))
         f.write('constexpr Rect SHUT = %s, OPEN = %s, LEAF = %s, BADGE = %s;\n' % tuple(map(r, ('SHUT', 'OPEN', 'LEAF', 'BADGE'))))
-        f.write('constexpr Rect BEAD[] = {%s};\nconstexpr Rect CLOTH[] = {%s};\n' % (', '.join(r('BEAD%d' % i) for i in range(12)), ', '.join(r('CLOTH%d' % i) for i in range(TOWELS))))
+        f.write('constexpr Rect BEAD[] = {%s};\nconstexpr Rect CLOTH[] = {%s};\n' % (', '.join(map(r, beads)), ', '.join(r('CLOTH%d' % i) for i in range(TOWELS))))
+        f.write('constexpr int HUES[] = {%s};\n' % ', '.join(str(len(p)) for p in ROPES))
         f.write('constexpr const char* NAME[] = {%s};\n}\n' % ', '.join('"%s"' % n for n in names))
     with open(HERE + '/../source/wraps.h', 'w', newline='\n') as f:      # every towel once more, cut to go round a Mii
         ink = {}; rows = []

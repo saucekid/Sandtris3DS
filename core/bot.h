@@ -8,6 +8,7 @@ namespace sand {
 
 class Bot {
 public:
+    u8 shun = 0;                          // a colour that is no use to it now
     void start(int skill, u32 seed);      // 0 easy .. 2 hard
     u8 think(const Board& b);             // this tick's buttons
 

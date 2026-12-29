@@ -474,6 +474,15 @@ def basin():
             p = [part.put((x + a * size, y + b * size, BEHIND), (0, .5, .8), ((u + a * 20) / 256, (4 + (1 - b) * 20) / 256)) for a, b in ((0, 0), (1, 0), (1, full), (0, full))]
             part.i += [(p[0], p[1], p[2]), (p[0], p[2], p[3])]
         y += size
+    # and from behind, for whoever spins it by blowing into the microphone: closed all round, white, with large tiles
+    ring(outline(0), BEHIND - .3, outline(0), FRONT - .3, 'cream')
+    mid = part.put((0, (HIGH_ + LOW) / 2, BEHIND - .3), (0, .5, -.8), SPOT['white'])
+    edge = [part.put((*q_, BEHIND - .3), (0, .5, -.8), SPOT['white']) for q_ in outline(0)[:-1]]
+    part.i += [(mid, b, a) for a, b in zip(edge[::-1], edge[-2::-1] + edge[-1:])]
+    wide, foot, tall = SIDE - 1.1, LOW + 1.1, HIGH_ - LOW - 2.2
+    for j, (top, low) in enumerate(((170, 215.5), (170, 215.5), (163, 215.5))):                         # the pool's wall three times over, the waterline at the top
+        p = [part.put((wide * (1 - 2 * a), foot + (j + b) * tall / 3, BEHIND - .45), (0, .5, -.8), ((.5 + a * 255) / 256, (low + (top - low) * b) / 256)) for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        part.i += [(p[0], p[1], p[2]), (p[0], p[2], p[3])]
     return part
 
 

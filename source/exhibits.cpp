@@ -165,17 +165,22 @@ void drawCold(const Stall& s) {
     heating(p, 6, unit(s) * size(s) * .92f, .35f + .65f * s.v[0], 0, [&](float u) { return .4f * s.v[0] * std::sin(u * 22 - s.t * 26); });
 }
 
-// RUNS FAST: a hand on a hub in the ceiling goes through the heap, tick by tick, and pushes the top aside.
+// RUNS FAST: a hand on a hub in the ceiling. With each of five ticks a pinch of sand comes down; then it runs back, and out they come again, the last one first.
 void tickTock(Stall& s, Bed& b) {
-    const int k = s.n % 13, n = s.n / 13;
-    const float out = smooth(0, 20, s.n);
-    aim(s, s.home, mixf(98, b.surface(s.home) + 5, out));
-    const int at = n % 14;
-    s.v[1] = (at < 7 ? at - 3 : 10 - at) * 5.5f * out;                       // where its tip is going, from the middle of its column
-    if (k == 0 && s.n > 20) {
-        snd::play(SFX_TICK, .3f, n & 1 ? .84f : 1);
-        const float way = at < 7 ? 1 : -1;
-        for (int q = 0; q < 12; q++) { const float x = s.home + s.v[0] + way * any() * 5, y = b.surface(x); if (y > s.y.x + 2) continue; b.toss(x, y - 2, way * (.5f + .012f * dice(100)), -.9f - .01f * dice(90), b.take(x)); }
+    constexpr int ONE = 26, UP = 11, HOLD = 5 * ONE + 14, ALL = HOLD + 5 * UP + 24;
+    const int k = std::max(0, s.n - 20) % ALL;
+    aim(s, s.home, 84);
+    const bool back = k >= HOLD;
+    const int n = back ? std::max(0, 5 - (k - HOLD) / UP - 1) : std::min(5, k / ONE);      // ticks it is on by
+    s.v[1] = 17 - 6.8f * n;                                                 // where its tip is going, from the middle of its column
+    if (s.n > 20 && !back && k % ONE == 0 && n) {
+        snd::play(SFX_TICK, .3f, .84f + .05f * n);
+        for (int q = 0; q < 26; q++) b.toss(s.home + s.v[1] + any() * 4, s.y.x + 10 + any() * 4, any() * .12f, .6f, 1 + (n * 3 + 1) % 4);
+    }
+    if (back && (k - HOLD) % UP == 0 && (k - HOLD) / UP < 5) {
+        snd::play(SFX_FLICK, .3f, 1.5f - .08f * n);
+        const float from = s.home + 17 - 6.8f * (n + 1);
+        for (int q = 0; q < 26; q++) { const float x = from + any() * 6, y = b.surface(x); if (const int c = b.take(x)) b.suck(x, y, s.home + s.v[0], s.y.x + 4, c); }
     }
     s.v[2] = (s.v[2] + (s.v[1] - s.v[0]) * .26f) * .62f; s.v[0] += s.v[2];
 }
@@ -183,18 +188,18 @@ void drawTick(const Stall& s) {
     const float w = unit(s), z = size(s), a = s.live.x > .02f ? s.v[0] : 0;
     V3 p[4];
     for (int i = 0; i < 4; i++) { const float u = i / 3.f; p[i] = room(s.home + a * u + 13 * s.tied.x * std::sin(u * 3.1f), 12 + (s.y.x - 12) * u, deep(s) - 4 * u); }
-    hand(p, 4, w * z * 1.15f, RED);
+    hand(p, 4, w * z * 1.15f, ENAMEL);
     put(knob, room(s.home, 14, deep(s) - 10), a * .02f, 0, w * z * 1.1f, .5f);
 }
 }
 const Exhibit EXHIBIT[sand::BOSSES] = {           // in the order of sand::BossKind
-    {"BAG FULL", "HOSE", "IT EATS SAND, THEN BLOWS IT BACK.", "DRAIN WHILE IT IS AT IT: IT CHOKES.", hose, drawHose},
-    {"PUSH", "SHOWER", "ITS WATER WASHES TOWERS DOWN.", "KEEP A SHOWER HEAD BURIED IN SAND.", shower, drawShower},
-    {"KEEP DRY", "TUBES", "WHITE SAND JOINS WITH NOTHING.", "PAINT IT WITH A PIECE, AND DRAIN IT.", tubes, drawTubes},
-    {"DO NOT SQUEEZE", "ARM", "IT SQUEEZES AND MIXES YOUR SAND.", "DRAIN, OR SLAM IT WHERE IT SWELLS.", arm, drawArm},
-    {"LOST PROPERTY", "ROPE", "IT THROWS THINGS IN THE SAND.", "DRAIN TWO OF THEM OUT FOR A HIT.", rope, drawRope},
-    {"BACKWASH", "PIPES", "THEY BLOW THE SAND BACK UP.", "UPSIDE DOWN, PILE SAND OVER THE PIPE.", pipe, drawPipe},
-    {"WET PAINT", "ROLLER", "IT PAINTS WITH WHAT YOU DRAINED LAST.", "FILL THE GAP IT LEAVES, SAME COLOUR.", roller, drawRoller},
-    {"HEATING OFF", "HEATER", "IT FREEZES YOUR SAND SOLID.", "DRAIN BELOW THE ICE, OR SLAM ICE ON IT.", cold, drawCold},
-    {"RUNS FAST", "HANDS", "THEY SWEEP THE TOP OF THE HEAP AWAY.", "PILE SAND IN THEIR WAY UNTIL THEY JAM.", tickTock, drawTick},
+    {"BAG FULL", "HOSE", "IT SUCKS UP SAND AND BLOWS IT BACK.", "DRAIN WHILE IT SUCKS TO CHOKE IT.", hose, drawHose},
+    {"PUSH", "SHOWER", "ITS WATER WASHES YOUR PILES FLAT.", "KEEP A SHOWER HEAD BURIED IN SAND.", shower, drawShower},
+    {"KEEP DRY", "TUBES", "ITS WHITE SAND LINKS WITH NOTHING.", "COLOUR IT WITH A PIECE, THEN DRAIN.", tubes, drawTubes},
+    {"DO NOT SQUEEZE", "ARM", "IT SQUEEZES AND MIXES YOUR SAND.", "DROP PIECES HARD ON THE BULGE.", arm, drawArm},
+    {"LOST PROPERTY", "ROPE", "IT THROWS THINGS INTO YOUR SAND.", "DRAIN TWO OF THEM TO LAND A HIT.", rope, drawRope},
+    {"BACKWASH", "PIPES", "THEY BLOW THE SAND BACK UP.", "WHILE UPSIDE DOWN, BURY THE PIPE.", pipe, drawPipe},
+    {"WET PAINT", "ROLLER", "IT PAINTS WITH WHAT YOU DRAINED LAST.", "FILL ITS GAP WITH THAT COLOUR.", roller, drawRoller},
+    {"HEATING OFF", "HEATER", "IT FREEZES YOUR SAND.", "DRAIN BELOW THE ICE, OR SLAM ICE ON IT.", cold, drawCold},
+    {"RUNS FAST", "HANDS", "IT TAKES BACK THE COLOUR YOU DRAINED.", "DRAIN A DIFFERENT ONE TO HIT IT.", tickTock, drawTick},
 };

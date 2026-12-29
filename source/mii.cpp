@@ -636,6 +636,9 @@ void Mii::update() {
     drag[0].v -= turn[0].v * .0016f + turn[2].v * .003f + hip[0].v * .012f; drag[1].v += turn[1].v * .003f - vy * .010f;
     drag[0].go(0, .035f, .945f); drag[1].go(0, .035f, .945f);
     spin += .004f + turn[0].v * .02f + drag[0].v * .5f;
+    if (deepT && !--deepT) deep = 0;
+    tight.go(24.f / (24 + std::max(0, deep - 1)), .10f, .80f);                   // foam gives way to the water over it: half as big at depth 25, a third at 50, and it springs back up here
+    kick += acting >= 0 || want == CHEER ? .34f : want == BRACE ? .22f : .085f;
     slosh.v += hip[0].v * .02f + lean.v * .004f; slosh.go(0, .045f, .94f);
     bob.v -= vy * .10f + squash.v * 6; bob.go(0, .06f, .92f);
     float stir = std::fabs(hip[0].v) * .25f + std::fabs(vy) * .35f + std::fabs(turn[0].v) * .03f;
@@ -1044,9 +1047,9 @@ void Mii::build() {
     {
         Dangle::Body d; d.hips = H; d.belly = belly; d.neck = neck; d.palm[0] = palm[0]; d.palm[1] = palm[1]; d.fore[0] = fore[0]; d.fore[1] = fore[1]; d.skull = skull; d.skullY = skullY;
         d.roll = turn[2].x * RAD + a * .5f; d.nod = turn[1].x * RAD; d.turn = turn[0].x * RAD; d.girth = suit == ROBE || suit == WRAPPED ? 1.8f : suit == FOAM ? 5 : suit == LESSON ? 1 : .3f; d.yaw = facing + about.x * (float)M_PI; d.t = t; d.head = headM;
-        d.low = holding == TURN;
+        d.low = holding == TURN; d.deep = std::min(1.f, deep / 50.f);
         dangle.step(d);
-        along = dangle.round(d, fav);
+        along = dangle.round(d, fav); combs = dangle.glow(d);
         trail = dangle.top(d);
         Regalia::On w; w.suit = suit; w.along = with; w.cap = cap == 7; w.lens = eyes == 5; w.stir = stirred;
         if (Regalia::any(w)) {
@@ -1076,6 +1079,33 @@ void Mii::build() {
             for (int n = from; n < from + 10; n++) q.m.v[n].c = 0xFFE8D8FF;      // in the hem's colour where it leaves it
         }
         trail = q.m;
+    }
+    if (cap == CAPS + wardrobe::LEGS) {                                           // its own, coming out at the top: whoever goes down far enough gets there
+        Builder q; q.m = fresh(420, 2200);
+        if (q.m.v) {
+            const u32 skin = pack(SKIN[look.skin]), fav = pack(SHIRT[look.shirt]);
+            const float bob_ = .9f * std::sin(kick * .5f), sway_ = drag[0].x * 14, wide = want == CHEER || acting >= 0 ? .34f : .12f;
+            const V3 waist = {0, worn.crest + bob_, 0}, seat = waist + V3{sway_ * .3f, 6.4f, drag[1].x * 4};
+            const V3 trunk[4] = {waist, waist + V3{sway_ * .12f, 3, 0}, seat, seat + V3{0, 2.0f, 0}}; const float tr[4] = {8.2f, 8.8f, 8.2f, 4.4f};
+            q.tube(trunk, tr, 4, 10, fav);
+            for (int s = -1; s <= 1; s += 2) {
+                const float a = kick + (s > 0 ? (float)M_PI : 0), out_ = wide + .20f * (1 + std::sin(a)), fro = .38f * std::cos(a), bend = .55f + .50f * std::sin(a - .9f);
+                const V3 hip_ = seat + V3{s * 4.3f, -.6f, 0}, up_ = norm({s * out_ + sway_ * .03f, 1, fro}), knee = hip_ + up_ * 9.6f;
+                const V3 low = norm({s * (out_ - bend * .55f), 1 - bend * .45f, fro - bend * .9f}), heel = knee + low * 9.0f;
+                const V3 leg[6] = {hip_, hip_ + up_ * 4.6f, hip_ + up_ * 4.8f, knee, knee + low * 4.4f, heel}; const float lr[6] = {4.6f, 5.0f, 3.9f, 3.5f, 3.4f, 2.6f};
+                const int from = q.v;
+                q.tube(leg, lr, 6, 7, skin);
+                for (int n = from; n < std::min(q.v, from + 14); n++) q.m.v[n].c = fav;      // the legs of its trunks
+                const V3 toe = norm(V3{s * .25f, .35f, .9f}); q.ball(heel + toe * 2.4f + low * .4f, toe, 3.0f, 1.55f, skin);
+            }
+            for (int k = 0; k < 6; k++) {                                         // what it kicks up
+                const float u = std::fmod(kick * .16f + k * .37f, 1.f), g = k * 2.4f + std::floor(kick * .16f + k * .37f) * 1.7f, r = 8 + 13 * u, y_ = worn.crest + 2 + 26 * u * (1 - u) - 7 * u;
+                const V3 at = {r * std::sin(g), y_, r * std::cos(g)}, p[3] = {at - V3{0, 1, 0}, at, at + V3{0, 1, 0}}; const float w[3] = {.2f, 1.1f, .2f};
+                q.tube(p, w, 3, 4, 0xFF1FC6FF);
+            }
+            trim(q.m, q.v, q.i);
+            trail = q.m;
+        }
     }
     if (cap == CAPS + wardrobe::RAIN) {                                           // it rains on whoever sulked: some of it lands on the head, the rest runs past
         constexpr int DROPS = 16;
@@ -1454,6 +1484,7 @@ void Mii::draw(V3 at, float k, float yaw, const C3D_Mtx* onto) const {
         if (worn.loose.ni) {
             Mtx_Translate(&m, worn.pivot.x, worn.pivot.y, worn.pivot.z, true);
             if (worn.way == wardrobe::Made::SWING) { Mtx_RotateZ(&m, drag[0].x * .5f, true); Mtx_RotateX(&m, .95f + std::clamp(drag[1].x, -.5f, .6f), true); }      // it lies at the back of the neck
+            else if (worn.way == wardrobe::Made::SHRINK) { Mtx_RotateZ(&m, drag[0].x * .40f + .03f * std::sin(t * .037f), true); Mtx_RotateX(&m, std::clamp(drag[1].x * .5f, -.22f, .22f), true); const float k = std::max(.12f, tight.x), w_ = std::max(.12f, k - tight.v * 1.5f); Mtx_Translate(&m, 0, 2 * std::max(0.f, 1 - k), 0, true); Mtx_Scale(&m, w_, k, w_); }
             else if (worn.way == wardrobe::Made::TURN) Mtx_RotateY(&m, spin, true);
             else if (worn.way == wardrobe::Made::WOBBLE) { Mtx_RotateZ(&m, drag[0].x * .45f + .035f * std::sin(t * .043f), true); Mtx_RotateX(&m, std::clamp(drag[1].x * .6f, -.25f, .25f), true); }
             else if (worn.way == wardrobe::Made::CRAWL) {                         // once round in a good half minute
@@ -1464,6 +1495,7 @@ void Mii::draw(V3 at, float k, float yaw, const C3D_Mtx* onto) const {
             scene::draw(worn.loose, m, q);
         }
     }
-    if (along.ni) { Look q; q.rim = .25f; q.shine = with == wardrobe::CAPE ? .02f : with == wardrobe::BUBBLES ? .6f : with == wardrobe::MEDAL || with == wardrobe::SNAKE ? .7f : .35f; if (onto) q.shade(); if (!(onto && with == wardrobe::BUBBLES)) scene::draw(along, bw, q); }
+    if (along.ni) { Look q; q.rim = .25f; q.shine = with == wardrobe::CAPE ? .02f : with == wardrobe::BUBBLES || with == wardrobe::COMB ? .6f : with == wardrobe::MEDAL || with == wardrobe::SNAKE ? .7f : .35f; if (onto) q.shade(); if (!(onto && (with == wardrobe::BUBBLES || with == wardrobe::COMB))) scene::draw(along, bw, q); }
+    if (combs.ni && !onto) { Look q; q.lit = q.rim = q.shine = 0; q.cull = GPU_CULL_NONE; scene::draw(combs, bw, q); }
     if (regalia.light.ni && !onto) { Look q; q.lit = q.rim = q.shine = 0; scene::draw(regalia.light, bw, q); }      // last: it shines through nothing
 }

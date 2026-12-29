@@ -24,6 +24,11 @@ void gores(Builder& b, V3 c, V3 up, float turn, float r, float tall, const u32* 
 }
 V3 turned_(V3 p, float a) { const float c = std::cos(a), s = std::sin(a); return {p.x * c + p.z * s, p.y, p.z * c - p.x * s}; }
 constexpr float BOWL = 20, WATER = 4;
+// The comb jelly's way round its wearer: high behind the head, low in front of the chest, never before the face.
+V3 combWay(V3 neck, float a, float s) { return neck + V3{(49 + 3 * std::sin(s * .37f)) * std::sin(a), -7 - 25 * std::cos(a) + 4 * std::sin(s * .9f), 40 * std::cos(a)}; }
+u32 blend(u32 a, u32 b, float t) { u32 o = 0; for (int k = 0; k < 32; k += 8) { const float p = (float)(a >> k & 255), q = (float)(b >> k & 255); o |= (u32)(p + (q - p) * t) << k; } return o; }
+constexpr u32 COMBS[4] = {RED, YELLOW, GREEN, BLUE}, DRAINED[5] = {WHITE, RED, YELLOW, BLUE, GREEN};
+constexpr float GIRTH = 13.5f, TALLER = 1.34f;
 }
 
 void Dangle::wear(int a) { along = a; was = -1; for (auto& f : foam) f = {}; }
@@ -51,6 +56,7 @@ void Dangle::turnBy(float a) {                   // it stands still in the room 
     if (along == FLAGS) for (Dot& d : line) go(d);
     if (along == KEY || along == MEDAL) for (Dot& d : hung) go(d);
     if (along == SNAKE) crawl += a;
+    if (along == COMB) { lap += a; swimAt = turned_(swimAt, a); swimV = turned_(swimV, a); mouth = turned_(mouth, a); for (auto& r : tail) for (Dot& d : r) go(d); }
     if (along == BUBBLES) for (auto& f : foam) f.p = turned_(f.p, a), f.v = turned_(f.v, a);
 }
 void Dangle::ropeAt(const Body& b, int k, V3& p) const {      // the floats that lie round the neck, from its left over the back to its right
@@ -80,6 +86,7 @@ void Dangle::hang(const Body& b) {
     if (along == MEDAL) { const V3 p = b.neck + V3{0, -22, 16}; hung[0] = {p, p}; }
     for (auto& g : grain) g.t = 0;
     if (along == SNAKE) crawl = .62f, rear = 0, stretch = 1, stretchV = fright = 0, cycle = 0;
+    if (along == COMB) { lap = -.9f; flash = 0; swimAt = combWay(b.neck, lap, 0); swimV = {}; mouth = {0, 1, 0}; for (int e = 0; e < 2; e++) for (int k = 0; k < FISHING; k++) { const V3 p = swimAt + V3{e ? 4.f : -4.f, -3.f * k, 0}; tail[e][k] = {p, p}; } }
     lastHand = b.palm[0];
     last = b.neck; speed = jolt = {}; yaw = b.yaw; lastTurn = b.turn;
 }
@@ -188,6 +195,19 @@ void Dangle::step(const Body& b) {
             for (int k = 1; k < 3; k++) { out(hung[k].p, b, 2.6f); offHead(hung[k].p, b, 3); hung[k].p.y = std::max(hung[k].p.y, FLOOR + 6); }
         }
     }
+    if (along == COMB) {                                                        // it goes round on a slant, mouth first, now faster, now slower. A drain makes it dart
+        lap += .0085f + .0055f * std::sin(s * .43f) + .020f * flash * flash;
+        const V3 to = combWay(b.neck, lap, s) - swimAt;
+        swimV = (swimV + to * .012f) * .90f; swimAt = swimAt + swimV;
+        mouth = norm(mouth + (norm(swimV * 1.6f + V3{.10f * std::sin(s * 1.3f), .75f, 0}) - mouth) * .05f);
+        roll_ += .006f + .03f * flash; flash = std::max(0.f, flash - 1 / 90.f);
+        V3 side, back; jelly(side, back);
+        for (int e = 0; e < 2; e++) {
+            const V3 at = swimAt + side * (e ? 9.f : -9.f) - mouth * 8; tail[e][0] = {at, at};
+            for (int k = 1; k < FISHING; k++) fly(tail[e][k], .012f, .90f), tail[e][k].p.x += .02f * std::sin(s * 2.1f + k * .8f + e * 2);
+            for (int n = 0; n < 3; n++) for (int k = 1; k < FISHING; k++) tie(tail[e][k - 1], tail[e][k], 4.6f, k == 1 ? 0 : .4f);
+        }
+    }
     if (along == HANDFUL) {                                                     // it runs through the fingers, and a swing of the arm throws it
         static constexpr u32 COL[4] = {RED, YELLOW, BLUE, GREEN};
         const V3 h = b.palm[0], went = h - lastHand; lastHand = h;
@@ -257,6 +277,37 @@ void Dangle::step(const Body& b) {
     }
 }
 
+void Dangle::jelly(V3& side, V3& back) const {
+    const V3 u = norm(cross(mouth, {0, 0, 1})), w = cross(mouth, u);
+    side = u * std::cos(roll_) + w * std::sin(roll_); back = cross(mouth, side);
+}
+// Eight combs from its mouth to its tail, and light running down them: the four sands in turn, or all of it the one that was just drained.
+Mesh Dangle::glow(const Body& b) const {
+    if (along != COMB || was < 0) return {};
+    constexpr int ROWS_ = 8, PLATES = 8;
+    Builder q; q.m = fresh(ROWS_ * PLATES * 4 + 48, ROWS_ * PLATES * 6 + 240);
+    if (!q.m.v) return {};
+    V3 side, back; jelly(side, back);
+    const float on = std::min(1.f, flash * 2.5f), t = (float)was;
+    const V3 toward = turned_({0, 0, 1}, b.yaw);
+    q.ball(swimAt, toward, 20.f + 5 * b.deep + 9 * flash, .3f, see(blend(0xFFFFD8A0, DRAINED[hue], on), .10f + .10f * b.deep + .28f * flash));
+    for (int k = 0; k < q.v; k++) { const V3 e = q.m.v[k].p - swimAt, r = e - toward * dot(e, toward); const float u = std::max(0.f, 1 - len(r) / (20.f + 5 * b.deep + 9 * flash)); q.m.v[k].c = see(q.m.v[k].c, (q.m.v[k].c >> 24) / 255.f * 1.9f * u); }      // softer towards its rim
+    for (int m = 0; m < ROWS_; m++) {
+        const float a = 2 * PI * m / ROWS_; const V3 o = side * std::cos(a) + back * std::sin(a), x = cross(mouth, o);
+        for (int j = 0; j < PLATES; j++) {
+            const float th = PI * (.15f + .66f * j / (PLATES - 1)), run = j * .8f - t * (.10f + .10f * on) + (m & 1) * .5f, p = .5f + .5f * std::sin(run);
+            const V3 n = norm(mouth * (std::cos(th) / TALLER) + o * std::sin(th));
+            const V3 c = swimAt + mouth * (GIRTH * TALLER * std::cos(th)) + o * (GIRTH * std::sin(th)) + n * .7f, w = x * (.9f + 1.5f * std::sin(th)), h = norm(cross(x, n)) * 1.45f;
+            const float f = j * .30f - t * .017f + m * .12f; const int k = (int)std::floor(f) & 3;
+            const u32 own = blend(COMBS[k], COMBS[(k + 1) & 3], std::clamp((f - std::floor(f) - .7f) / .3f, 0.f, 1.f));
+            const u32 col = see(blend(blend(own, DRAINED[hue], on), 0xFFFFFFFF, .60f * p * p * p * p), .75f + .25f * p);
+            const int v0 = q.v;
+            for (const V3& e : {c - w - h, c + w - h, c + w + h, c - w + h}) q.m.v[q.v++] = {e, n, .5f, .5f, col};
+            for (int e : {0, 1, 2, 0, 2, 3}) q.m.i[q.i++] = (u16)(v0 + e);
+        }
+    }
+    trim(q.m, q.v, q.i); return q.m;
+}
 Mesh Dangle::round(const Body& b, u32 fav) const {
     if (along < 0 || was < 0) return {};
     Builder q; q.m = along == CAPE ? fresh(420, 1800) : along == SCARF ? fresh(460, 2200) : along == BUBBLES ? fresh(FOAM * 96, FOAM * 480) : along == SNAKE ? fresh((COILS + 5) * (TURNS * 4 + 6) + 200, (COILS + 5) * (TURNS * 24 + 36) + 1000) : fresh(420, 1900);
@@ -303,6 +354,13 @@ Mesh Dangle::round(const Body& b, u32 fav) const {
         q.ball(f.p, {0, 1, 0}, r, 1 + w, 0xFFF8E8C8);
         for (int k = from; k < q.v; k++) { const V3 n = q.m.v[k].n; const float edge = 1 - std::fabs(n.z); q.m.v[k].c = see(n.y > .3f && n.x < 0 ? 0xFFF8D0F0 : n.x > .4f ? 0xFFF0F0B0 : 0xFFFFF0D8, a * (.26f + .62f * edge * edge)); }
         if (a > .4f) { const int k = q.v; q.ball(f.p + V3{-r * .42f, r * .46f, r * .62f}, {0, 0, 1}, r * .20f, .6f, WHITE); for (int e = k; e < q.v; e++) q.m.v[e].c = see(WHITE, a); }
+    }
+    if (along == COMB) {
+        for (int e = 0; e < 2; e++) { V3 p[FISHING]; float r[FISHING]; for (int k = 0; k < FISHING; k++) p[k] = tail[e][k].p, r[k] = 1.3f - .09f * k; q.tube(p, r, FISHING, 4, 0xFFE6D2FF); }
+        { const V3 g[4] = {swimAt + mouth * 15, swimAt + mouth * 7, swimAt - mouth * 3, swimAt - mouth * 10}; const float r[4] = {1.f, 3.6f, 2.4f, .5f}; q.tube(g, r, 4, 6, 0xFFD8B4FF); }      // what it ate goes down there
+        const int from = q.v; q.ball(swimAt, mouth, GIRTH, TALLER, 0xFFDC6E46);
+        const V3 toward = turned_({0, 0, 1}, b.yaw);
+        for (int k = from; k < q.v; k++) { const float edge = 1 - std::fabs(dot(q.m.v[k].n, toward)); q.m.v[k].c = see(blend(0xFFD2643C, 0xFFFFF0C8, edge * edge * (q.m.v[k].n.y > 0 ? 1 : .6f)), .50f + .45f * edge * edge); }
     }
     if (along == SCARF) {
         for (int k = 0; k < FLOATS; k++) {                                       // each float along the rope, with grooves you can see at its ends

@@ -8,8 +8,9 @@ enum BossKind : u8 { HOSE, NECKS, TUBES, COIL, LANE, PIPES, ROLLER, CHILL, CLOCK
 constexpr u8 WHITE = 5;                          // bleached sand: joins with nothing until a piece paints it
 constexpr int NOZZLES = 5, MAX_THINGS = 5, SHAPES_THROWN = 9;
 constexpr int MOUTH = 84;                        // PUSH: how far down the necks reach, in rows of the glass
+constexpr int HITS = 3;                          // so many and it is mended
 constexpr int HOLD = 180;                        // and how long one has to stay buried before it bursts
-constexpr int PACE = 158;                        // pieces cross the tank in under six seconds instead of 3.6, and depth never speeds them up: there is a boss to watch
+constexpr int PACE = 158;                        // pieces cross the tank in under six seconds instead of 3.6: there is a boss to watch. In Endless see Boss::pace
 constexpr int SPURT = 26;                        // BAG FULL: ticks from one mouthful it blows out to the next
 constexpr int SWATH = 11, UNPAINTED = 26, COMES = 50, FLAKES = 72;      // WET PAINT: how deep a coat goes, how wide a gap it leaves, and ticks until the roller is there and until the last plate of a dry coat has come off
 constexpr int NARROW = 7 * CELL;                 // DO NOT SQUEEZE: how wide the tank is when squeezed
@@ -63,7 +64,7 @@ public:
     BossKind kind = HOSE;
     Phase phase = ENTER;
     int t = 0, len = 0;                          // ticks in this phase, and how many it is meant to last
-    int hits = 0;                                // three win
+    int hits = 0;                                // HITS win
     int x = W / 2, y = 0;                        // where it is at work, in grains; y in rows of the glass
     int x2 = W / 2;                              // KEEP DRY: the second bunch
     int belly = 0;                               // BAG FULL: grains it has swallowed and not given back
@@ -92,11 +93,14 @@ public:
     int patience() const { return kind == LANE || kind == CLOCK ? 3 : kind == HOSE || kind == TUBES || kind == CHILL ? 2 : 1; }      // the others take their time over one
     bool stays(const Board& b) const;            // somebody may still be about to repair it: the next depth waits so long, but not in a tank that is filling up
     int near() const;                            // how close the next hit is, in hundredths; only to be shown
-    int need() const { return (hits == 2 ? 3 : 2) - visit; }
-    int flat() const { return (hits == 2 ? 3 : 2) - (visit && hits == 2); }      // hard drops it takes to squeeze its other end flat
+    int flat() const { return visit ? 1 : 2; }      // hard drops it takes to squeeze its other end flat
     bool blow = false;                           // its other attack. DO NOT SQUEEZE: its end is under the sand and is pumped up. BAG FULL: it blows. WET PAINT: one stripe straight down
     int blobX = W / 2, blobH = 0, blobTo = 0;    // the bulge that makes: its middle, how high it is, and will be
     bool turnB = true;                           // which of the two came last
+    static constexpr int TELL = 22;               // once it has been hurt it does not wait to be hit again: it pokes up here and there, and for so long the grate rattles first
+    int pokeT = 0;                                // since it went for this place
+    bool pokes() const { return blow && hits; }
+    int stays_() const { return hits > 1 ? 60 : 76; }      // how long it is up
     static constexpr int blobW(int h) { return 8 + h * 9 / 20; }
     bool blob(int c, int r, int h) const {       // its edge is as ragged as the sand it lies in: grains stick into it
         const int dx = c - blobX, up = H - 1 - r, w = blobW(h), rough = 100 - (int)(((u32)c * 73 ^ (u32)r * 151) % 17);
@@ -160,14 +164,36 @@ public:
     int icing() const { return phase == ACT && !blow ? t < SPREADS ? 0 : t < FROZEN ? broad * (t - SPREADS) / (FROZEN - SPREADS) : broad : 0; }
     static constexpr int DROPSTO = 4;            // how far it has to fall to break
     int brokeX = 0, brokeY = 0; bool broke = false, cracked = false, froze = false, landed_ = false;
-    // RUNS FAST: a hand on a hub above the tank. It goes through the heap a tick at a time and takes the top along
-    static constexpr int HUB = -12, STEP = 4;
-    int arm = 150, sweepX = -8, way_ = 1;      // how long the hand is; the column its tip is in; which way it goes
-    int sweeps = 0, load = 0, stall = 0, beat = 0;      // still to come; how high the sand stands before it, in rows; for how long it has not got on; ticks to the next
+    // RUNS FAST: a loop in time. The hand goes on a notch with every piece that lands. At the last one it swings back: the sand runs backwards,
+    // the pieces come out of it and are the next ones again, and it winds on too far, so sand that had been drained comes back up. A drain before that breaks it.
+    static constexpr int HUB = -12, LOOPMOST = 8, RISES = 3;      // the hub's row; ticks for each row that comes back up
+    enum Loop : u8 { READY, COUNT, HOLDS, WIND, FLIES, RISE } loop = READY;      // waiting for the moment it begins; pieces land; the last one comes to rest; back it goes; the last piece is on its way out; and too far
+    int notch = 0, notches = 5, fails = 0, loopT = 0;      // how far the hand is, and is to go; times it has gone back; ticks in this state
+    int down = 0;                                // pieces that have come down in this loop
+    int owed = 0, risen = 0, lastDrain = 0; u8 lastColor = 0;      // rows still to come back, and that have; the last drain
+    u8 also = 0;                                 // a second one, if that drain was a chain through two colours. It never learns more: something has to be left
+    bool known(int c) const { return c && (c == knows || c == also); }
+    u8 knows = 0;                                // the colour of the first drain of an attack: it goes on unharmed when that one drains again, and takes it back. Only another one breaks it
+    bool provoked = false;                       // that was just now: it has gone straight to the last notch
+    bool undid = false;                          // something was drained in this loop already: that is what comes back
+    struct Drop { Piece p; s16 px = 0, py = 0; } drop[LOOPMOST];      // where each piece of this loop came down, 
+    int gone = 0;                                // what has drained in this loop
+    Piece heldWas; bool gives = false;           // just now: what had been put aside goes back to where it was
+    int out = 0;                                 // pieces that have come out of the sand again
+    bool shrugs = false, snapped = false, lifted = false, began = false, rose = false;      // just now: the colour it knows drained; it learned one; a piece came out; a loop begins; a row came back
+    int tries() const { return (visit ? 2 : 3) + spared; }
+    bool spared = false;                         // time went back because of a drain: that does not count as one of its tries
+    int left() const { return notches - notch; }
+    float wound() const;                         // how far back it is, 0 .. 1
+    static constexpr int BACKFOR = 22, TAPEROOM = 110000;      // ticks it takes for each piece; room for what the sand did, in words
+    static int taped();                          // how many bytes the last one took
     bool ticked = false;                         // just now
-    int cut_(int c) const;                       // the row its tip passes through there
-    int jam() const { return visit ? 33 + 2 * hits : 30 + 4 * hits; }      // that is too much for it
-    static constexpr int BEAT = 26;
+    bool turnsBack() const { return kind == CLOCK && phase == ACT && !blow && loop >= WIND; }      // time runs backwards
+    int usual = 0;                               // how fast pieces fall in Endless where it turned up: time in jumps has to be faster than that
+    int briefer(int ticks, int least) const { const int n = ticks * PACE / pace(); return n < least ? least : n; }      // faster pieces, less time for it to do harm
+    int pace() const { return visit && usual * 3 / 4 > PACE ? usual * 3 / 4 : PACE; }      // of the pieces while it is there: in Endless three quarters of what you came with
+    int beat() const { return visit ? 20 : 22; }
+    int leap() const { const int n = (usual * 27 / 20 * beat() + 1399) / 1400; return n < 6 ? 6 : n > 15 ? 15 : n; }      // ticks of each beat in which it falls, in Endless
     bool lost_ = false;                          // the game is over: it has only a second to be gone
     bool going = false;                          // dismissed, not beaten
     static constexpr int TILT = 70;              // BACKWASH: ticks from the first sign until down is up
@@ -194,7 +220,9 @@ private:
     void melt(Board& b, int id);
     bool sink(Board& b, Floe& f);
     void freeze(Board& b); void shatter(Board& b);
-    void plough(Board& b, int c); void shake(Board& b, int rolls, int swaps);
+    void shake(Board& b, int rolls, int swaps);
+    void begins(Board& b); void frees(Board& b); void rise(Board& b); void looping(Board& b); void landing(Board& b); void counted(Board& b, int cleared); bool holdsTime = false; int full = 0;
+    Piece next0[3], held0; u8 patch[16][6] = {};
     void paint(Board& b);
     bool squeeze(Board& b);
     void swell(Board& b, int h);

@@ -402,7 +402,7 @@ void step(u32 down, u32 held) {
     case TITLE:
         if (!way) {                                                     // three things nobody is told about (club.h)
             static int alone = 0, over = 0;
-            if (alone = down | held || tag.isOpen() ? 0 : alone + 1; alone == test::value("alone", 7200)) found(club::STILL);
+            if (alone = down | held || tag.isOpen() ? 0 : alone + 1; alone == test::value("alone", club::ALONE * 3600)) found(club::STILL);
             if (over = std::fabs(hall.tilt()) > .98f ? over + 1 : 0; over == 120) found(club::SPILT);
             if (below.mii[0].sulking()) found(club::SULK);
         }
@@ -516,18 +516,20 @@ void step(u32 down, u32 held) {
 // The hall with the sign up: who stands there, and what the chosen lane is about.
 void words() {
     struct Page { const char *title, *a, *b; };
-    static const Page menu[Rack::N] = {{"ENDLESS", "EVERY PIECE CRUMBLES INTO SAND.", "JOIN WALL TO WALL AND IT DRAINS."}, {"3 MINUTES", "ONE WHISTLE TO START,", "ONE TO STOP. HOW MUCH CAN YOU DRAIN?"},
-        {"REPAIRS", "NINE PARTS OF THE POOL WANT", "YOUR SAND. THREE HITS FIX ONE."}, {"PUZZLES", "A CLOGGED TANK, A FEW PIECES.", "WHERE DO THEY HAVE TO GO?"}, {"VERSUS", "TIP A BUCKET OF WET SAND", "INTO SOMEBODY ELSE'S TANK."}, {"TODAY", "THREE THINGS TO DO TODAY.", "EACH OF THEM PAYS IN SAND."}, {"BADGES", "36 PATCHES FOR YOUR TOWEL.", "YOU HAVE TO EARN THEM."}, {"KIOSK", "CAPS, MOVES AND TOWELS.", "YOU PAY IN DRAINED SAND."}, {"OPTIONS", "VOLUME, YOUR MII", "AND THE SERVER FOR ONLINE PLAY."}};
-    static const Page vs[4] = {{"VERSUS", "THREE REGULARS OF THIS POOL", "ARE ALWAYS UP FOR A MATCH."}, {"NEARBY", "SOMEBODY IN THE SAME ROOM", "WITH THEIR OWN 3DS."}, {"ONLINE", "ANYBODY WHO IS WAITING,", "OR A FRIEND WITH A CODE."}, {"VERSUS", "BACK TO THE FIRST MENU.", ""}};
-    static const Page who[4] = {{"PADDLER", "TAKES THEIR TIME.", "GOOD FOR A FIRST MATCH."}, {"SWIMMER", "KEEPS THE COLOURS TOGETHER.", "LIKES THROWING BUCKETS."}, {"CHAMPION", "SAVES UP FOR BIG CLEARS.", "SO SHOULD YOU."}, {"VERSUS", "BACK A STEP.", ""}};
-    static const Page near[3] = {{"NEARBY", "THE OTHER CONSOLE CHOOSES", "FIND A POOL."}, {"NEARBY", "LOOKS FOR CONSOLES THAT", "HAVE OPENED A POOL."}, {"NEARBY", "BACK A STEP.", ""}};
-    static const Page wide[4] = {{"ONLINE", "PLAYS THE FIRST PERSON", "WHO IS WAITING TOO."}, {"ONLINE", "GIVES YOU A CODE TO TELL", "A FRIEND."}, {"ONLINE", "TYPE THE CODE", "A FRIEND GAVE YOU."}, {"ONLINE", "BACK A STEP.", ""}};
+    static const Page menu[Rack::N] = {{"ENDLESS", "LINK ONE COLOUR FROM WALL TO WALL", "TO DRAIN IT. PLAY UNTIL YOU FILL UP."}, {"3 MINUTES", "DRAIN AS MUCH SAND AS YOU CAN", "BEFORE THE TIME RUNS OUT."},
+        {"REPAIRS", "FIGHT # BROKEN POOL PARTS.", "# HITS FIX EACH ONE."}, {"PUZZLES", "SOLVE EACH TANK WITH ONLY", "THE PIECES YOU ARE GIVEN."}, {"VERSUS", "PLAY THE COMPUTER OR A FRIEND.", "DRAIN TO DUMP SAND IN THEIR TANK."}, {"TODAY", "# NEW GOALS EVERY DAY.", "FINISH THEM TO EARN SAND."}, {"BADGES", "# BADGES TO EARN.", "SOME UNLOCK THINGS IN THE KIOSK."}, {"KIOSK", "SPEND YOUR SAND ON HATS, SUITS,", "MOVES AND MORE."}, {"OPTIONS", "SOUND, CONTROLS, YOUR MII", "AND ONLINE PLAY."}};
+    static constexpr s32 COUNT[Rack::N] = {0, 0, sand::BOSSES, 0, 0, club::PARTS, club::BADGES, 0, 0};      // for the # in them
+    static const Page vs[4] = {{"VERSUS", "CHOOSE FROM # OPPONENTS,", "EASY TO HARD."}, {"NEARBY", "PLAY SOMEONE IN THE SAME ROOM.", "YOU EACH NEED A 3DS AND THE GAME."}, {"ONLINE", "PLAY ANYONE WHO IS WAITING,", "OR A FRIEND WITH A ROOM CODE."}, {"VERSUS", "BACK TO THE MAIN MENU.", ""}};
+    static const Page who[4] = {{"PADDLER", "EASY. TAKES THEIR TIME.", "GOOD FOR A FIRST MATCH."}, {"SWIMMER", "MEDIUM. KEEPS COLOURS TOGETHER", "AND SENDS PLENTY OF BUCKETS."}, {"CHAMPION", "HARD. SAVES UP SAND", "FOR ONE HUGE DRAIN."}, {"VERSUS", "GO BACK.", ""}};
+    static const Page near[3] = {{"NEARBY", "WAIT HERE WHILE THE OTHER PLAYER", "CHOOSES FIND A POOL."}, {"NEARBY", "JOIN A PLAYER WHO CHOSE", "OPEN A POOL."}, {"NEARBY", "GO BACK.", ""}};
+    static const Page wide[4] = {{"ONLINE", "PLAY THE NEXT PERSON", "WHO IS LOOKING FOR A MATCH."}, {"ONLINE", "GET A CODE TO SHARE", "WITH A FRIEND."}, {"ONLINE", "JOIN A FRIEND'S ROOM", "WITH THEIR CODE."}, {"ONLINE", "GO BACK.", ""}};
     const int i = now == MENU ? rack.pick : now == REPAIRS ? repairs.pick : std::max(0, std::min(lanes.pick, lanes.n - 1));
     Page p = {"", "", ""};
-    char s[64] = "", q[24];
+    char s[64] = "", q[24], line[48];
     switch (now) {
     case MENU:
-        p = menu[i];
+        p = menu[i]; p.a = club::fill(line, sizeof line, p.a, COUNT[i]);
+        static char more[48]; p.b = club::fill(more, sizeof more, p.b, sand::HITS);
         if (const s32 top = i < 2 ? test::value("top", save.best[i]) : 0) { commas(q, sizeof q, top); std::snprintf(s, sizeof s, "YOUR BEST: %s", q); }
         if (i == 2 && save.fixed) std::snprintf(s, sizeof s, "%d OF %d FIXED", __builtin_popcount(save.fixed & ((1 << sand::BOSSES) - 1)), sand::BOSSES);
         if (i == Rack::PUZZLES && solved::count()) std::snprintf(s, sizeof s, "%d OF %d SOLVED", solved::count(), sand::SHELF);
@@ -539,8 +541,8 @@ void words() {
     case TODAY: {
         static char left[40];
         const int h = 24 - (int)(osGetTime() / 3600000 % 24);
-        std::snprintf(left, sizeof left, h > 1 ? "THE NEXT PLAN IS UP IN %d HOURS." : "THE NEXT PLAN IS UP WITHIN AN HOUR.", h);
-        p = {"TODAY", save.club.finished() ? "ALL DONE. GO AND DRY OFF." : "ALL YOUR GAMES TODAY ADD UP.", left};
+        std::snprintf(left, sizeof left, h > 1 ? "NEW GOALS IN %d HOURS." : "NEW GOALS WITHIN THE HOUR.", h);
+        p = {"TODAY", save.club.finished() ? "ALL DONE FOR TODAY." : "EVERY GAME TODAY COUNTS.", left};
         std::snprintf(s, sizeof s, "%d MORE TO FILL THE CARD", club::HOLES - save.club.holes);
         break;
     }
@@ -548,12 +550,12 @@ void words() {
         const int k = towel.pick;
         int at, of;
         if (const int o = towel.secret(); o >= 0) {
-            p = {"SECRETS", club::SECRET[o].name, club::SECRET[o].how};
+            p = {"SECRETS", club::SECRET[o].name, club::fill(line, sizeof line, club::SECRET[o].how, club::SECRETNUM[o])};
             std::snprintf(s, sizeof s, "%s%s", club::ODDHAT[o], save.locker.odd == o + 1 ? ": ON" : "");
             break;
         }
         club::toward(k, known(), save.club.days, at, of); if (k == club::TENTANKS) of = 0;      // an easy one: nothing to count
-        p = {"BADGES", club::BADGE[k].name, club::BADGE[k].how};
+        p = {"BADGES", club::BADGE[k].name, club::fill(line, sizeof line, club::BADGE[k].how, club::num(k))};
         const int prize = club::prizeOf(k);
         if (save.club.has(k) && at < of && k >= club::TENTANKS) std::snprintf(s, sizeof s, "SEWN ON. NOW %d OF %d", at, of);      // there are more since
         else if (save.club.has(k)) std::snprintf(s, sizeof s, prize < 0 ? "SEWN ON" : "IN THE KIOSK: %s", prize < 0 ? "" : Kiosk::called(prize));
@@ -562,23 +564,23 @@ void words() {
         break;
     }
     case REPAIRS: p = {EXHIBIT[i].title, EXHIBIT[i].a, EXHIBIT[i].b}; if (mended()) std::snprintf(s, sizeof s, "%d OF %d FIXED", __builtin_popcount(mended()), sand::BOSSES); break;
-    case VERSUS: p = vs[i]; break;
+    case VERSUS: p = vs[i]; p.a = club::fill(line, sizeof line, p.a, (s32)(sizeof who / sizeof *who) - 1); break;
     case SKILL: p = who[i]; break;
     case NEARBY: p = near[i]; break;
     case ONLINE: p = wide[i]; if (save.server[0]) std::snprintf(s, sizeof s, "ON YOUR OWN SERVER"); else if (!net::everybodys()) std::snprintf(s, sizeof s, "NEEDS A SERVER: SEE OPTIONS"); break;
-    case OPTIONS: p = {"OPTIONS", i < 2 ? "LEFT AND RIGHT CHANGE IT." : i == 2 ? "WHICH BUTTON DOES WHAT." : i == 3 ? "WHO STANDS ON THE BLOCK." : i == 4 ? "WATCH IT, OR TRY IT." : i == 5 ? "WHERE TO MEET PEOPLE ONLINE." : "START AGAIN FROM NOTHING.", i == 4 ? "THE TANK PLAYS, YOU WATCH." : i == 5 ? save.server[0] || !net::everybodys() ? "THE README SAYS HOW TO RUN ONE." : "LEAVE IT EMPTY FOR THE DEFAULT." : ""}; if (!snd::working()) std::snprintf(s, sizeof s, "NO SOUND: DSPFIRM.CDC IS MISSING"); break;
+    case OPTIONS: p = {"OPTIONS", i < 2 ? "PRESS LEFT OR RIGHT TO CHANGE IT." : i == 2 ? "CHOOSE WHAT EACH BUTTON DOES." : i == 3 ? "CHOOSE THE MII YOU PLAY AS." : i == 4 ? "SEE HOW THE GAME WORKS," : i == 5 ? "THE SERVER FOR ONLINE PLAY." : "ERASE YOUR PROGRESS AND START OVER.", i == 4 ? "THEN TRY IT YOURSELF." : i == 5 ? save.server[0] || !net::everybodys() ? "THE README SAYS HOW TO RUN ONE." : "LEAVE IT EMPTY FOR THE DEFAULT." : ""}; if (!snd::working()) std::snprintf(s, sizeof s, "NO SOUND: DSPFIRM.CDC IS MISSING"); break;
     case CONTROLS: {
-        static const char* const does[4] = {"THAT TURNS IT RIGHT.", "THAT TURNS IT LEFT.", "THAT PUTS IT ASIDE.", "THAT DROPS IT."};
+        static const char* const does[4] = {"FOR TURN RIGHT.", "FOR TURN LEFT.", "FOR HOLD.", "FOR DROP."};
         const int k = controls.pick;
-        if (k < keys::JOBS) p = {"CONTROLS", controls.asks ? "NOW PRESS THE BUTTON" : "PRESS \1, THEN THE BUTTON", does[k]};
-        else if (k == Controls::MENUS) p = {"CONTROLS", "THE BUTTONS FOR YES AND BACK", "IN ALL MENUS."};
-        else p = {"CONTROLS", "HOW FAST THE CIRCLE PAD", "SLIDES A PIECE."};
+        if (k < keys::JOBS) p = {"CONTROLS", controls.asks ? "NOW PRESS THE BUTTON YOU WANT" : "PRESS \1, THEN THE BUTTON YOU WANT", does[k]};
+        else if (k == Controls::MENUS) p = {"CONTROLS", "CHOOSE WHICH BUTTONS MEAN", "YES AND BACK IN MENUS."};
+        else p = {"CONTROLS", "HOW FAST THE CIRCLE PAD", "MOVES A PIECE."};
         break;
     }
-    case ERASE: p = i ? Page{"RESET", "SCORES, SAND, ITEMS, BADGES", "AND REPAIRS ARE ERASED."} : Page{"RESET", "NOTHING IS ERASED.", ""}; std::snprintf(s, sizeof s, "SETTINGS AND YOUR MII STAY"); break;
-    case HOSTING: p = {"NEARBY", "YOUR POOL IS OPEN.", "WAITING FOR SOMEBODY TO FIND IT."}; break;
-    case LOOKING: p = {"NEARBY", net::found() ? "CHOOSE WHOSE POOL TO JOIN." : "LOOKING FOR OPEN POOLS...", ""}; break;
-    case CALLING: p = {net::code()[0] ? net::code() : "ONLINE", net::state() != net::WAITING ? "CONNECTING..." : net::code()[0] ? "IS YOUR ROOM. TELL A FRIEND THE CODE." : "WAITING FOR SOMEBODY TO PLAY.", ""}; if (back == NEARBY) p = {"NEARBY", "JOINING...", ""}; break;
+    case ERASE: p = i ? Page{"RESET", "ERASES YOUR SCORES, SAND, ITEMS,", "BADGES AND REPAIRS."} : Page{"RESET", "KEEPS EVERYTHING AS IT IS.", ""}; std::snprintf(s, sizeof s, "SETTINGS AND YOUR MII STAY"); break;
+    case HOSTING: p = {"NEARBY", "YOUR POOL IS OPEN.", "WAITING FOR A PLAYER TO JOIN."}; break;
+    case LOOKING: p = {"NEARBY", net::found() ? "CHOOSE A POOL TO JOIN." : "LOOKING FOR OPEN POOLS...", ""}; break;
+    case CALLING: p = {net::code()[0] ? net::code() : "ONLINE", net::state() != net::WAITING ? "CONNECTING..." : net::code()[0] ? "IS YOUR ROOM CODE. TELL A FRIEND." : "WAITING FOR ANOTHER PLAYER.", ""}; if (back == NEARBY) p = {"NEARBY", "JOINING...", ""}; break;
     case TROUBLE: p = {"OH NO", trouble, ""}; break;
     default: return;
     }

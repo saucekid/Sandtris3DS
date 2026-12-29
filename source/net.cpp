@@ -307,7 +307,7 @@ void pump() {
     }
     std::memmove(in, in + at, nin - at);
     nin -= at;
-    if (gone && now != READY && now != FAILED) fail("THE SERVER HUNG UP.");
+    if (gone && now != READY && now != FAILED) fail("THE SERVER ENDED THE CONNECTION.");
 }
 struct Wire : sand::Link {
     bool send(const u8* p, size_t n) override { if (gone) return false; put('D', p, n); return true; }
