@@ -157,7 +157,7 @@ void Play::start(u32 seed, Mode m) {
     if (m != LESSON && m != FIRST && m != PUZZLE) game.start(m == ENDLESS ? club::ENDLESS : m == TIMED ? club::TIMED : club::REPAIR);
     b.gives = 1; verdict = 0;                                 // (a puzzle has no toys)
     b.start(seed, false, test::value("level", 1));
-    took = 0; prompt = 0; deep = b.level; below->omen.clear();
+    took = 0; prompt = hurried = 0; fast = false; deep = b.level; below->omen.clear();
     tank.tip = 0;
     tank.behind(m == LESSON || m == FIRST ? 0 : save.locker.worn(locker::VIEWS));
     fighting = mode == REPAIR;
@@ -446,7 +446,19 @@ void Play::place() const {
     }
 }
 
+// It is beaten, and there is nothing to do but watch until the game goes on or the results are up.
+bool Play::mending() const {
+    if (!fighting || !fight.ready() || foe.phase != Boss::BEATEN || foe.going || b.over && !ended) return false;
+    return mode == REPAIR ? ended <= 171 : !ended;
+}
 void Play::update(u32 down, u32 held) {
+    if (!mending()) fast = false;
+    else if (down & KEY_X && !fast) fast = true, snd::play(SFX_FLICK);
+    step(down, held);
+    for (int i = 0; i < 2 && fast && mending(); i++) step(0, held);
+    hurried = std::clamp(hurried + (mending() && !fast && prompt <= 0 && ended < 150 ? .04f : -.05f), 0.f, 1.f);
+}
+void Play::step(u32 down, u32 held) {
     clock++;
     const float hour = mode == FIRST ? 2 - .48f * lit - (lit == Lessons::COUNT ? 1 : 0) : mode == REPAIR ? (which < 2 ? 0 : which < 5 ? 1 : 2) : b.level < 4 ? 0 : b.level < 8 ? 1 : 2;
     dusk += std::clamp(hour - dusk, -.004f, .004f);                   // the light changes over four seconds
@@ -653,10 +665,11 @@ void Play::drawBottom() {
         }
     } else if (mode == LESSON) coach.draw(228, 158, .35f);
     if (mode == PUZZLE) { drawPuzzle(); return; }
-    if (prompt <= 0) return;
-    const float u = prompt * prompt * (3 - 2 * prompt);
+    const float up = prompt > 0 ? prompt : hurried;
+    if (up <= 0) return;
+    const float u = up * up * (3 - 2 * up);
     gfx::shake(30 * (1 - u));                                         // the water comes up with what to press in it
-    bar(fight.move(), nullptr, 0, 1 - fight.flooded());      // where a fight has flooded the room, the words float in that water
+    bar(prompt > 0 ? fight.move() : "\3FASTER", nullptr, 0, 1 - fight.flooded());      // where a fight has flooded the room, the words float in that water
     gfx::shake(0);
 }
 

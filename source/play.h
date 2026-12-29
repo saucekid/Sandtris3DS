@@ -94,6 +94,9 @@ private:
     void host(); void meet(); void part();
     int took = 0;                                 // frames the fight has lasted
     float deep = 1;                               // how far down the shaft behind the sand is
+    float hurried = 0; bool fast = false;         // X while something mends: three times as fast, up to the results; and the strip that says so
+    void step(u32 down, u32 held);
+    bool mending() const;
     float prompt = 0;                             // the strip with the last move, on its way up
     int botSkill = -1;
     float dusk = 0, shownScore = 0;

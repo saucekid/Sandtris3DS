@@ -2,6 +2,7 @@
 //   puzzles make SEED SECONDS          looks for good ones and prints them: fun, hardness, code
 //   puzzles rate SEED < codes          lets many players of ten strengths have a go at each: how many of each strength got it
 //   puzzles sure < codes               tries everything: is there no way with fewer pieces, and how many ways are there
+//   puzzles tell SEED RUNS < codes     what makes each of them fun, or not: click, surprise, close, plain and the rest
 //   puzzles draw CODE FILE             the tank before every piece and at the end, as raw bytes
 //
 // How it works. A puzzle is a small tree: every place a piece can go is a branch, and what the sand then does is worked out by the game's own
@@ -151,19 +152,20 @@ static int choose(Tree& t, int i, const Strength& s) {
     for (int q = 0; q < m; q++) { const double w = worth(t, v[q].second, s, s.far - 1); if (w > best) best = w, at = v[q].second; }
     return at;
 }
-static int play(Tree& t, const Strength& s, int* first = nullptr) {      // where it ends, or -1
-    int i = 0;
+static int play(Tree& t, const Strength& s, int* first = nullptr, int i = 0, int* end = nullptr) {      // where it is done, or -1; from node i
+    if (t.all[i].met) return i;
+    const int from = i;
     for (;;) {
         const int k = choose(t, i, s);
         if (k < 0) return -1;
-        if (first && !i) *first = k;
-        i = k;
+        if (first && i == from) *first = k;
+        i = k; if (end) *end = i;
         if (t.all[i].met) return i;
         if (t.all[i].ply == t.z.n) return -1;
     }
 }
 
-struct Judged { double fun = -1, hard = 0; double got[10] = {}; double trap = 0, quiet = 0, pay = 0, firm = 0; };
+struct Judged { double fun = -1, hard = 0; double got[10] = {}; double trap = 0, quiet = 0, pay = 0, firm = 0, click = 0, surprise = 0, close = 0, plain = 0, late = 0; int key = 0, mask = 0; char idea[6] = ""; };
 
 static double level(const double* got) {                                  // the hardness at which players of these strengths would do as they did
     double sum = 0; for (int s = 0; s < 10; s++) sum += std::clamp(got[s], .02, .98);
@@ -183,6 +185,123 @@ static double firm(const Puzzle& z, int tries) {
 }
 static double least = -99;                                                 // nothing easier than this
 static int wish = -1, patience = 7000;                                     // only this goal; and so many drops before it gives a puzzle up
+// The patches of colour in the heap, as somebody sees them: which patch each block is in, from 1.
+static int patches(const Puzzle& z, int (&at)[6][10]) {
+    int n = 0; std::memset(at, 0, sizeof at);
+    for (int r0 = 0; r0 < 6; r0++) for (int c0 = 0; c0 < 10; c0++) if (z.cell[r0][c0] && !at[r0][c0]) {
+        vector<int> todo{r0 * 10 + c0}; at[r0][c0] = ++n;
+        while (!todo.empty()) {
+            const int r = todo.back() / 10, c = todo.back() % 10; todo.pop_back();
+            const int go[4][2] = {{r, c + 1}, {r, c - 1}, {r + 1, c}, {r - 1, c}};
+            for (auto& g : go) if (g[0] >= 0 && g[0] < 6 && g[1] >= 0 && g[1] < 10 && !at[g[0]][g[1]] && z.cell[g[0]][g[1]] == z.cell[r][c]) at[g[0]][g[1]] = n, todo.push_back(g[0] * 10 + g[1]);
+        }
+    }
+    return n;
+}
+static bool works(const Puzzle& z) { static Board b; if (!z.lay(b) || z.met(b)) return false; for (int i = 0; i < z.n; i++) if (!z.drop(b, i, z.best[i])) return false; return z.met(b); }
+static void fall(Puzzle& z) { for (int c = 0; c < 10; c++) { int w = 5; for (int r = 5; r >= 0; r--) if (const u8 v = z.cell[r][c]) z.cell[r][c] = 0, z.cell[w--][c] = v; } }
+// Patches the way to do it does not need: how many, and with `take` they go. What is there should be there for something.
+static int idle(Puzzle& z, bool take) {
+    int at[6][10], out = 0; const int n = patches(z, at); if (n < 2) return 0;
+    for (int k = 1; k <= n; k++) {
+        Puzzle q = z; int left = 0;
+        for (int r = 0; r < 6; r++) for (int c = 0; c < 10; c++) if (at[r][c] == k) q.cell[r][c] = 0; else left += q.cell[r][c] > 0;
+        if (left < 4) continue;
+        fall(q); sims += z.n;
+        if (!works(q)) continue;
+        out++;
+        if (take) { z = q; return 1; }
+    }
+    return out;
+}
+static double plain(Puzzle& z) {                                           // taken in at a glance: few patches, few colours, no specks, nothing idle
+    int at[6][10], big[61] = {}, colors = 0, specks = 0; const int n = patches(z, at);
+    for (auto& r : at) for (int k : r) big[k]++;
+    for (int k = 1; k <= n; k++) specks += big[k] < 2;
+    for (int v = 1; v <= 4; v++) { bool on = false; for (auto& r : z.cell) for (u8 k : r) on |= k == v; colors += on; }
+    return std::clamp(1.15 - .11 * std::max(0, n - 2) - .1 * specks - .08 * std::max(0, colors - 2) - .3 * idle(z, false) / std::max(1, n), 0., 1.);
+}
+// How close to it somebody came who did not get there.
+static double close(const Tree& t, int i) {
+    const Node &n = t.all[i], &a = t.all[0];
+    if (t.z.goal == Puzzle::CHAIN) return std::min(1., n.chain / (double)t.z.what);
+    int had = 0, has = 0; for (int c = 1; c <= 4; c++) if (t.z.goal == Puzzle::EMPTY || c == t.z.what) had += a.cnt[c], has += n.cnt[c];
+    double v = had ? 1 - has / (double)had : 0;
+    if (t.z.goal == Puzzle::COLOR && a.gap[t.z.what] > 0) v = std::max(v, .8 * (1 - n.gap[t.z.what] / (double)a.gap[t.z.what]));      // it nearly reached across
+    return std::clamp(v, 0., 1.);
+}
+
+// What there is to say about a puzzle and its way to do it. The reasons are in docs/puzzles.md, "What makes one fun".
+static Judged weigh(Puzzle& z, int runs) {
+    Judged j;
+    j.firm = firm(z, 8);
+    if (j.firm < .6) return j;
+    Tree q(z); if (!q.begin()) return j;
+    // the way to do it, as a path in this tree
+    vector<int> way{0};
+    for (int i = 0; i < z.n; i++) {
+        int to = -1; for (int k : vector<int>(q.grow(way.back()))) if (q.all[k].by.x == z.best[i].x && q.all[k].by.rot == z.best[i].rot) to = k;
+        if (to < 0) return j;                                              // (it is there under another name: both ways round are the same piece)
+        way.push_back(to);
+    }
+    if (!q.all[way.back()].met) return j;
+    int wrong = 0, tried = 0, missed = 0; double near_ = 0; vector<int> firsts;
+    const long from = sims;
+    for (int s = 0; s < 10; s++) for (int r = 0; r < runs; r++) {
+        if (sims - from > patience) return j;                              // too many ways to look into: another one is quicker
+        int f = 0, end = 0; const int e = play(q, kWho[s], &f, 0, &end); j.got[s] += (e >= 0 ? 1. : 0.) / runs;
+        if (e >= 0 && q.all[e].ply < z.n) { z.n = (u8)q.all[e].ply; for (int u = e; u > 0; u = q.all[u].up) z.best[q.all[u].ply - 1] = q.all[u].by; return weigh(z, runs); }
+        if (s >= 2 && s < 7 && z.n > 1) firsts.push_back(f);
+        if (e < 0 && s >= 2 && s < 8) missed++, near_ += close(q, end);
+    }
+    const double strong = (j.got[7] + j.got[8] + j.got[9]) / 3, weak = (j.got[0] + j.got[1] + j.got[2]) / 3, mid = (j.got[3] + j.got[4] + j.got[5] + j.got[6]) / 4;
+    j.hard = level(j.got);
+    if (strong < .34) return j;                                            // luck, or nobody sees it
+    for (int f : firsts) tried++, wrong += !q.all[f].wins;
+    j.trap = tried ? wrong / (double)tried : 0;
+    j.close = missed ? near_ / missed : .5;
+    const Node& end = q.all[way.back()]; double quiet = 0;
+    for (int i = 1; i < z.n; i++) quiet += !q.all[way[i]].clears;
+    j.quiet = z.n > 1 ? quiet / (z.n - 1) : 0;
+    j.pay = std::min(1., end.went / 3500.) + .35 * std::min(2, end.clears - 1);
+    // It clicks: shown the key piece, somebody who did not get it before gets it now. The idea is the hard part, not doing it.
+    const double before = (j.got[1] + j.got[2] + j.got[3] + j.got[4]) / 4;
+    for (int i = 1; i < z.n; i++) {
+        double after = 0; for (int s = 1; s < 5; s++) for (int r = 0; r < runs; r++) after += play(q, kWho[s], nullptr, way[i]) >= 0 ? 1 / (4. * runs) : 0;
+        if (sims - from > patience * 2L) return j;
+        const double gain = (after - before) * (i == 1 ? 1 : .8);          // (an idea that comes first leaves the rest to enjoy)
+        if (gain > j.click) j.click = gain, j.key = i;
+    }
+    // It surprises: the right place for that piece is not among those that look best.
+    if (j.key) {
+        const int k = way[j.key], up = way[j.key - 1]; int better = 0; const auto& kids = q.grow(up);
+        for (int o : kids) better += !q.all[o].wins && q.looks(q.all[o]) + 3 * std::min<int>(2, q.all[o].clears) > q.looks(q.all[k]) + 3 * std::min<int>(2, q.all[k].clears);
+        // And it takes thought: how strong one has to be to put it there, or anywhere else that works, more often than not.
+        int sees = 10;
+        for (int s = 0; s < 10 && sees == 10; s++) { int hit = 0; for (int r = 0; r < 12; r++) { const int c = choose(q, up, kWho[s]); hit += c >= 0 && q.all[c].wins; } if (hit > 6) sees = s; }
+        if (sims - from > patience * 3L) return j;
+        j.late = sees / 10.;
+        j.surprise = .5 * std::min(1., better / 8.) + .5 * j.late;
+    }
+    j.plain = plain(z);
+    // What the idea is: a piece goes down first that is not of the colour that drains next (S), another colour has to go first (D), a piece sets off a colour that is
+    // not its own (W), one drop drains twice (X); or it only joins what is there (J).
+    bool is[4] = {};
+    for (int i = 1; i <= z.n; i++) {
+        const Node &n = q.all[way[i]], &o = q.all[way[i - 1]]; const int own = z.color[i - 1];
+        is[3] |= n.clears > 1;
+        if (i < z.n && !n.clears) { int k = i + 1; while (k < z.n && !q.all[way[k]].clears) k++; is[0] |= q.all[way[k]].cnt[own] >= q.all[way[k - 1]].cnt[own]; }
+        is[2] |= n.clears == 1 && n.cnt[own] > o.cnt[own];
+        for (int c = 1; c <= 4; c++) is[1] |= z.goal == Puzzle::COLOR && c != z.what && i < z.n && n.cnt[c] + 300 < o.cnt[c];
+    }
+    int w = 0; for (int k = 0; k < 4; k++) if (is[k]) j.idea[w++] = "SDWX"[k];
+    if (!w) j.idea[w++] = 'J';
+    j.idea[w] = 0; j.mask = is[0] | is[1] << 1 | is[2] << 2 | is[3] << 3;
+    j.fun = .8 * (strong - weak) + .4 * j.trap * strong + .9 * std::max(0., j.click) + .5 * j.surprise * strong + .5 * j.close + .3 * j.quiet + .4 * j.pay + .4 * j.firm + .9 * j.plain
+          + .4 * (1 - std::fabs(mid - .5) * 2) - .8 * std::max(0., weak - .25);
+    return j;
+}
+
 static Judged judge(Puzzle& z, int runs) {
     Judged j;
     Tree t(z);
@@ -222,33 +341,9 @@ static Judged judge(Puzzle& z, int runs) {
     z.n = (u8)t.all[found].ply;                                            // a piece that is not needed is not in it
     for (int u = found; u > 0; u = t.all[u].up) z.best[t.all[u].ply - 1] = t.all[u].by;
     if (z.n < 1) return j;
-    j.firm = firm(z, 8);
-    if (j.firm < .6) return j;
-    Tree q(z); if (!q.begin()) return j;
-    int wrong = 0, tried = 0; vector<int> firsts;
-    const long from = sims;
-    for (int s = 0; s < 10; s++) for (int r = 0; r < runs; r++) {
-        if (sims - from > patience) return j;                                  // too many ways to look into: another one is quicker
-        int f = 0; const int e = play(q, kWho[s], &f); j.got[s] += (e >= 0 ? 1. : 0.) / runs;
-        if (e >= 0 && q.all[e].ply < z.n) { z.n = (u8)q.all[e].ply; for (int u = e; u > 0; u = q.all[u].up) z.best[q.all[u].ply - 1] = q.all[u].by; return judge(z, runs); }
-        if (s >= 2 && s < 7 && z.n > 1) firsts.push_back(f);
-    }
-    for (int f : firsts) tried++, wrong += !q.all[f].wins;
-    j.trap = tried ? wrong / (double)tried : 0;
-    int i = found, last = t.all[found].went, burst = t.all[found].clears; double quiet = 0;
-    for (int u = t.all[found].up; u > 0; u = t.all[u].up) quiet += !t.all[u].clears;
-    (void)i;
-    j.quiet = z.n > 1 ? quiet / (z.n - 1) : 0;
-    j.pay = std::min(1., last / 3500.) + .35 * std::min(2, burst - 1);
-    j.hard = level(j.got);
-    const double strong = (j.got[7] + j.got[8] + j.got[9]) / 3, weak = (j.got[0] + j.got[1] + j.got[2]) / 3;
-    if (strong < .34) return j;                                            // luck, or nobody sees it
-    int colors = 0; for (int c = 1; c <= 4; c++) colors += q.all[0].cnt[c] > 0;
-    j.fun = 1.3 * (strong - weak) + .7 * j.trap * strong + .5 * j.quiet + .6 * j.pay + .5 * j.firm + (colors > 1 ? .2 : 0);
-    return j;
+    return weigh(z, runs);
 }
 
-static void fall(Puzzle& z) { for (int c = 0; c < 10; c++) { int w = 5; for (int r = 5; r >= 0; r--) if (const u8 v = z.cell[r][c]) z.cell[r][c] = 0, z.cell[w--][c] = v; } }
 static Puzzle fresh() {
     Puzzle z; int colors[4] = {1, 2, 3, 4};
     for (int i = 3; i; i--) std::swap(colors[i], colors[below(i + 1)]);
@@ -278,33 +373,49 @@ static void change(Puzzle& z) {
     fall(z);
 }
 
-static int make(int seed, double secs) {
+static void say(const char* s, const Judged& j) {
+    std::printf("%.3f %.2f %s trap %.2f quiet %.2f pay %.2f firm %.2f click %.2f surprise %.2f close %.2f plain %.2f late %.2f key %d idea %s\n", j.fun, j.hard, s, j.trap, j.quiet, j.pay, j.firm, j.click, j.surprise, j.close, j.plain, j.late, j.key, j.idea); std::fflush(stdout);
+}
+static int make(int seed, double secs, bool more) {
     if (seed >= 200) wish = seed % 2 ? Puzzle::CHAIN : Puzzle::EMPTY, patience = 14000;
     if (seed >= 300) wish = seed % 3, least = -2.2, patience = 10000;
     rs = (u32)seed * 2654435761u | 1; for (int i = 0; i < 9; i++) rnd();
     const auto t0 = std::chrono::steady_clock::now();
     auto went = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
     struct Kept { Puzzle z; Judged j; }; std::map<int, Kept> shelf;
-    int tried = 0, good = 0;
+    int tried = 0, good = 0, cut = 0;
+    auto pick = [&] {                                                       // an idea first, then one that has it: the rare ones get their turn
+        vector<int> ideas; for (auto& [k, v] : shelf) if (ideas.empty() || ideas.back() != k / 1000) ideas.push_back(k / 1000);
+        const int of = ideas[below((int)ideas.size())]; vector<const Puzzle*> in; for (auto& [k, v] : shelf) if (k / 1000 == of) in.push_back(&v.z);
+        return *in[below((int)in.size())];
+    };
+    char known[256]; vector<Puzzle> had;                                   // `more`: goes on from some that were found before
+    while (more && std::scanf("%255s", known) == 1) { Puzzle z; if (z.read(known)) had.push_back(z); }
     while (went() < secs) {
         Puzzle z;
-        if (shelf.size() < 6 || below(4) == 0) z = fresh();
-        else { auto it = shelf.begin(); std::advance(it, below((int)shelf.size())); z = it->second.z; change(z); }
+        if (!had.empty() && went() < secs / 2) z = had.back(), had.pop_back();
+        else if (shelf.size() < 6 || below(4) == 0) z = fresh();
+        else { z = pick(); change(z); }
         tried++;
-        const Judged j = judge(z, 6);
+        Judged j = judge(z, 6);
         if (j.fun < 0 || j.hard < least) continue;
         good++;
-        const int bin = z.goal * 100 + z.n * 10 + std::clamp((int)std::floor((j.hard + 4) / 8 * 8), 0, 7);      // a shelf for every kind, length and hardness
+        for (Puzzle q = z; idle(q, true);) {                               // the same without what is there for nothing, if that is as good
+            const Judged k = judge(q, 6);
+            if (k.fun < j.fun || k.hard < least) break;
+            z = q; j = k; cut++;
+        }
+        const int bin = j.mask * 1000 + z.goal * 100 + z.n * 10 + std::clamp((int)std::floor((j.hard + 4) / 8 * 8), 0, 7);      // a shelf for every idea, kind, length and hardness
         auto it = shelf.find(bin);
         if (it == shelf.end() || j.fun > it->second.j.fun) shelf[bin] = {z, j};
     }
-    for (auto& [bin, k] : shelf) { char s[128]; k.z.write(s); std::printf("%.3f %.2f %s trap %.2f quiet %.2f pay %.2f firm %.2f\n", k.j.fun, k.j.hard, s, k.j.trap, k.j.quiet, k.j.pay, k.j.firm); }
-    std::fprintf(stderr, "seed %d: %d tried, %d good, %d kept, %ld drops, %.2f ms each\n", seed, tried, good, (int)shelf.size(), sims, went() * 1000 / sims);
+    for (auto& [bin, k] : shelf) { char s[128]; k.z.write(s); say(s, k.j); }
+    std::fprintf(stderr, "seed %d: %d tried, %d good, %d cut down, %d kept, %ld drops, %.2f ms each\n", seed, tried, good, cut, (int)shelf.size(), sims, went() * 1000 / sims);
     return 0;
 }
 int main(int argc, char** argv) {
     const std::string op = argc > 1 ? argv[1] : "";
-    if (op == "make") return make(std::atoi(argv[2]), std::atof(argv[3]));
+    if (op == "make") return make(std::atoi(argv[2]), std::atof(argv[3]), argc > 4);
     char s[256];
     if (op == "rate") {
         rs = (u32)std::atoi(argv[2]) * 2654435761u | 1; for (int i = 0; i < 9; i++) rnd();
@@ -325,8 +436,16 @@ int main(int argc, char** argv) {
             int early = 0, ends = 0, ways = 0;
             for (size_t i = 0; i < t.all.size(); i++) { if (t.all[i].met) { (t.all[i].ply < z.n ? early : ways)++; continue; } if (t.all[i].ply == z.n) ends++; else if (t.all[i].ply < std::min<int>(z.n, 3)) { t.grow((int)i); if (t.all[i].ply == 2) t.all[i].snap.reset(); } }
             int first = 0; for (int k : t.all[0].kids) first += t.all[k].wins;
-            std::printf("%s early %d ways %d of %d first %d of %d firm %.2f\n", s, early, ways, ways + ends, first, (int)t.all[0].kids.size(), firm(z, 60)); std::fflush(stdout);
+            // Places that are apart: next to each other, the same way round, is one place to somebody who looks for it.
+            int apart = 0; for (int k : t.all[0].kids) if (t.all[k].wins) { bool next = false; for (int o : t.all[0].kids) next |= t.all[o].wins && t.all[o].by.rot == t.all[k].by.rot && t.all[o].by.x == t.all[k].by.x - 1; apart += !next; }
+            std::printf("%s early %d ways %d of %d first %d of %d firm %.2f apart %d\n", s, early, ways, ways + ends, first, (int)t.all[0].kids.size(), firm(z, 60), apart); std::fflush(stdout);
         }
+        return 0;
+    }
+    if (op == "tell") {                                                    // the same as make says of them, for some that are there already
+        rs = (u32)std::atoi(argv[2]) * 2654435761u | 1; for (int i = 0; i < 9; i++) rnd();
+        patience = 60000;
+        while (std::scanf("%255s", s) == 1) { Puzzle z; if (z.read(s)) say(s, weigh(z, argc > 3 ? std::atoi(argv[3]) : 20)); }
         return 0;
     }
     if (op == "draw") {
