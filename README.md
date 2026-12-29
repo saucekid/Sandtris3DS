@@ -36,7 +36,7 @@ The console needs custom firmware and FBI.
 
 Or copy `sandtris.3dsx` to `/3ds/` and start it from the Homebrew Launcher.
 
-After that the game finds new versions itself (from 1.2.2 on; earlier ones often cannot connect on a real console, so install this one by hand): tap the tag on the title screen, or press X. [How updates work](docs/updates.md).
+After that the game finds new versions itself. [How updates work](docs/updates.md).
 
 Sound needs the console's DSP firmware at `/3ds/dspfirm.cdc`. If Options says it is missing, run [DSP1](https://github.com/zoogie/DSP1) once.
 
