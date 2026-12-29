@@ -58,7 +58,8 @@ public:
     enum Spot { HEAD, BELLY, FEET };
     void poke(Spot where, float side);
     void watch(float yaw, float pitch) { lookX = yaw; lookY = pitch; watching = 26; }     // follows a finger, and forgets it soon
-    enum Hold : u8 { NOTHING, ACROSS, ABOVE, GRIP };
+    enum Hold : u8 { NOTHING, ACROSS, ABOVE, GRIP, TURN };
+    float crank = 0;                             // TURN: both hands on the valve beside it, which stands at this angle
     Hold holding = NOTHING;                      // reaching for something beside it, or above it; then with it in both hands
     void grip(V3 feet, float scale, float yaw, V3& mid, float& roll) const;      // between its hands, as drawn there, and how they tilt
     bool sulking() const { return sulk > 0; }
@@ -71,12 +72,15 @@ private:
     void hatted(int k, V3 R);
     void press(const std::function<float(float)>& low, float room, bool fringe, V3 R);      // the hair, under something
     void clothed();
-    struct Part { scene::Mesh m; C3D_Tex* tex = nullptr; V3 at; V3 size = {1, 1, 1}; bool lit = true, shell = false, locks = false, glass = false; };
+    static constexpr int DISGUISE = 6;            // in the kiosk's row for the eyes
+    void disguise();
+    struct Part { scene::Mesh m; C3D_Tex* tex = nullptr; V3 at; V3 size = {1, 1, 1}; bool lit = true, shell = false, locks = false, glass = false, nose = false; };
     static constexpr int NA = 24, NT = 12;
     static constexpr float LOW = 2;                // how far round from the top anything it wears reaches
     void net(int spots);
     float out_[NT + 1][NA] = {}, raw[NT + 1][NA] = {}, must[NT + 1][NA] = {}; bool netted = false; int nets = 0;      // how far what it wears has to stretch, all round the head
     std::vector<Part> head;
+    scene::Mesh tash; V3 tashAt, noseIs;         // of the disguise: it is stuck on, and twitches
     scene::Mesh hat, specs, tuck;                // tuck: what hair still shows under a cap
     std::vector<scene::Vert> hairV; std::vector<u16> hairI;          // the hair as it stands on this head: the cap presses it down
     std::vector<V3> shell;                       // everything a strap could lie on, three points a triangle
@@ -100,7 +104,7 @@ private:
     float pop = 0;                               // what was just put on settles
     enum Face { OWN, SHUT, GLAD, SMILE, WORRY, FIERCE, WOW, DOUBT, SLY, FACES };
     Face face() const;                           // that goes with what it does just now
-    static constexpr int ROUND = 128;            // frames: how long a move takes that has a beginning and an end
+    static constexpr int BEAT = 24, ROUND = 128;            // frames: how long a move takes that has a beginning and an end
     struct Fleck { V3 p, v; int t = 0; u32 c = 0; } fleck[18];      // water and sand that a move throws about
     int nextFleck = 0;
     void toss(V3 p, V3 v, u32 c) { fleck[nextFleck++ % 18] = {p, v, 1, c}; }

@@ -30,4 +30,5 @@ void bank(sand::Board& b);                         // what was drained there goe
 void found(int secret);                           // one of club::Secret happened
 extern bool redress;                             // what your Mii wears has changed while nobody looked
 extern club::Game game;                           // what the player is doing in the one that is on
+club::Known known();                              // what the badges that count look at
 void settle();                                    // after bank(): badges, today's plan, and what they pay. Says so on cards

@@ -6,7 +6,9 @@
 class Takings {
 public:
     void begin(const s32 by[5], float x, float y, float w, float pitch, float h);      // x: the middle of the first glass
-    void clear() { t = 0; }
+    void clear() { t = 0; up = 0; }
+    bool full() const { if (t < START + AIR) return !t; for (int c = 1; c < 5; c++) if (shown[c] < sum[c]) return false; return true; }
+    float up = 0;                                 // pulled up out of the way, 0..1
     bool on() const { return t; }
     void update(Pump& p);
     void draw() const;

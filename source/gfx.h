@@ -65,6 +65,9 @@ struct Canvas {
     void flush() { C3D_TexFlush(&tex); }
 };
 void canvas(const Canvas& c, float x, float y, float scale = 1);
+void band(float top, float bottom);               // of the lower screen only what lies between; `above(240)` ends it
+void above(float y);                              // of the lower screen only what is higher than this; 240: all of it again
+void canvas(const Canvas& c, int fx, int fy, int fw, int fh, float x, float y);      // a piece of it
 extern u16 swizX[512];
 extern u32 swizY[2][256];    // offset of a pixel: swizX[x] + swizY[wide][y]; wide is 1 for 512 pixel textures
 

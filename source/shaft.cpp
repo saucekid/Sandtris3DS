@@ -73,7 +73,7 @@ void Shaft::fresh() {
     for (int k = 0; k < N; k++) { edge[0][k] = VISIBLE; edge[1][k] = 0; known[0][k] = known[1][k] = false; }
 }
 
-void Shaft::look(const Board& b, bool upside, const u16* grain, int front) {
+void Shaft::look(const Board& b, bool upside, const u16* grain, int front, int low) {
     over = upside;
     const int way = upside ? -W : W;
     const u8* top = b.cells() + (upside ? H - 1 : RIM) * W;
@@ -86,6 +86,7 @@ void Shaft::look(const Board& b, bool upside, const u16* grain, int front) {
             if (!*c) gap++;
             else { gap = 0; if (!fixed(*c)) { last = c; reach = r + 1; } }
         }
+        if (low) { reach = side ? 0 : low < 0 ? 0 : std::max(0, reach - low); if (!reach) last = nullptr; }      // it has run out so far already
         float& e = edge[side][k];
         e += ((side ? reach : VISIBLE - reach) - e) * .45f;
         if (!last) continue;

@@ -72,6 +72,9 @@ public:
     int plug = 0, plugged = -1;                  // how long a head has been buried, and which
     int mouth() const { return MOUTH - hits * 10; }
     int swayX(int k) const;
+#ifdef SELFTEST
+    void brew(Board& b, int c) { for (int i = NCELLS - 26 * W; i < NCELLS; i++) b.g[i] = (u8)((b.g[i] & ~7) | c); painted = c; paintT = 1300; b.changed = true; }
+#endif
     int painted = 0, paintT = 0;                 // KEEP DRY: the colour white sand was last painted in, and how long that counts
     int spread = 0;                              // cells the paint still has to reach
     int wide = W;                                // DO NOT SQUEEZE: how wide the tank is
@@ -144,9 +147,6 @@ public:
     Floe floe[FLOES] = {};
     int floes = 0, broad = 40, held_ = 100;       // half as wide as the sheet; how much of it still lies on something, in hundredths
     int cracks = 0;                              // from pieces that came down on it frozen: two and it is done for, the first sheet with one
-    static constexpr int HEALS = 300, MENDS = 64;      // a crack is frozen shut after so long; and for the last of that the cold is at it
-    int healT = 0;
-    bool mending() const { return healT > HEALS - MENDS; }
     static constexpr int THROUGH = 18;           // so much sand on top of it softens the blow
     int needs_ = 34;                             // it goes when no more than this of it lies on something: what lies on top of it pushes, too
     int groan = 0;                               // it is about to go, for so long
@@ -159,7 +159,7 @@ public:
     static int whose(int c, int r);              // which floe that grain is in, 0 for none
     int icing() const { return phase == ACT && !blow ? t < SPREADS ? 0 : t < FROZEN ? broad * (t - SPREADS) / (FROZEN - SPREADS) : broad : 0; }
     static constexpr int DROPSTO = 4;            // how far it has to fall to break
-    int brokeX = 0, brokeY = 0; bool broke = false, cracked = false, mended = false, froze = false, landed_ = false;
+    int brokeX = 0, brokeY = 0; bool broke = false, cracked = false, froze = false, landed_ = false;
     // RUNS FAST: a hand on a hub above the tank. It goes through the heap a tick at a time and takes the top along
     static constexpr int HUB = -12, STEP = 4;
     int arm = 150, sweepX = -8, way_ = 1;      // how long the hand is; the column its tip is in; which way it goes

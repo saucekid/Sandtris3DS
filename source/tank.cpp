@@ -20,7 +20,7 @@ void Tank::back(const Board& b, float x, float y, float deep, int eye, bool full
     if (const int v = test::value("sunk", 0)) deep = v / 10.f;      // in tenths of a depth
 #endif
     if (!eye) {
-        shaft.look(b, upside, kGrain, b.clearT && !done ? b.clearT * (W + 30) / CLEAR_HOLD : 0);
+        shaft.look(b, upside, kGrain, b.clearT && !done ? b.clearT * (W + 30) / CLEAR_HOLD : 0, sunk);
         shaft.move(b, deep, jolt, tip, busy);
     }
     shaft.draw(b, x, y, std::round(jolt), eye, full && !done);
@@ -516,7 +516,7 @@ void Tank::paint(const Board& b) {
     const int way = upside ? -W : W;                                 // the picture is always written from the top
     const u8* c0 = b.cells() + (upside ? H - 1 : RIM - (sunk < VISIBLE ? sunk : 0)) * W;
     const u8* over = c0 - W;
-    const int front = b.clearT && !done ? b.clearT * (W + 30) / CLEAR_HOLD : 0;
+    const int front = b.clearT && !done ? (int)((b.clearT + part) * (W + 30) / CLEAR_HOLD) : 0;
     // what a tool is about to take lights up: the rows the plug lets out, or every grain of the net's colour
     static u16 hot[2][128];
     const bool plug = b.work == PLUG && b.workT && !done, net = b.work == NET && b.workT && !done;
@@ -536,7 +536,7 @@ void Tank::paint(const Board& b) {
         const u16 *grain = y >= lit ? hot[0] : kGrain, *crust = y >= lit ? hot[1] : kCrust;
         u16* row = px + gfx::swizY[0][y];
         for (int x = 0; x < W; x++) {
-            const u8 c = y - sunk < -RIM + 1 || sunk >= VISIBLE ? 0 : c0[x];
+            const u8 c = y - sunk < -RIM + 1 || sunk >= VISIBLE || y - sunk >= VISIBLE ? 0 : c0[x];
             u16 v = 0;
             if (c && !fixed(c)) {
                 v = (over[x] & COLOR) ? grain[c & 127] : crust[c & 127];

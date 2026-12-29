@@ -11,7 +11,7 @@ struct Corners {                                  // the yellow corners round wh
 };
 class Rack {
 public:
-    enum { ENDLESS, MINUTES3, REPAIRS, VERSUS, TODAY, BADGES, KIOSK, OPTIONS, N };
+    enum { ENDLESS, MINUTES3, REPAIRS, PUZZLES, VERSUS, TODAY, BADGES, KIOSK, OPTIONS, N };
     static constexpr int NONE = -1, BACK = -2;
     bool init();
     void open();                                  // before it is seen

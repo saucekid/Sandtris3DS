@@ -103,11 +103,7 @@ void Fight::chill(const Boss& q, const Board& b) {
             toX = -.30f * std::cos(q.t * .13f); toY = std::sqrt(1 - toX * toX); far_ = q.y + 1; }
         else if (q.phase == Boss::ACT) {                                   // it draws back, but it still sees to the pieces
             x = TX + W / 2.f + 34; y = q.cold ? 6.f : -30.f; frost = 1;
-            if (q.mending()) {                                             // back over the crack, and it freezes shut
-                x = TX + std::clamp(snapAt.x + 10 * std::sin(q.healT * .16f), 8.f, W - 8.f); y = TY + std::clamp(soil(snapAt.x) - 40, 12.f, 146.f); k = .10f; blows = 1; jets = q.healT > Boss::HEALS - Boss::MENDS + 14;
-                toX = -.24f * std::cos(q.healT * .16f); toY = std::sqrt(1 - toX * toX); far_ = soil(snapAt.x) + 1;
-                if (q.healT == Boss::HEALS - Boss::MENDS + 14) snd::play(SFX_FROST, .9f, 1.2f);
-            } else if (q.cold && b.pieceLive && q.chilled && !q.iced()) {         // beside it, a little higher, and pointing at it
+            if (q.cold && b.pieceLive && q.chilled && !q.iced()) {         // beside it, a little higher, and pointing at it
                 float cx = 0, cy = 0; int n = 0;
                 for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) if (b.piece.at(r, c)) cx += c * CELL + CELL / 2, cy += r * CELL + CELL / 2, n++;
                 cx = b.px + cx / std::max(1, n); cy = b.py - RIM + cy / std::max(1, n);
@@ -147,7 +143,6 @@ void Fight::chill(const Boss& q, const Board& b) {
             snapAt = {(float)q.brokeX, (float)q.brokeY, 0};
         }
         if (q.froze) snd::play(SFX_CLANK, .8f, 1.5f);
-        if (q.mended) snd::play(SFX_FROST, .7f, .9f), snd::play(SFX_CLANK, .5f, .9f);
         if (q.landed_ && !q.broke) snd::play(SFX_CLANK, .7f, .8f);
         if (q.groan == 1) snd::play(SFX_CREAK, .9f, 1.4f);
         if (q.groan > 1 && s % 5 == 0) tank->bump(.4f);
@@ -353,7 +348,7 @@ void Fight::frozen(const Boss& q, const std::function<void(int, int, u16)>& dot)
             if (sheet) {
                 bool in_ = false;
                 for (int k = 0; k < low_ && !in_; k++) in_ = cracked(c, r, f.x0 + 8 + (int)((f.x1 - f.x0 - 16) * (k * .618f - (int)(k * .618f))), k + 11, f.y0 + (k & 1 ? 0 : 2), 22);
-                for (int k = 0; k < q.cracks * 3 && !in_; k++) in_ = cracked(c, r, (int)snapAt.x + (k - 1) * 9, k + 41, f.y0, (int)(std::min(24, snapAt.age * 2) * (1 - smooth(Boss::HEALS - 46, Boss::HEALS - 2, q.healT))));
+                for (int k = 0; k < q.cracks * 3 && !in_; k++) in_ = cracked(c, r, (int)snapAt.x + (k - 1) * 9, k + 41, f.y0, std::min(24, snapAt.age * 2));
                 if (in_) v = falls && jig ? RIME : mixed(UNDER, v, 3);
             }
             dot(c, y, v);

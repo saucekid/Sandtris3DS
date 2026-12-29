@@ -58,6 +58,8 @@ void top(int eye) {
     C2D_SceneBegin(topT[eye]);
 }
 void over() { Z = 0.99f; }
+void band(float top, float bottom) { C2D_Flush(); C3D_SetScissor(GPU_SCISSOR_NORMAL, 240 - (u32)bottom, 0, 240 - (u32)top, 320); }
+void above(float y) { C2D_Flush(); C3D_SetScissor(y < 240 ? GPU_SCISSOR_NORMAL : GPU_SCISSOR_DISABLE, 240 - (u32)std::max(0.f, y), 0, 240, 320); }
 void under() { Z = 0; }
 void clear() { Z = 0; C2D_Flush(); C3D_DepthTest(true, GPU_ALWAYS, GPU_WRITE_DEPTH); C2D_DrawRectSolid(0, 0, 0, 400, 240, 0xFF000000); C2D_Flush(); C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_ALL); }
 void from(float x) { C2D_Flush(); C3D_SetScissor(x > 0 ? GPU_SCISSOR_NORMAL : GPU_SCISSOR_DISABLE, 0, 0, 240, 320 - (u32)x); }      // the screens lie on their side, and are counted from the right
@@ -266,6 +268,11 @@ bool Canvas::init(int tw, int th, int w_, int h_) {
     return true;
 }
 void Canvas::clear() { std::memset(tex.data, 0, tex.size); flush(); }
+void canvas(const Canvas& c, int fx, int fy, int fw, int fh, float x, float y) {
+    const float tw = c.tex.width, th = c.tex.height;
+    const Tex3DS_SubTexture s = {(u16)fw, (u16)fh, fx / tw, 1 - fy / th, (fx + fw) / tw, 1 - (fy + fh) / th};
+    C2D_DrawImageAt({const_cast<C3D_Tex*>(&c.tex), &s}, x + eyeShift * depth, y, Z, nullptr, 1, 1);
+}
 void canvas(const Canvas& c, float x, float y, float scale) { sane("canvas", {x, y, scale});
     const Tex3DS_SubTexture s = {(u16)c.w, (u16)c.h, 0, 1, c.w / (float)c.tex.width, 1 - c.h / (float)c.tex.height};
     C2D_DrawImageAt({const_cast<C3D_Tex*>(&c.tex), &s}, x + eyeShift * depth, y, Z, nullptr, scale, scale);

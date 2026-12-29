@@ -40,6 +40,8 @@ public:
     float leap = 0;                              // how high the first Mii has jumped, on its way up to the hall
     void draw();
     void toss(bool away, int color);              // a bucket of wet sand goes across, 'away' from you
+    float beside = 0;                             // the first Mii has stepped over to it, 0..1
+    float turned = 0;                             // the valve, by hand
     float needle = 0;                             // the pace clock, 0..1 round
     void sound(float depth, bool now = false) { want = depth; if (now) { deep = depth; rush = 0; lit = 0; } }     // how deep it is, with the part of the way to the next depth
     bool finger(bool down, bool held, int x, int y);      // on the touch screen; true if it landed on somebody

@@ -1,4 +1,5 @@
 #include "save.h"
+#include "basins.h"
 #include "board.h"
 #include "clubhouse.h"
 #include "selftest.h"
@@ -67,7 +68,8 @@ void bank(sand::Board& b) {
     std::memset(b.by, 0, sizeof b.by);
 }
 bool redress = false;
-void settle() { const u32 was = save.club.secrets(); news::add(club::settle(save.club, save.locker, game, {save.drained, save.chain, save.biggest, save.wins, save.fixed})); redress |= was != save.club.secrets(); }
+club::Known known() { return {save.drained, save.chain, save.biggest, save.wins, save.fixed, solved::count()}; }
+void settle() { const u32 was = save.club.secrets(); news::add(club::settle(save.club, save.locker, game, known())); redress |= was != save.club.secrets(); }
 void found(int s) { club::Report r; if (save.club.find(s, save.locker, r)) news::add(r), redress = true, storeSave(); }
 void eraseSave() {
     save.sum = saved::sum((const u8*)&save, offsetof(Save, sum));
@@ -81,6 +83,7 @@ void eraseSave() {
     save.taught = 1;                               // whoever erases knows how to play
     game = {};
     redress = true;
+    solved::forget();
     storeSave();
 }
 // The card takes a tenth of a second, which is six frames: another thread writes, from a copy of its own.
@@ -103,7 +106,7 @@ void writes(void*) {
         LightEvent_Wait(&dirty);
         if (ending) return;
         LightLock_Lock(&lock); mine = next; LightLock_Unlock(&lock);
-        put(mine);
+        put(mine); solved::store();
         LightLock_Lock(&lock);
         if (!std::memcmp(&mine, &next, sizeof mine)) LightEvent_Signal(&written);      // else there is a newer one, and it has been signalled
         LightLock_Unlock(&lock);
@@ -119,7 +122,7 @@ void storeSave() {
         svcGetThreadPriority(&p, CUR_THREAD_HANDLE);
         ending = false;
         writer = threadCreate(writes, nullptr, 0x4000, p + 1, -2, false);
-        if (!writer) { put(save); return; }
+        if (!writer) { put(save); solved::store(); return; }
     }
     LightLock_Lock(&lock);
     next = save; LightEvent_Clear(&written);
@@ -134,4 +137,5 @@ void finishSave() {
     threadJoin(writer, U64_MAX);
     threadFree(writer);
     writer = nullptr;
+    solved::store();                              // in case it came while the last was being written
 }

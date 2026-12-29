@@ -26,7 +26,7 @@ TALL, COLUMN, FLOOR, WALL = 6.3, 6.35, -6.45, 15.2
 ROWS = (FLOOR + 1.5 * TALL + .72, FLOOR + .5 * TALL + .05)
 INK = (('r', 'b', 'g', 'y'), ('g', 'y', 'r', 'b'))
 CODE = 'rybg'
-CLUMPS, LONG, RATE = 49, 2.7, 120              # clumps; seconds simulated; steps a second
+CLUMPS, LONG, RATE = 42, 2.7, 120              # clumps; seconds simulated; steps a second
 CELL = 6                                        # grains along one block of the piece
 AT = (.9, FLOOR + 2 * TALL + .72)               # where the piece lands
 
@@ -452,20 +452,17 @@ def basin():
 
     def ring(a, za, b, zb, colour):
         """Between two outlines, a being the outer one or the nearer one."""
+        p = [[part.put((*q_, z), (0, .5, .8), SPOT[colour]) for q_ in line] for line, z in ((a, za), (b, zb))]      # neighbours share their corners
         for k in range(len(a) - 1):
-            c = SPOT[colour(k)]
-            p = [part.put((*q_, z), (0, .5, .8), c) for q_, z in ((a[k], za), (a[k + 1], za), (b[k + 1], zb), (b[k], zb))]
-            part.i += [(p[0], p[2], p[1]), (p[0], p[3], p[2])]
+            part.i += [(p[0][k], p[1][k + 1], p[0][k + 1]), (p[0][k], p[1][k], p[1][k + 1])]
     n = len(outline(0)) - 1
-    ring(outline(-.22), FRONT - .5, outline(.05), FRONT - .5, lambda k: 'deep')
-    ring(outline(0), FRONT - .3, outline(.28), FRONT, lambda k: 'white')
-    ring(outline(.28), FRONT, outline(.72), FRONT, lambda k: 'white')
-    ring(outline(.72), FRONT, outline(RIM), FRONT - .3, lambda k: 'cream')
+    ring(outline(-.22), FRONT - .5, outline(.05), FRONT - .5, 'deep')
+    ring(outline(0), FRONT - .3, outline(.28), FRONT, 'white')
+    ring(outline(.28), FRONT, outline(.72), FRONT, 'white')
+    ring(outline(.72), FRONT, outline(RIM), FRONT - .3, 'cream')
     inner = outline(RIM)
-    for k in range(3, n - 3):                    # its sides, seen from within; none at the top
-        p = [part.put((*q_, z), (0, .5, .8), SPOT['side']) for q_, z in ((inner[k], FRONT - .3), (inner[k + 1], FRONT - .3), (inner[k + 1], BEHIND), (inner[k], BEHIND))]
-        part.i += [(p[0], p[2], p[1]), (p[0], p[3], p[2])]
-    wide, many = SIDE - RIM + .1, 10             # the back: tiles, each one of four
+    ring(inner[3:n - 2], FRONT - .3, inner[3:n - 2], BEHIND, 'side')      # its sides, seen from within; none at the top
+    wide, many = SIDE - RIM + .1, 8             # the back: tiles, each one of four
     size = 2 * wide / many
     r = np.random.default_rng(8)
     y, lid = FLOOR - .4, HIGH_ - RIM + .75       # it ends behind the rim
@@ -594,7 +591,7 @@ def data(show=True):
         x, y = w[:, 0], w[:, 1]
         x, y = np.where(standing, 0, x), np.where(standing, B.AWAY, y)
         err.append(np.abs(paths[-1, mine] - paths[-1, mine].mean(0) - (g[mine, :2] - c)).mean())
-        add(part, x, y, o, .1)
+        add(part, x, y, o, .12)
     for part in PARTS:                           # all of it smaller, and up to the middle of what the menu shows
         part.p = [tuple(v * SIZE for v in p) for p in part.p]
         p = part.arrays()

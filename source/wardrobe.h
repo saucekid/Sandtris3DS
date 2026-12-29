@@ -6,7 +6,7 @@
 namespace wardrobe {
 enum { BUCKET, VISOR, BOAT, PARASOL, CONE, JELLYFISH, CASTLE, DIVER, NOODLES, FISHBOWL, SPRINKLER, BOARD, HATS, RAIN = HATS, SNAIL, HOURGLASS, WRAP, TIN, STACK, ALL };      // from HATS on: the secret ones
 enum { BATHER, LANE, KOI, SANDGLASS, NIGHT, FROGMAN, LESSON, ROBE, WRAPPED, FOAM, SANDMAN, LANTERN, SUITS };
-enum { PLUG, BUBBLES, BALLOON, CAPE, SCARF, FLAGS, HANDFUL, KEY, MEDAL, ALONGS };          // what comes along with you: dangle.cpp
+enum { PLUG, BUBBLES, BALLOON, CAPE, SCARF, FLAGS, HANDFUL, KEY, MEDAL, SNAKE, ALONGS };          // what comes along with you: dangle.cpp
 struct Head { V3 R; float y; std::function<float(V3)> reach, skin; };     // half its size and its middle; how far out hair or head goes that way, and the head alone
 struct Made {
     enum Way { STILL, SWING, TURN, CRAWL, WOBBLE };

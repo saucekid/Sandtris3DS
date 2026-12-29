@@ -22,6 +22,7 @@ Pieces land in the tank and crumble. Join one colour from the left wall to the r
 - **Endless** gets faster the deeper you go. **Three Minutes** is a race for score.
 - **Repairs:** nine boss fights against the pool's broken equipment, which reaches into the tank while you play.
 - **Versus:** what you drain is tipped into the other tank as a bucket of wet sand. Play the computer, a 3DS nearby, or somebody online.
+- **Puzzles:** sixteen clogged tanks, from easy to hard, each with a few pieces and one goal.
 - Daily tasks, badges, and a kiosk where drained sand buys hats, goggles, outfits and gestures.
 
 ## Install

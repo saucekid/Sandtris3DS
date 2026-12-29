@@ -46,11 +46,11 @@ void Takings::update(Pump& p) {
     n = m;
 }
 void Takings::draw() const {
-    if (!t) return;
+    if (!t || up >= 1) return;
     const bool many = most > 99999;                                     // one size for all four: that of the longest there will be
     const float size = std::min(1.f, (pitch - 4) / gfx::width(FONT_TEXT, pitch < 40 ? many ? "888K" : "88.8" : many ? "+888,888" : "+88,888"));
     for (int c = 1; c < 5; c++) {
-        const float X = std::round(at(c) - w / 2), Y = std::round(y - (y + h + 30) * (1 - drop[c])), low = Y + h, in = w - 2;
+        const float X = std::round(at(c) - w / 2), Y = std::round(y - (y + h + 30) * (1 - drop[c] + std::clamp(up * 1.45f - .15f * (4 - c), 0.f, 1.f))), low = Y + h, in = w - 2;
         gfx::rect(X + 3, Y + 5, w, h, 0x38281400);
         gfx::rect(X, Y, w, h, 0xB0503418);
         const float level = low - (h - 9) * shown[c] / most;

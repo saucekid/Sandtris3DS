@@ -17,7 +17,7 @@ include $(DEVKITARM)/3ds_rules
 dev		?=	0
 # make dev=1 san=1: sandtris-san.3dsx, which writes every index out of range and every bad cast to log.txt (source/check.cpp)
 san		?=	0
-VERSION		:=	1.2.7
+VERSION		:=	1.2.8
 # the online server for everybody, a host name (server/cloudflare). Empty: each player has to set one in Options
 SERVER		?=	sandtris.jsiv.workers.dev
 # where the note about the newest version lies (docs/updates.md). UPDATE= leaves it empty: the game never asks
@@ -75,19 +75,21 @@ all:
 assets:
 	@$(PYTHON) tools/art.py & $(PYTHON) tools/sound.py & wait
 	@$(PYTHON) tools/meta.py
-# The HOME Menu's logo is the 3D model of tools/collapse3d.py, meta/banner.cgfx. The one in 1.2.0 froze a real console; 1.2.5's ran on
-# a New 3DS XL, but dark and cut off at the edges. This one is the same kind of file, brighter and smaller. BANNER3D=0 uses the flat picture meta/banner.png.
+# The HOME Menu's logo is the 3D model of tools/collapse3d.py, meta/banner.cgfx: from 1.2.8 the smaller one, with the colouring of 1.2.5's,
+# which ran on a console. Those of 1.2.0 and of 1.2.6 and 1.2.7 crashed the HOME Menu. BANNER3D=0: the flat picture meta/banner.png.
 BANNER3D	?=	1
 CIA		?=	$(TARGET).cia
 # Another logo to try: BANNER=file.cgfx, with a TITLE and an ID of its own so it installs beside the game
 BANNER		?=	meta/banner.cgfx
 TITLE		?=	Sandtris
 ID		?=	0xB5A2D
+# the version of the install file, so that it counts up: 1.2.8 is 12.0.8 for the console, as makerom always writes 0 in the middle
+TITLEVER	:=	$(shell echo $(VERSION) | awk -F. '{ print ($$1 * 10 + $$2) * 1024 + $$3 }')
 cia: all
 	@mkdir -p obj
 	@$(BANNERTOOL) makebanner $(if $(filter 0,$(BANNER3D)),-i meta/banner.png,-ci $(BANNER)) -a meta/banner.wav -o obj/banner.bnr >/dev/null
 	@$(MAKEROM) -f cia -o $(CIA) -elf $(TARGET).elf -rsf meta/sandtris.rsf -icon $(TARGET).smdh -banner obj/banner.bnr \
-		-exefslogo -target t -DAPP_TITLE="$(TITLE)" -DAPP_PRODUCT_CODE=CTR-H-SNDT -DAPP_UNIQUE_ID=$(ID)
+		-exefslogo -target t -DAPP_TITLE="$(TITLE)" -DAPP_PRODUCT_CODE=CTR-H-SNDT -DAPP_UNIQUE_ID=$(ID) -ver $(TITLEVER)
 	@echo built $(CIA)
 test:
 	@sh tests/run.sh

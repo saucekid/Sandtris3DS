@@ -13,7 +13,7 @@ public:
     bool covers = false;                          // something stands behind it: it is hidden
     static bool init();                           // the tiles, shared by all tanks
     // once a frame: how far the sand reaches. grain is the palette it is painted with, front how far a clear's light has come
-    void look(const sand::Board& b, bool upside, const u16* grain, int front);
+    void look(const sand::Board& b, bool upside, const u16* grain, int front, int low = 0);
     void move(const sand::Board& b, float deep, float jolt, float gravity, bool busy);      // once a frame. deep: where the tank should be, in depths; gravity: 0 down, 1 up; busy: a boss is about, so it is darker still
     // Behind the picture of the sand. Leaves the 3D open for what stands among the sand.
     void draw(const sand::Board& b, float tx, float ty, float jolt, int eye, bool full);      // full: with the sand and the shadow of the piece

@@ -1,4 +1,4 @@
-"""The menu's rack of tanks, the three glasses of the day, the towel and its 36 badges: romfs/rack.t3x, today.t3x, club.t3x and source/clubart.h.
+"""The menu's rack of tanks, the three glasses of the day, the towel and its 39 badges: romfs/rack.t3x, today.t3x, club.t3x and source/clubart.h.
 Usage: club.py [sheet.png]"""
 import math, os, subprocess, sys
 import numpy as np
@@ -7,7 +7,7 @@ from kiosk import put, dark, light, seg, R, Y, B, G, W, INK, NAVY, STEEL, PINK, 
 from props import outline
 HERE = os.path.dirname(os.path.abspath(__file__))
 # outer rectangles; the glass is 4 in from the sides and the top, 8 from the bottom. Even numbers: a grain is 2 x 2
-RACK = [(6, 6, 190, 74), (202, 6, 112, 74), (6, 86, 150, 66), (162, 86, 152, 66), (6, 158, 74, 74), (84, 158, 74, 74), (162, 158, 74, 74), (240, 158, 74, 74)]
+RACK = [(6, 6, 190, 74), (202, 6, 112, 74), (6, 86, 98, 66), (110, 86, 100, 66), (216, 86, 98, 66), (6, 158, 74, 74), (84, 158, 74, 74), (162, 158, 74, 74), (240, 158, 74, 74)]
 DAYS = [(8, 56, 96, 112), (112, 56, 96, 112), (216, 56, 96, 112)]
 CREAM, SHADE, EDGE, DARKW = (244, 250, 246), (204, 218, 214), (120, 150, 156), (8, 34, 50)
 
@@ -282,8 +282,35 @@ def motif(b, x, y):
         if d < 5.4 + 3.4 * math.cos(5 * (a + math.pi / 2)): return light(ORANGE, .5) if d < 6 and abs(math.sin(5 * (a + math.pi / 2) / 2)) < .22 and int(d * 1.2) % 2 else ORANGE
         w = y - 5 - .9 * math.sin(x * .7)
         if w > 0 and math.hypot(x, y) < 12.4: return Y if w < 2 else R if w < 4 else (61, 120, 226)
+    CLEAR, DEEP = (124, 216, 240), (64, 164, 214)
+    if b == 42:                                                                    # one of the tanks on the puzzle wall, with its heap
+        if 8 <= y < 10 and 4.5 < abs(x) < 8: return R                              # its feet
+        if abs(x) < 10.5 and -9.5 < y < 8:
+            if abs(x) > 8.6 or y < -7.6 or y > 6.2: return W if y < 6.2 else (196, 208, 206)
+            if y > -.5 + abs(x + 3.5) * .95: return light(Y, .5) if y < 1 + abs(x + 3.5) * .95 and x < -3 else Y
+            if y > 1 + abs(x - 5) * .8: return R
+            if y > 4.4: return (52, 160, 88)
+            return SKY if -5.6 < y + x * .9 < -3.4 and y < -2 else (18, 52, 78)     # the glass catches some light
+    if b == 43:                                                                    # nothing is left but clear water, and it goes round and down
+        d, a = math.hypot(x, y * 1.12), math.atan2(y, x)
+        if d < 2.5: return INK
+        if d < 11.4:
+            q = (a / (2 * math.pi) * 3 + d * .20) % 1
+            return W if q < .24 else CLEAR if q < .62 else DEEP
+    if b == 44:                                                                    # the ladder is in, the sun is out: come on in
+        if y > 3 + .8 * math.sin(x * 1.1) and math.hypot(x, y) < 12:
+            if abs(abs(x + 2) - 3.4) < .9 and y < 8: return (150, 200, 220)
+            return W if y < 4.4 + .8 * math.sin(x * 1.1) else CLEAR if int(y * .5 + x * .25 + 40) % 3 else DEEP
+        for s in (-1, 1):
+            if abs(x + 2 - s * 3.4) < .95 and -7 < y < 5: return STEEL if s > 0 else light(STEEL, .5)
+            if abs(math.hypot(x + 2 - s * 3.4 - 1.9, y + 7) - 1.9) < .8 and y <= -7: return light(STEEL, .5)
+        if abs(x + 2) < 3 and (abs(y + 3.4) < .8 or abs(y - .4) < .8): return STEEL
+        if math.hypot(x - 7.4, y + 5) < 2.9: return Y
+        for k in range(8):
+            u = k * math.pi / 4
+            if seg(x, y, (7.4 + 4 * math.cos(u), -5 + 4 * math.sin(u)), (7.4 + 5 * math.cos(u), -5 + 5 * math.sin(u))) < .7 and math.hypot(x, y) < 11.6: return Y
 def badge(b):
-    a = np.zeros((36, 36, 4)); k = 2 if 30 <= b < 34 else b // 6; f = FIELD[k]                  # whatever is about repairs is a shield, the parts that came later too
+    a = np.zeros((36, 36, 4)); k = {42: 5, 43: 6, 44: 6}.get(b, 2 if 30 <= b < 34 else b // 6); f = {43: (18, 52, 92), 44: (150, 40, 52)}.get(b, FIELD[min(k, 6)])                  # whatever is about repairs is a shield, the parts that came later too
     for j in range(36):
         for i in range(36):
             x, y = i - 17.5, j - 17.5; s = shape(k, x, y)
@@ -305,7 +332,7 @@ def threads(k):
             if 1 <= s < 2.2 and int((math.atan2(y, x) + 9) * (17 if k and k != 6 else 16) / math.pi / 1.0) % 2 == 0: put(a, i, j, (150, 196, 216))
             elif s >= 2.2: a[j, i] = (.085, .27, .41, 1)
     return a
-def towel(w=304, h=298):
+def towel(w=304, h=343):
     a = np.zeros((h, w, 4)); rng = np.random.default_rng(2)
     for y in range(h):
         for x in range(w):
@@ -361,17 +388,17 @@ def main():
         h, w = a.shape[:2]
         if at[0] + w + 1 > 512: at[0], at[1], at[2] = 1, at[1] + at[2] + 1, 0
         sheet[at[1]:at[1] + h, at[0]:at[0] + w] = a; rects[n] = (at[0], at[1], w, h); at[0] += w + 1; at[2] = max(at[2], h)
-    for b in range(36): add('B%d' % b, badge(b if b < 24 else b + 6))
+    for b in range(39): add('B%d' % b, badge(b if b < 24 else b + 6))
     back = [badge(24 + b) for b in range(6)]
     for k in range(6): add('L%d' % k, threads(k if k < 4 else k + 1))
     for k in range(4): add('I%d' % k, icon(k))
+    for b in range(6): add('S%d' % b, back[b])
     add('TOWEL', towel())
-    for b in range(6): add('S%d' % b, back[b])                                    # last, so that all the others stay where they were
     png = pack('club', sheet * 255, 'rgba5551')
     r = lambda n: '{%d, %d, %d, %d}' % rects[n]
     with open(HERE + '/../source/clubart.h', 'w', newline='\n') as f:
         f.write('#pragma once\n// Written by tools/club.py\n#include "atlas.h"\nnamespace clubart {\n')
-        f.write('constexpr Rect BADGE[36] = {%s}, SECRET[6] = {%s};\nconstexpr Rect THREADS[6] = {%s}, ICON[4] = {%s}, TOWEL = %s;\n' % tuple([', '.join(r('%s%d' % (p, k)) for k in range(n)) for p, n in (('B', 36), ('S', 6), ('L', 6), ('I', 4))] + [r('TOWEL')]))
+        f.write('constexpr Rect BADGE[39] = {%s}, SECRET[6] = {%s};\nconstexpr Rect THREADS[6] = {%s}, ICON[4] = {%s}, TOWEL = %s;\n' % tuple([', '.join(r('%s%d' % (p, k)) for k in range(n)) for p, n in (('B', 39), ('S', 6), ('L', 6), ('I', 4))] + [r('TOWEL')]))
         for n, boxes in (('RACK', RACK), ('DAYS', DAYS)): f.write('constexpr Rect %s[] = {%s};      // outside; the glass begins 4 in, and ends 8 above the bottom\n' % (n, ', '.join('{%d, %d, %d, %d}' % b for b in boxes)))
         f.write('}\n')
     if len(sys.argv) > 1:

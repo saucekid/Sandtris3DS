@@ -6,6 +6,7 @@
 #include "boss.h"
 #include "scene.h"
 #include "bag.h"
+#include "bucket.h"
 
 class Tank;
 class Below;
@@ -51,6 +52,13 @@ private:
     static constexpr int END = 350, BITS = 380, LUMPS = 7;
     enum Stage { INTRO, FIGHT, WIN } stage = INTRO;
     Bag bag;                                      // BAG FULL: what it has swallowed
+    Bucket bucket;                                // KEEP DRY: what the tubes drink
+    Soft dip;                                     // how far their lower ends hang in it
+    float head = 0, tail = 0, flow = 0, flowing = 0;      // the liquid in the tubes: how far it has come, how far the air behind it, how far it has moved along
+    int letT = -1;                                // since the colour reached their ends
+    u32 juice(float at_, float odd) const;
+    int shown_ = 0;                  // for how long the game has been over
+    static constexpr int ROOM = 100;              // after this long everything on the wall and the floor makes room
     int stowed = 0;
     sand::BossKind kind = sand::HOSE;
     Tank* tank = nullptr;

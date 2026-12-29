@@ -4,6 +4,7 @@
 #include "gfx.h"
 #include "hall.h"
 #include "play.h"
+#include "shelf.h"
 #include "audio.h"
 #include "save.h"
 #include "lanes.h"
@@ -128,6 +129,7 @@ void listLanes(bool fresh) {
     if (paused) {
         add("KEEP GOING", 4);
         if (now == SOLO) add("START OVER", 2);
+        if (now == SOLO && mode == Play::PUZZLE) add("OTHER PUZZLES", 3);
         add("LEAVE", 1);
     } else switch (now) {
     case VERSUS: add("THE COMPUTER", 2); add("NEARBY", 1); add("ONLINE", 3); add("BACK", 4); break;
@@ -269,6 +271,7 @@ void chosen(int i) {
     if (i == Lanes::NONE) return;
     if (paused) {
         if (i == 0 || i == Lanes::BACK) { paused = false; snd::muffle(false); return; }
+        if (now == SOLO && mode == Play::PUZZLE && i < 3) { paused = false; snd::muffle(false); if (i == 1) play.startOver(); else play.choose(); return; }
         if (now == SOLO && i == 1) { snd::muffle(false); play.leave(); storeSave(); curtainTo(SOLO); return; }
         snd::muffle(false);
         if (now == DUEL) versus.leave(), leaving = 12; else play.leave();
@@ -280,7 +283,7 @@ void chosen(int i) {
     switch (now) {
     case MENU:
         if (i == Rack::BACK) { hall.menu = false; now = TITLE; since = 0; }
-        else if (i <= Rack::MINUTES3) { mode = (Play::Mode)i; dive = 24; hall.dive(); snd::play(SFX_DIVE); next = SOLO; }
+        else if (i <= Rack::MINUTES3 || i == Rack::PUZZLES) { mode = i == Rack::PUZZLES ? Play::PUZZLE : (Play::Mode)i; dive = 24; hall.dive(); snd::play(SFX_DIVE); next = SOLO; }
         else if (i == Rack::KIOSK) curtainTo(KIOSK);
         else go(i == Rack::REPAIRS ? REPAIRS : i == Rack::VERSUS ? VERSUS : i == Rack::TODAY ? TODAY : i == Rack::BADGES ? TOWEL : OPTIONS);
         break;
@@ -351,7 +354,7 @@ void step(u32 down, u32 held) {
     if (dive) down = 0;
     static bool onCard = false;                                          // a finger that came down on a card stays the card's until it is lifted
     if (!((down | held) & KEY_TOUCH)) onCard = false;
-    if (news::update(curtain.t < 0 && !paused && !lift && !dive && (inHall(now) ? (now == TITLE ? !way && !tag.isOpen() && news::secret() : now != TOWEL && way == WAY) : now == SOLO ? play.finished() : now == DUEL && versus.waiting()), down)) onCard = true;
+    if (news::update(curtain.t < 0 && !paused && !lift && !dive && (inHall(now) ? (now == TITLE ? !way && !tag.isOpen() && news::secret() : now != TOWEL && way == WAY) : now == SOLO ? (play.finished() && !play.replaying()) || play.atWall() : now == DUEL && versus.waiting()), down)) onCard = true;
     if (onCard) down &= ~(u32)KEY_TOUCH, held &= ~(u32)KEY_TOUCH;
     if (lift) {
         down = 0;
@@ -462,7 +465,14 @@ void step(u32 down, u32 held) {
         break;
     case SOLO:
         if (paused || curtain.t >= 0) break;
-        if (play.finished()) {
+        if (play.replaying()) {
+            play.update(down, held);
+            if (down & KEY_B) { snd::play(SFX_BACK); play.replayed(); }
+        } else if (play.mode == Play::PUZZLE && !(play.puzzling() && down & KEY_START)) {
+            play.update(down, held);
+            if (play.quits) curtainTo(MENU);
+        } else if (play.finished()) {
+            if (down & KEY_X && play.canReplay()) play.replay();
             play.update(0, 0);
             if (down & KEY_A) { snd::play(SFX_YES); curtainTo(SOLO); }
             if (down & KEY_B) { snd::play(SFX_BACK); curtainTo(home()); }
@@ -507,7 +517,7 @@ void step(u32 down, u32 held) {
 void words() {
     struct Page { const char *title, *a, *b; };
     static const Page menu[Rack::N] = {{"ENDLESS", "EVERY PIECE CRUMBLES INTO SAND.", "JOIN WALL TO WALL AND IT DRAINS."}, {"3 MINUTES", "ONE WHISTLE TO START,", "ONE TO STOP. HOW MUCH CAN YOU DRAIN?"},
-        {"REPAIRS", "NINE PARTS OF THE POOL WANT", "YOUR SAND. THREE HITS FIX ONE."}, {"VERSUS", "TIP A BUCKET OF WET SAND", "INTO SOMEBODY ELSE'S TANK."}, {"TODAY", "THREE THINGS TO DO TODAY.", "EACH OF THEM PAYS IN SAND."}, {"BADGES", "36 PATCHES FOR YOUR TOWEL.", "YOU HAVE TO EARN THEM."}, {"KIOSK", "CAPS, MOVES AND TOWELS.", "YOU PAY IN DRAINED SAND."}, {"OPTIONS", "VOLUME, YOUR MII", "AND THE SERVER FOR ONLINE PLAY."}};
+        {"REPAIRS", "NINE PARTS OF THE POOL WANT", "YOUR SAND. THREE HITS FIX ONE."}, {"PUZZLES", "A CLOGGED TANK, A FEW PIECES.", "WHERE DO THEY HAVE TO GO?"}, {"VERSUS", "TIP A BUCKET OF WET SAND", "INTO SOMEBODY ELSE'S TANK."}, {"TODAY", "THREE THINGS TO DO TODAY.", "EACH OF THEM PAYS IN SAND."}, {"BADGES", "36 PATCHES FOR YOUR TOWEL.", "YOU HAVE TO EARN THEM."}, {"KIOSK", "CAPS, MOVES AND TOWELS.", "YOU PAY IN DRAINED SAND."}, {"OPTIONS", "VOLUME, YOUR MII", "AND THE SERVER FOR ONLINE PLAY."}};
     static const Page vs[4] = {{"VERSUS", "THREE REGULARS OF THIS POOL", "ARE ALWAYS UP FOR A MATCH."}, {"NEARBY", "SOMEBODY IN THE SAME ROOM", "WITH THEIR OWN 3DS."}, {"ONLINE", "ANYBODY WHO IS WAITING,", "OR A FRIEND WITH A CODE."}, {"VERSUS", "BACK TO THE FIRST MENU.", ""}};
     static const Page who[4] = {{"PADDLER", "TAKES THEIR TIME.", "GOOD FOR A FIRST MATCH."}, {"SWIMMER", "KEEPS THE COLOURS TOGETHER.", "LIKES THROWING BUCKETS."}, {"CHAMPION", "SAVES UP FOR BIG CLEARS.", "SO SHOULD YOU."}, {"VERSUS", "BACK A STEP.", ""}};
     static const Page near[3] = {{"NEARBY", "THE OTHER CONSOLE CHOOSES", "FIND A POOL."}, {"NEARBY", "LOOKS FOR CONSOLES THAT", "HAVE OPENED A POOL."}, {"NEARBY", "BACK A STEP.", ""}};
@@ -520,7 +530,8 @@ void words() {
         p = menu[i];
         if (const s32 top = i < 2 ? test::value("top", save.best[i]) : 0) { commas(q, sizeof q, top); std::snprintf(s, sizeof s, "YOUR BEST: %s", q); }
         if (i == 2 && save.fixed) std::snprintf(s, sizeof s, "%d OF %d FIXED", __builtin_popcount(save.fixed & ((1 << sand::BOSSES) - 1)), sand::BOSSES);
-        if (i == 3 && (save.wins || save.losses)) std::snprintf(s, sizeof s, "%d WON, %d LOST", save.wins, save.losses);
+        if (i == Rack::PUZZLES && solved::count()) std::snprintf(s, sizeof s, "%d OF %d SOLVED", solved::count(), sand::SHELF);
+        if (i == Rack::VERSUS && (save.wins || save.losses)) std::snprintf(s, sizeof s, "%d WON, %d LOST", save.wins, save.losses);
         if (i == Rack::TODAY && save.club.days) std::snprintf(s, sizeof s, "%d %s FINISHED", save.club.days, save.club.days == 1 ? "DAY" : "DAYS");
         if (i == Rack::BADGES && save.club.count()) std::snprintf(s, sizeof s, "%d SEWN ON", save.club.count());
         if (i == Rack::OPTIONS && !snd::working()) std::snprintf(s, sizeof s, "NO SOUND: DSPFIRM.CDC IS MISSING");
@@ -541,10 +552,11 @@ void words() {
             std::snprintf(s, sizeof s, "%s%s", club::ODDHAT[o], save.locker.odd == o + 1 ? ": ON" : "");
             break;
         }
-        club::toward(k, {save.drained, save.chain, save.biggest, save.wins, save.fixed}, save.club.days, at, of);
+        club::toward(k, known(), save.club.days, at, of); if (k == club::TENTANKS) of = 0;      // an easy one: nothing to count
         p = {"BADGES", club::BADGE[k].name, club::BADGE[k].how};
         const int prize = club::prizeOf(k);
-        if (save.club.has(k)) std::snprintf(s, sizeof s, prize < 0 ? "SEWN ON" : "IN THE KIOSK: %s", prize < 0 ? "" : Kiosk::called(prize));
+        if (save.club.has(k) && at < of && k >= club::TENTANKS) std::snprintf(s, sizeof s, "SEWN ON. NOW %d OF %d", at, of);      // there are more since
+        else if (save.club.has(k)) std::snprintf(s, sizeof s, prize < 0 ? "SEWN ON" : "IN THE KIOSK: %s", prize < 0 ? "" : Kiosk::called(prize));
         else if (of) { char r[16]; commas(q, sizeof q, at); commas(r, sizeof r, of); std::snprintf(s, sizeof s, prize < 0 ? "%s OF %s" : "%s OF %s: WINS %s", q, r, prize < 0 ? "" : Kiosk::called(prize)); }
         else if (prize >= 0) std::snprintf(s, sizeof s, "WINS %s", Kiosk::called(prize));
         break;
@@ -729,7 +741,9 @@ void drawBottom() {
         if (now == TITLE && tag.near()) tag.draw(), gfx::over();
         if (now == TITLE && tag.isOpen()) { const updater::State u = updater::state(); if (!tag.page() && (u == updater::SAME || u == updater::FAILED)) bar("\1CHECK AGAIN", "\2BACK"); else if (!tag.page() && u == updater::NEWER && updater::canGet()) bar("\1DOWNLOAD", "\2BACK"); else if (tag.page() < 0 && updater::job() == updater::BROKE) bar("\1TRY AGAIN", "\2BACK"); else if (tag.page() >= 0) bar("\2BACK"); else if (const updater::Job j = updater::job(); j == updater::GOING || j == updater::CHECKING) bar("\2STOP"); else if (j == updater::GOT && tag.seen()) bar(updater::restarts() ? "\1RESTART" : "\1CLOSE"); else if (j == updater::IDLE) bar("\2BACK"); }
         else if (now == TITLE) { if (since > 20 || hall.settled() > .001f) bar("\1JUMP IN"); }
-        else if (play.finished()) bar("\1AGAIN", "\2MENU");
+        else if (play.replaying()) bar(!play.reel().winds() ? "" : play.reel().going() ? "\10REWIND  \1STOP" : "\10REWIND  \1PLAY", "\2BACK");
+        else if (play.mode == Play::PUZZLE) {}                                                      // (it has its own)
+        else if (play.finished()) bar(play.canReplay() ? "\1AGAIN  \3REPLAY" : "\1AGAIN", "\2MENU");
     }
     news::draw();
     gfx::over();
@@ -779,7 +793,7 @@ int main(int argc, char** argv) {
     hall.sense(true);
     makeColors();
     versus.kiosk = &kiosk;
-    if (!hall.init() || !repairs.init() || !wall.init() || !below.init(parts) || !play.init(&below, &wall) || !versus.init(&below, &wall) || !lanes.init() || !signs.init() || !kiosk.init() || !tag.init() || !rack.init() || !today.init() || !ropes::init()) { test::log("init failed"); return 1; }
+    if (!hall.init() || !repairs.init() || !wall.init() || !below.init(parts) || !play.init(&below, &wall) || !versus.init(&below, &wall) || !lanes.init() || !play.basins.init(&lanes.wall()) || !signs.init() || !kiosk.init() || !tag.init() || !rack.init() || !today.init() || !ropes::init()) { test::log("init failed"); return 1; }
     dressYou(you);
     hall.pile(test::value("drained", save.drained));
     below.dress(1, rivalLook(0), RIVALCAP[0], RIVALEYES[0], RIVALSUIT[0]);

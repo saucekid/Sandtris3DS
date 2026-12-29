@@ -19,6 +19,10 @@
 #include "../core/club.h"
 #include "../core/session.h"
 #include "../core/boss.h"
+#include "../core/puzzle.h"
+#include "../core/puzzles.h"
+#include "../core/shelf.h"
+#include "../core/reel.h"
 #include "../core/things.h"
 
 using namespace sand;
@@ -1188,24 +1192,26 @@ static void touches() {
     std::printf("  touched up: %d of 24 came off with only the gap closed, %d of 24 with the stripe closed too\n", alone, both);
     CHECK(alone <= 3 && both >= 22);
 }
-// A crack nobody follows up freezes shut, and only once it has been hurt before.
-static void mends() {
-    int shut = 0;
-    for (u32 s = 1; s <= 12; s++) {
-        auto b = fresh(s * 13); auto q = std::make_unique<Boss>();
-        q->start(CHILL, s); q->prepare(*b); q->begin(); q->hits = 1; q->turnB = true;
-        for (int x = 0; x < W; x++) for (int y = H - 60; y < H; y++) b->put(x, y, (u8)(1 + ((H - y) / 12 + x / 20) % 4));
-        int at = -1;
-        for (int i = 0; i < 60 * 25 && q->hits == 1; i++) {
-            if (b->pieceLive && b->py > 60) b->py = 2;
-            b->tick(0); q->cold = false; q->tick(*b);
-            if (at < 0 && q->phase == Boss::ACT && q->t > Boss::FROZEN + 20 && q->floe[0].id && q->floe[0].sheet) q->cracks = 1, at = i;
-            if (at >= 0 && q->cracks && i > at + Boss::HEALS + 200) break;
-            if (q->mended) { shut++; CHECK(!q->cracks && q->floe[0].id && i >= at + Boss::HEALS - 1 && q->len > q->t + 200); break; }
+// How far one gets with a boss without thinking: every piece as it comes, slammed at one place. Only measured.
+static void spam(BossKind k) {
+    static const char* const HOW[4] = {"always the middle", "in front of it", "left, middle, right", "any place"};
+    for (int way = 0; way < 4; way++) {
+        int won = 0, hits = 0; long ticks = 0;
+        for (u32 s = 1; s <= 24; s++) {
+            auto b = fresh(s * 31); auto q = std::make_unique<Boss>(); Rng r; r.s = s * 9 + 1;
+            q->start(k, s); q->prepare(*b); q->begin();
+            int i = 0, n = 0, to = W / 2; bool had = false;
+            for (; i < 60 * 180 && !b->over && q->phase < Boss::LAST; i++) {
+                if (b->pieceLive && !had) { n++; to = way == 0 ? W / 2 : way == 2 ? 20 + n % 3 * 40 : 12 + r.below(W - 24); }
+                had = b->pieceLive;
+                if (way == 1) to = k == CLOCK ? q->sweepX + q->way_ * 24 : k == COIL ? q->blobX : k == TUBES || k == PIPES ? q->mark ? W / 2 : q->x : q->x;
+                const int d = std::clamp(to, 24, W - 24) - (b->px + 24);
+                b->tick(!b->pieceLive || b->clearT ? 0 : d > 7 ? IN_RIGHT : d < -7 ? IN_LEFT : IN_SLAM); q->tick(*b);
+            }
+            won += q->phase >= Boss::LAST; hits += q->hits; ticks += i;
         }
+        std::printf("  boss %d, %-20s won %2d of 24, %.1f hits, %3ld s\n", k + 1, HOW[way], won, hits / 24., ticks / 24 / 60);
     }
-    std::printf("  %d of 12 cracks froze shut\n", shut);
-    CHECK(shut >= 10);
 }
 static void painter() {
     int cuts = 0;
@@ -1496,7 +1502,7 @@ static void purse() {
         k.key[0] = 14; k.key[1] = 13; k.key[2] = 15; k.key[3] = 18;      // two of them the other way round: that is kept as well
         k.tidy();
         CHECK(k.key[0] == FIRST[MOVES] + 1 && k.key[1] == FIRST[MOVES] && k.key[3] == FIRST[MOVES] + 5);
-        CHECK(k.ready == 4 && k.has(now) && now >= FIRST[row] && now < FIRST[row + 1]);
+        CHECK(k.ready == 6 && k.has(now) && now >= FIRST[row] && now < FIRST[row + 1]);
         for (int q = 0; q < ROWS; q++) if (q != MOVES) CHECK(k.on(q) == (q == row ? now : q == LINES || q == VIEWS ? FIRST[q] : -1));
         for (int j = 0; j < THINGS; j++) CHECK(k.bit(j) == (j == now));
         Kept same = k; k.tidy(); CHECK(!std::memcmp(&same, &k, sizeof k));
@@ -1505,7 +1511,16 @@ static void purse() {
         const int n = from == 1 ? 61 : from == 2 ? 69 : 79; k.first(0); k.ready = (uint8_t)from;
         for (int i = 0; i < n; i++) if (i < 64) k.have[i >> 3] |= (u8)(1 << (i & 7)); else k.seen[0] = (s32)((u32)k.seen[0] | 1u << (i - 64));
         k.tidy(); int got = 0; for (int j = 0; j < THINGS; j++) got += k.bit(j);
-        CHECK(got == n); for (int j = 22; j < 30; j++) CHECK(!k.bit(j)); for (int j : {13, 36, 53, 82, 83, 88, 89, 94, 97, 98}) CHECK(!k.bit(j));
+        CHECK(got == n); for (int j = 23; j < 31; j++) CHECK(!k.bit(j)); for (int j : {13, 14, 37, 54, 83, 84, 89, 90, 91, 96, 99, 100, 101}) CHECK(!k.bit(j));
+    }
+    for (int from = 4; from < 6; from++) for (int i = 0; i < 95 + from; i++) {      // and from before the seventh room, or the disguise and the drain snake
+        static const int WERE[2][ROWS + 1] = {{0, 8, 14, 30, 37, 54, 60, 72, 84, 90, 99}, {0, 8, 14, 30, 37, 54, 60, 72, 84, 91, 100}}; const int (&OLD)[ROWS + 1] = WERE[from - 4];
+        int row = 0; while (i >= OLD[row + 1]) row++;
+        const int now = i - OLD[row] + FIRST[row];
+        k.first(0); k.ready = (u8)from; for (int q = 0; q < 4; q++) k.key[q]--; k.on(LINES) = 54; k.on(VIEWS) = 84; k.get(i); if (row != MOVES) k.on(row) = (s8)i;
+        k.tidy();
+        CHECK(k.ready == 6 && k.has(now)); for (int j = 0; j < THINGS; j++) CHECK(k.bit(j) == (j == now));
+        if (row != MOVES) CHECK(k.on(row) == now); CHECK(k.key[0] == FIRST[MOVES]);
     }
     Rng r; r.s = 77;
     for (int n = 0; n < 20000; n++) {                  // any rubbish comes out usable
@@ -1757,6 +1772,9 @@ static void clubs() {
         case BAREHANDS: g.level = 20; also = 1 << DEEPEND | 1 << NIGHT | 1 << POCKETS; break;
         case TIDE: g.chain = 7; also = 1 << RIPPLE | 1 << WAVE; break;
         case UNTOUCHED: g.kind = VERSUS; g.won = true; g.skill = 2; also = 1 << BONEDRY | 1 << BEAT2; break;
+        case TENTANKS: w.solved = 10; w.puzzles = 11; break;
+        case CLEARWATER: w.solved = w.puzzles = 9; break;                          // however many there are
+        case OPENING: w.fixed = (1 << sand::BOSSES) - 1; for (int i = 0; i < sand::BOSSES; i++) also |= 1ull << (i < 6 ? FIX0 + i : FIX6 + i - 6); break;
         case HANDY: g.fixed = 0x111; g.holds = 1; break;
         case REGULAR: k.days = 10; break;
         case EGGTIMER: g.kind = TIMED; g.by[2] = 45000; g.by[4] = 15000; also = 1 << DROP; break;
@@ -1783,7 +1801,14 @@ static void clubs() {
         for (int c = 1; c < 5; c++) CHECK(purse.sand[c] == 0);
     }
     { Kept k = empty(); locker::Kept purse; purse.first(0); Game g; g.start(ENDLESS); g.level = 2; g.tools = 6; g.biggest = 2999; g.chain = 2; Report r = settle(k, purse, g, {99999 * 0, 2, 2999, 9, 0}); CHECK(!k.badges && !k.more && !r.count && !purse.has(WINCAP)); }
-    { Kept k = empty(); locker::Kept purse; purse.first(0); Game g; Report r = settle(k, purse, g, {3000000, 5, 5000, 10, 63}); CHECK(purse.has(WINCAP) && purse.has(FIXTOWEL) && k.count() == 12 && r.count == 14); }
+    { Kept k = empty(); locker::Kept purse; purse.first(0); Game g; Report r = settle(k, purse, g, {3000000, 5, 5000, 10, 511}); CHECK(purse.has(WINCAP) && purse.has(FIXTOWEL) && k.count() == 16 && r.count == 18); }
+    for (int miss = 0; miss < sand::BOSSES; miss++) { Kept k = empty(); locker::Kept purse; purse.first(0); Game g; settle(k, purse, g, {0, 0, 0, 0, 511 & ~(1 << miss)}); CHECK(!purse.has(FIXTOWEL)); }      // eight of nine are not all
+    // the list of puzzles grows: a badge that is sewn on stays, and there is more to do; whoever has not got it yet needs the new ones too
+    { Kept k = empty(), late = empty(); locker::Kept purse; purse.first(0); Game g; int now, of;
+      settle(k, purse, g, {0, 0, 0, 0, 0, 16, 16}); CHECK(k.has(CLEARWATER) && k.has(TENTANKS) && purse.has(prizeOf(CLEARWATER)));
+      settle(k, purse, g, {0, 0, 0, 0, 0, 16, 20}); CHECK(k.has(CLEARWATER)); toward(CLEARWATER, {0, 0, 0, 0, 0, 16, 20}, 0, now, of); CHECK(now == 16 && of == 20);
+      settle(late, purse, g, {0, 0, 0, 0, 0, 19, 20}); CHECK(!late.has(CLEARWATER) && late.has(TENTANKS)); settle(late, purse, g, {0, 0, 0, 0, 0, 20, 20}); CHECK(late.has(CLEARWATER));
+      late = empty(); settle(late, purse, g, {0, 0, 0, 0, 0, 9, 20}); CHECK(!late.count()); settle(late, purse, g, {0, 0, 0, 0, 0, 0, 0}); CHECK(!late.count()); }
     // the hard ones, missed by one
     for (int q = 0; q < 10; q++) {
         Kept k = empty(); locker::Kept purse; purse.first(0); Game g; g.start(ENDLESS); g.holds = 1; Known w = none;
@@ -1870,6 +1895,170 @@ static void clubs() {
     for (int n = 0; n < 20000; n++) { Kept k; for (size_t i = 0; i < sizeof k; i++) ((u8*)&k)[i] = (u8)r.next(); k.tidy(); CHECK(k.badges < 1u << (OLD + SECRETS) && !(k.fresh & ~k.badges) && k.more < 1u << (BADGES - OLD) && !(k.moreFresh & ~k.more) && k.holes < HOLES && k.count() <= BADGES); for (int p = 0; p < PARTS; p++) CHECK(k.done[p] >= 0 && k.done[p] <= k.goal(p) && (!(k.paid >> p & 1) || k.done[p] == k.goal(p))); }
 }
 
+// What is kept of the biggest clear can be wound back to its beginning and forth again, and every tick is as it was. Whatever room there is.
+static void reels() {
+    using std::vector;
+    static Board b; static Reel r; static u8 c[NCELLS];
+    for (int size : {600000, 1200000, 3000000}) for (int seed = 1; seed < 5; seed++) {
+        vector<u32> mem(size / 4);
+        r.give(mem.data(), size);
+        b.start(seed, false); r.start(b);
+        Bot bot; bot.start(3 + seed % 3, seed);
+        vector<vector<u8>> all; int big = 0, bigFrom = 0, bigTo = 0, lit = 0;
+        for (int t = 0; t < 7000 && !b.over; t++) {
+            b.tick(bot.think(b)); r.see(b);
+            all.emplace_back(b.cells(), b.cells() + NCELLS);
+            if (b.clearT == 1) lit = t;
+            if (b.biggest > big) big = b.biggest, bigFrom = lit, bigTo = t;
+        }
+        r.stop();
+        CHECK(!big || r.have() || size < 1000000);
+        if (!r.have()) continue;
+        r.load(c);
+        const int off = bigTo - r.cleared();                   // from its count to ours
+        CHECK(bigFrom - r.clear() == off && r.first() <= r.clear() && r.last() >= r.cleared() && r.last() + off < (int)all.size());
+        if (size > 2000000) CHECK(r.clear() - r.first() >= std::min(bigFrom, 40));
+        int wrong = 0, grains = 0, ticks = 0;
+        const auto same = [&] { wrong += !!std::memcmp(c, all[r.now() + off].data(), NCELLS); ticks++; };
+        same(); while (r.back(c)) same();
+        CHECK(r.now() == r.first());
+        while (r.forth(c)) { same(); if (r.now() >= r.clear() && r.now() <= r.cleared()) grains += r.at(r.now()).gone; }
+        CHECK(!wrong && r.now() == r.last() && ticks == 2 * (r.last() - r.first()) + 1);
+        CHECK(grains == big);
+        std::printf("reel %7d seed %d: %d ticks kept, %d before the clear of %d, %u K\n", size, seed, r.last() - r.first(), r.clear() - r.first(), big, r.used() / 256);
+    }
+}
+// The longest chain, from its first drain to its last.
+static void links() {
+    using std::vector;
+    static Board b; static Reel r(Reel::CHAIN); static u8 c[NCELLS];
+    int found = 0, cut = 0;
+    for (int size : {600000, 1600000, 3000000, 8000000}) for (int seed = 1; seed < 9; seed++) {
+        vector<u32> mem(size / 4);
+        r.give(mem.data(), size, size > 4000000 ? 4096 : size > 2000000 ? 2048 : 460);
+        b.start(seed, false); r.start(b);
+        Bot bot; bot.start(4 + seed % 2, seed);
+        vector<vector<u8>> all; vector<Reel::Mark> run, long_; vector<vector<Reel::Mark>> every; int lit = 0, was = 0;
+        for (int t = 0; t < 9000 && !b.over; t++) {
+            b.tick(bot.think(b)); r.see(b);
+            all.emplace_back(b.cells(), b.cells() + NCELLS);
+            if (b.clearT == 1) lit = t;
+            if (b.clears == was) continue;
+            was = b.clears;
+            if (b.chain == 1) run.clear();
+            run.push_back({lit, t, b.chain});
+            every.push_back(run);
+            if (run.size() > std::max<size_t>(1, long_.size())) long_ = run;
+        }
+        r.stop();
+        if (size > 4000000) CHECK(r.have() == (long_.size() > 1));
+        if (!r.have()) continue;
+        const auto fits = [&](const vector<Reel::Mark>& a) {
+            const int n = r.marks(), k = (int)a.size() - n, o = k < 0 ? 0 : a.back().done - r.cleared();
+            bool ok = k >= 0;
+            for (int i = 0; ok && i < n; i++) ok = r.mark(i).clear + o == a[i + k].clear && r.mark(i).done + o == a[i + k].done && r.mark(i).link == a[i + k].link;
+            if (ok) r.load(c), ok = !std::memcmp(c, all[r.last() + o].data(), NCELLS);      // (two chains can keep the same time)
+            return ok;
+        };
+        if (size < 2000000 && !fits(long_)) for (auto& a : every) if (fits(a)) long_ = a;      // no room for that one: another one it is
+        const int n = r.marks(), more = (int)long_.size() - n, off = long_.back().done - r.cleared();
+        found++; cut += more > 0;
+        CHECK(n > 1 && (size < 4000000 || !more || n == Reel::MARKS));
+
+        for (int i = 0; i < n; i++) CHECK(r.mark(i).clear + off == long_[i + more].clear && r.mark(i).done + off == long_[i + more].done && r.mark(i).link == long_[i + more].link);
+        CHECK(r.first() <= r.clear() && r.last() >= r.cleared());
+        r.load(c);
+        int wrong = 0, ticks = 0;
+        const auto same = [&] { wrong += !!std::memcmp(c, all[r.now() + off].data(), NCELLS); ticks++; };
+        same(); while (r.back(c)) same();
+        while (r.forth(c)) same();
+        if (wrong) std::printf("   %d of %d wrong, from %d clear %d last %d, off %d, link %d\n", wrong, ticks, r.first(), r.clear(), r.last(), off, r.mark(n - 1).link);
+        CHECK(!wrong && r.now() == r.last() && ticks == 2 * (r.last() - r.first()) + 1);
+        std::printf("links %7d seed %d: a chain of %d, %d of it kept, %d ticks, %u K\n", size, seed, (int)long_.size(), n, r.last() - r.first(), r.used() / 256);
+    }
+    CHECK(found > 16 && cut);
+    std::printf("%d lost their beginning\n", cut);
+}
+// Every puzzle can be done the way it says, and not before its last piece; and it is always the same sand.
+static void puzzles() {
+    static Board b; int last = -10000;
+    for (auto& k : kPuzzles) {
+        Puzzle z; char s[96];
+        CHECK(z.read(k.code));
+        z.write(s); CHECK(!std::strcmp(s, k.code));
+        CHECK(k.hard >= last); last = k.hard;
+        u32 was = 0;
+        for (int again = 0; again < 2; again++) {
+            CHECK(z.lay(b) && !z.met(b));
+            for (int i = 0; i < z.n; i++) { CHECK(z.drop(b, i, z.best[i])); CHECK(z.met(b) == (i == z.n - 1)); }
+            if (again) CHECK(b.hash() == was);
+            was = b.hash();
+        }
+    }
+    CHECK(PUZZLES >= 30);
+    // And with the buttons, as somebody would: turned, pushed there, now dropped and now pulled down, after thinking for as long as they like.
+    int same = 0, slow = 0;
+    for (auto& k : kPuzzles) for (int way = 0; way < 3; way++) {
+        static Solving s; static Board c;
+        CHECK(s.start(b, k.code));
+        c = b;
+        CHECK(s.p.lay(c)); slow = std::max(slow, (int)c.ticks);
+        for (int i = 0; i < s.p.n; i++) {
+            const Puzzle::Move m = s.p.best[i];
+            CHECK(s.state == Solving::ASK && b.pieceLive && b.piece.color == s.p.color[i]);
+            for (int t = 0; t < (way ? 30 : 0); t++) b.tick(s.step(b, 0));      // (way 0 does not wait for it to come in)
+            if (way) CHECK(b.py >= Solving::HANGS);
+            for (int t = 0; way && t < way * 37 + i * 5; t++) { const int y = b.py; b.tick(s.step(b, t % 9 ? 0 : IN_HOLD)); CHECK(b.py == y && b.pieceLive); }
+            for (int r = 0; r < m.rot; r++) b.tick(s.step(b, IN_CW)), b.tick(s.step(b, 0));
+            for (int t = 0; t < 60 && b.px != m.x * CELL; t++) b.tick(s.step(b, (u8)(b.px < m.x * CELL ? IN_RIGHT : IN_LEFT))), b.tick(s.step(b, 0));
+            CHECK(b.px == m.x * CELL && b.piece.rot == m.rot);
+            for (int t = 0; t < 900 && s.state == Solving::ASK; t++) b.tick(s.step(b, way == 1 ? IN_DOWN : IN_SLAM));
+            for (int t = 0; t < 1500 && s.state == Solving::WAIT; t++) b.tick(s.step(b, 0));
+            CHECK(s.p.drop(c, i, m));
+            same += !std::memcmp(b.cells(), c.cells(), NCELLS);
+        }
+        CHECK(s.state == Solving::WON);
+    }
+    std::printf("  played with buttons: the sand is the same after %d landings; a heap takes up to %d ticks to lie still\n", same, slow);
+    Puzzle z; const std::string heap(59, '.');
+    CHECK(z.read((heap + "1C1101d0").c_str()));
+    for (const char* bad : {"", "1", "xC1100d0", "1C1900d0", "1C11", "1C1190d0", "1C1105d0", "1C1110z0", "1Q1111d0"}) CHECK(!z.read((heap + bad).c_str()));
+}
+// The ones in the game: each can be solved, none is there twice, and starting over leaves everything as it was.
+static void shelf() {
+    static Board b, c; static Solving s; static std::vector<uint64_t> mem(3072 * 1024 / 8);
+    s.give(mem.data(), 3072 * 1024);
+    u32 most = 0; int longest = 0;
+    CHECK(SHELF > 0);
+    for (int n = 0; n < SHELF; n++) {
+        for (int o = 0; o < n; o++) CHECK(std::strcmp(kShelf[n], kShelf[o]));
+        CHECK(s.start(b, kShelf[n]));
+        auto land = [&](int x, int rot, bool wait = true) {
+            for (int t = 0; t < 30; t++) b.tick(s.step(b, 0));
+            for (int r = 0; b.piece.rot != rot && r < 4; r++) b.tick(s.step(b, IN_CW)), b.tick(s.step(b, 0));
+            for (int t = 0; t < 60 && b.px != x * CELL; t++) b.tick(s.step(b, (u8)(b.px < x * CELL ? IN_RIGHT : IN_LEFT))), b.tick(s.step(b, 0));
+            b.tick(s.step(b, IN_SLAM));
+            for (int t = 0; t < (wait ? 1500 : 23) && s.state == Solving::WAIT; t++) b.tick(s.step(b, 0));
+            most = std::max(most, s.used());
+        };
+        // No piece may be gone from one frame to the next: it has to be out of sight before it is taken away, and the sand may only go little by little.
+        auto undo = [&] { CHECK(s.canBack()); s.back(b); int t = 0; while (s.state == Solving::BACK && t < 400) { const bool live = b.pieceLive; const int y = b.py; s.wind(b); t++; if (live && !b.pieceLive) CHECK(y <= 12); if (live && b.pieceLive) CHECK(std::abs(b.py - y) <= 12); } longest = std::max(longest, t); CHECK(s.state == Solving::ASK && b.pieceLive); };
+        for (int i = 0; i < s.p.n; i++) {
+            c = b;
+            if (!i) { land(3, 0, n % 2); undo(); CHECK(!std::memcmp(b.cells(), c.cells(), NCELLS) && !s.at && !s.dropped && b.score == c.score); }      // somewhere else first, and back: once before it lies still
+            land(s.p.best[i].x, s.p.best[i].rot);
+        }
+        CHECK(s.state == Solving::WON && s.p.met(b));
+        CHECK(s.start(b, kShelf[n])); c = b;                            // and all of it at once, after it went wrong
+        for (int i = 0; i < s.p.n && s.state == Solving::ASK; i++) land(s.p.best[0].x == 0 ? 5 : 0, 0);
+        if (s.state == Solving::WON) { std::printf("  shelf %d is solved by dropping everything at one side\n", n + 1); continue; }
+        undo();
+        CHECK(!std::memcmp(b.cells(), c.cells(), NCELLS) && s.at == 0);
+        for (int i = 0; i < s.p.n; i++) land(s.p.best[i].x, s.p.best[i].rot);
+        CHECK(s.state == Solving::WON);
+    }
+    std::printf("  %d in the game; going back takes %u K and at most %d frames\n", SHELF, most / 1024, longest);
+}
 static void bench() {
     using clk = std::chrono::steady_clock;
     auto b = fresh(8, true); Bot bot; bot.start(2, 3);
@@ -1915,7 +2104,7 @@ int main(int argc, char** argv) {
     g_self = argv[0];
     if (argc > 4 && !std::strcmp(argv[1], "some")) { g_real = argc > 5; g_knows = argc > 6; some(std::atoi(argv[2]), (u32)std::atoi(argv[3]), (u32)std::atoi(argv[4])); return 0; }
     struct { const char* n; void (*f)(); } all[] = {{"falls", falls}, {"buttons", buttons}, {"lessons", lessons}, {"shows", shows_}, {"bridges", bridges}, {"wet", wet}, {"buckets", buckets}, {"fine", fine}, {"toys", toys}, {"toyEdges", toyEdges}, {"sameSeed", sameSeed},
-        {"saves", saves}, {"clean", clean}, {"lossy", lossy}, {"awful", awful}, {"endings", endings}, {"rooms", rooms}, {"ends", ends}, {"sinks", sinks}, {"depthOfTools", depthOfTools}, {"hanging", hanging}, {"liar", liar}, {"bots", bots}, {"middle", middle}, {"peak", peak}, {"visits", visits}, {"swim", swim}, {"turns", turns}, {"helps", [] { helpers(HOSE, 60); }}, {"favour", [] { helpers(ROLLER, 900); }}, {"plugger", plugger}, {"bulge", bulge}, {"walls", walls}, {"squeezer", squeezer}, {"midway", midway}, {"boss1", [] { bosses(0); }}, {"boss2", [] { bosses(1); }}, {"boss3", [] { bosses(2); }}, {"boss4", [] { bosses(3); }}, {"boss5", [] { bosses(4); }}, {"boss6", [] { bosses(5); }}, {"boss7", [] { bosses(6); }}, {"ice", [] { aimed(CHILL); }}, {"jam", [] { aimed(CLOCK); }}, {"boss8", [] { bosses(7); }}, {"boss9", [] { bosses(8); }}, {"waits", waits}, {"painter", painter}, {"touches", touches}, {"mends", mends}, {"unstuck", unstuck}, {"brimful", brimful}, {"levels", levels}, {"chains", chains}, {"bare", bare}, {"buries", buries}, {"purse", purse}, {"clubs", clubs}, {"notes", notes}, {"frames", frames}, {"grows", grows}, {"bench", bench}};
+        {"saves", saves}, {"clean", clean}, {"lossy", lossy}, {"awful", awful}, {"endings", endings}, {"rooms", rooms}, {"ends", ends}, {"sinks", sinks}, {"depthOfTools", depthOfTools}, {"hanging", hanging}, {"liar", liar}, {"bots", bots}, {"middle", middle}, {"peak", peak}, {"visits", visits}, {"swim", swim}, {"turns", turns}, {"helps", [] { helpers(HOSE, 60); }}, {"favour", [] { helpers(ROLLER, 900); }}, {"plugger", plugger}, {"bulge", bulge}, {"walls", walls}, {"squeezer", squeezer}, {"midway", midway}, {"boss1", [] { bosses(0); }}, {"boss2", [] { bosses(1); }}, {"boss3", [] { bosses(2); }}, {"boss4", [] { bosses(3); }}, {"boss5", [] { bosses(4); }}, {"boss6", [] { bosses(5); }}, {"boss7", [] { bosses(6); }}, {"ice", [] { aimed(CHILL); }}, {"jam", [] { aimed(CLOCK); }}, {"boss8", [] { bosses(7); }}, {"boss9", [] { bosses(8); }}, {"waits", waits}, {"painter", painter}, {"touches", touches}, {"spam1", [] { spam(HOSE); }}, {"spam2", [] { spam(NECKS); }}, {"spam3", [] { spam(TUBES); }}, {"spam4", [] { spam(COIL); }}, {"spam5", [] { spam(LANE); }}, {"spam6", [] { spam(PIPES); }}, {"spam7", [] { spam(ROLLER); }}, {"spam8", [] { spam(CHILL); }}, {"spam9", [] { spam(CLOCK); }}, {"unstuck", unstuck}, {"brimful", brimful}, {"levels", levels}, {"chains", chains}, {"bare", bare}, {"buries", buries}, {"purse", purse}, {"clubs", clubs}, {"notes", notes}, {"frames", frames}, {"grows", grows}, {"reels", reels}, {"links", links}, {"puzzles", puzzles}, {"shelf", shelf}, {"bench", bench}};
     for (auto& t : all) {
         if (argc > 1 && std::strcmp(argv[1], t.n)) continue;
         std::printf("%s\n", t.n);

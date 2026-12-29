@@ -92,6 +92,7 @@ public:
 
     // State for drawing
     const u8* cells() const { return g; }
+    u8* raw() { return g; }            // for a picture of a board that nobody plays on (see reel.h)
     void addToy(int kind, int color, int x, int y);
     u8 cell(int x, int y) const { return g[y * W + x]; }
     Piece piece, held, next[3];
@@ -138,6 +139,7 @@ public:
 
     void drain(int rows);
     void sift();                                 // nothing but the sand goes on: what still hangs in the air comes down              // after the end: everything sinks this far, out through the bottom
+    bool still() const { if (clearT || workT || changed) return false; for (int y = 0; y < H - 1; y++) if (lo[y] <= hi[y]) return false; return true; }      // nothing moves any more (the lowest row never can)
     int topRow() const;                // highest row with settled sand (H if empty)
 
     static constexpr int MAX_EVENTS = 24;

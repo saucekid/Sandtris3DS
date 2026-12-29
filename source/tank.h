@@ -15,7 +15,9 @@ class Sample;
 class Tank {
 public:
     const Sample* sample = nullptr;               // stands in the tank after a game
-    int sunk = 0;                                 // the board is drawn so many rows lower: it runs out, and the board itself knows nothing of it
+    void stir() { seen = ~0u; }                   // something in it moved that the board knows nothing of
+    float part = 0;                               // of the way to the next tick, when time goes slowly
+    int sunk = 0;                                 // the board is drawn so many rows lower, or higher if it is less than 0: it runs out or comes in, and the board itself knows nothing of it
     static constexpr int VISIBLE_ROWS = sand::VISIBLE;
     bool init();
     void reset();

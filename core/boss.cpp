@@ -182,7 +182,7 @@ void Boss::ebb(Board& b) {
     b.over = false; tick(b); b.over = was;
 }
 void Boss::tick(Board& b) {
-    hit = eased = coughed = thrown = letGo = fell = turned = blew = heavy = squeezed = pumped = broke = cracked = mended = froze = landed_ = ticked = false; thud = 0;
+    hit = eased = coughed = thrown = letGo = fell = turned = blew = heavy = squeezed = pumped = broke = cracked = froze = landed_ = ticked = false; thud = 0;
     took = 0;
     if (b.over || phase == ENTER) return;
     since++; waited += b.brim;
@@ -246,7 +246,7 @@ void Boss::tick(Board& b) {
         }
         if (!on) freeze(b);
         else {                                                            // ice on ice: the piece goes to bits, and the sheet cracks
-            cold = false; cracked = true; healT = 0; brokeX = b.px + 2 * CELL; brokeY = b.py + 3 * CELL - RIM;
+            cold = false; cracked = true; brokeX = b.px + 2 * CELL; brokeY = b.py + 3 * CELL - RIM;
             if (++cracks >= (visit ? 1 : hits ? 2 : 1)) shatter(b);          // the first one breaks at once, and shows how it is done
         }
     }
@@ -1126,7 +1126,7 @@ void Boss::freeze(Board& b) {                    // the piece that has just come
 }
 void Boss::chill(Board& b) {
     const bool over_ = phase >= LAST;
-    if (cold && phase == ACT && b.pieceLive && !mending()) {
+    if (cold && phase == ACT && b.pieceLive) {
         if (b.py < seenY) chilled = 0;                                    // another one: put away, or the last has landed
         seenY = b.py;
         if (chilled < AIMS + ICES) chilled++;
@@ -1161,7 +1161,7 @@ void Boss::chill(Board& b) {
     case AWAY: if (t >= len) {
         int sand = 0;
         for (int c = 0; c < W; c++) sand += H - crust(b, c);
-        broad = (visit ? 34 : 27) + 2 * hits; cracks = healT = 0;
+        broad = (visit ? 34 : 27) + 2 * hits; cracks = 0;
         blow = sand < 40 * W;                                             // too little to stand on: then it only freezes pieces
         x = highest(b, broad, broad + 3, W - broad - 4);
         x += rng.below(9) - 4; x = std::clamp(x, broad + 1, W - broad - 2);
@@ -1193,11 +1193,6 @@ void Boss::chill(Board& b) {
             if (f.y1 == 0) { f.id = 0; floes--; }
         }
         if (t > FROZEN && (t - FROZEN) % (visit ? 300 : 200) == 40) cold = true;
-        if (!cracks) healT = 0;
-        else if (floe[0].id && !(healT == HEALS - MENDS && chilled) && ++healT >= HEALS) {      // too slow: it is whole again. What is being frozen already still counts
-            cracks = healT = 0; mended = true;
-            if (len < t + 420) len = t + 420;
-        }
         if (t > FROZEN && !floe[0].id) { cold = false; go(AWAY, 160); break; }
         if (t >= len) { cold = false; for (Floe& f : floe) if (f.id) melt(b, f.id); go(AWAY, (visit ? 250 : 340) - hits * 40); }      // it has thawed by itself
         break; }

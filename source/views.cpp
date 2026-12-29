@@ -6,7 +6,7 @@ using namespace scene;
 // further back things are smaller, as they are. The window shows 120 x 216 of it. y = 0 is where the ground meets the sky.
 namespace {
 constexpr float LENS = 400, WIDE = 120, TALL = 216, SHEETW = 128, SHEETH = 512, SKY = 1950, PI_ = (float)M_PI;
-gfx::Picture pic, tower, bricks, ripples, washer, vinyl;
+gfx::Picture pic, tower, bricks, ripples, washer, vinyl, mosaic;
 struct Tint { float r, g, b; };
 constexpr u32 rgb(int r, int g, int b, int a = 255) { return (u32)a << 24 | (u32)b << 16 | (u32)g << 8 | (u32)r; }
 u32 mul(u32 c, float k) { u32 o = c & 0xFF000000; for (int q = 0; q < 24; q += 8) o |= (u32)std::min(255.f, (c >> q & 255) * k) << q; return o; }
@@ -464,6 +464,131 @@ void paddling(Stage& s, float d, float t) {
     for (int e = 0; e < s.n; e++) for (int c = 0; c < 3; c++) s.out[e].tint[c] *= k;
 }
 
+// ---- the poolrooms
+// Floor under floor of an empty bath: small pale tiles, still water, sun from windows one never gets to, and a way on that gets
+// dark. After pictures of such places (docs/locker.md); the plan is our own. Three plans, each also the other way round. One door, a
+// good ten depths down, leads somewhere with yellow walls.
+void poolrooms(Stage& s, float d, float t) {
+    constexpr float HIGH = 330, SLAB = 46, OPEN = HIGH - SLAB, ZF = 466, ZB = 1040, ZE = 1480, HALF = 96, U = 1 / 72.f;
+    const float rise = d * 104 + 150, k = to(1.16f, .84f, d / 11);
+    Painter p, w, l;
+    if (!p.open(1100, 1650) || !w.open(420, 630) || !l.open(60, 90)) return;
+    constexpr u32 DARK = rgb(12, 44, 60), SHADE = rgb(76, 156, 164), CREAM = rgb(236, 255, 246), JADE = rgb(70, 206, 200), DEEP = rgb(20, 120, 140), SUNNY = rgb(255, 246, 206);
+    constexpr u32 RED = rgb(226, 78, 62), NAVY = rgb(28, 74, 112), WHITE_ = rgb(236, 242, 236);      // the bath's own: its floats and its border
+    auto c = [&](float v) { return v < 0 ? blend(SHADE, DARK, -v) : blend(SHADE, CREAM, v); };      // -1 dark, 0 in the shade, 1 in the light
+    const float ox = t * .0010f, oy = t * .0014f;
+    for (int n = (int)std::floor((-150 - OPEN - rise) / HIGH); n * HIGH + rise - SLAB < 150; n++) {
+        const float y = n * HIGH + rise, top = y + OPEN;
+        if (top < -150) continue;
+        const int id = ((n % 21) + 21) % 21, plan = id % 3; const float m = id % 2 ? 1 : -1;      // m: the side the sun comes from
+        const bool office = id == 17;
+        // tiles between four corners: a b over e f. du, dv: how much of the wall that is, in pixels at the glass
+        auto lay = [&](V3 a, V3 b, V3 e, V3 f, float u, float du, float v, float dv, float ka, float kb, float ke, float kf) { p.face(a, b, e, f, u * U, v * U, (u + du) * U, (v + dv) * U, c(ka), c(kb), c(ke), c(kf)); };
+        auto back = [&](float x0, float x1, float y1, float y0) {            // a piece of the back wall: lighter away from the windows, darker under the ceiling
+            if (x1 - x0 < 1 || y1 - y0 < 1) return;
+            auto g = [&](float x, float h) { return .42f - .30f * (x * m / HALF) - .5f * std::max(0.f, (h - 150) / OPEN) - .16f * std::max(0.f, 1 - h / 50); };
+            lay({x0, y + y1, ZB}, {x1, y + y1, ZB}, {x0, y + y0, ZB}, {x1, y + y0, ZB}, x0, x1 - x0, -y1, y1 - y0, g(x0, y1), g(x1, y1), g(x0, y0), g(x1, y0));
+        };
+        // the way on
+        const float a0 = plan == 0 ? -34 : plan == 1 ? -70 : -26, a1 = plan == 0 ? 40 : plan == 1 ? 70 : 34, b0 = plan == 1 ? 118 : 0, b1 = plan == 0 ? 206 : plan == 1 ? 176 : 150;
+        {
+            const float x0 = std::min(a0 * -m, a1 * -m), x1 = std::max(a0 * -m, a1 * -m), low = b0, zz = plan == 1 ? ZB + 160 : ZE;
+            const u32 in = office ? rgb(236, 196, 74) : c(.12f), far_ = office ? rgb(196, 152, 50) : DARK, mid = office ? rgb(216, 174, 62) : blend(SHADE, DARK, .55f);
+            w.plain({x0, y + b1, zz}, {x1, y + b1, zz}, {x0, y + low, zz}, {x1, y + low, zz}, far_, far_);
+            const float o = 0;
+            p.face({x0, y + b1, ZB}, {x0, y + b1, zz}, {x0, y + low, ZB}, {x0, y + low, zz}, 0, -b1 * U, (zz - ZB) * U, -low * U, in, far_, in, far_);
+            p.face({x1, y + b1, ZB}, {x1, y + b1, zz}, {x1, y + low, ZB}, {x1, y + low, zz}, 0, -b1 * U, (zz - ZB) * U, -low * U, mid, far_, mid, far_);
+            p.face({x0, y + b1, zz}, {x1, y + b1, zz}, {x0, y + b1, ZB}, {x1, y + b1, ZB}, x0 * U, o, x1 * U, (zz - ZB) * U, far_, far_, mid, mid);
+            const u32 wet = office ? rgb(160, 122, 48) : plan == 1 ? mid : JADE;
+            p.face({x0, y + low, zz}, {x1, y + low, zz}, {x0, y + low, ZB}, {x1, y + low, ZB}, x0 * U, o, x1 * U, (zz - ZB) * U, far_, far_, wet, wet);
+            if (office) {                                                    // strip lights, and one of them is going
+                const float buzz = std::sin(t * .9f) * std::sin(t * .37f + 1) > .55f ? .55f : 1;
+                for (int q = 0; q < 3; q++) { const float z0 = ZB + 60 + q * 130, x = (x0 + x1) / 2; const u32 g = mul(rgb(255, 250, 214), q == 1 ? buzz : 1); w.plain({x - 14, y + b1 - 1, z0 + 50}, {x + 14, y + b1 - 1, z0 + 50}, {x - 14, y + b1 - 1, z0}, {x + 14, y + b1 - 1, z0}, g, g); }
+            }
+            back(-HALF, x0, OPEN, 0); back(x1, HALF, OPEN, 0); back(x0, x1, OPEN, b1); back(x0, x1, b0, 0);
+        }
+        // side walls, in two lengths; the one across from the windows has the light on it
+        for (int e = 0; e < 2; e++) for (int q = 1; q >= 0; q--) {
+            const float x = (e ? 1 : -1) * HALF, z0 = to(ZF, ZB, q * .5f), z1 = to(ZF, ZB, q * .5f + .5f), f = (e ? 1 : -1) * m;      // f 1: the windows are in it
+            const float near_ = f > 0 ? -.10f : .62f - .10f * q, far_ = f > 0 ? -.02f : .52f - .10f * q;
+            lay({x, top, z0}, {x, top, z1}, {x, y, z0}, {x, y, z1}, z0, z1 - z0, -OPEN, OPEN, near_ - .34f, far_ - .40f, near_, far_);
+        }
+        // ceiling and water, each in rows so that light can run along them
+        for (int q = 3; q >= 0; q--) {
+            const float z0 = to(ZF, ZB, q / 4.f), z1 = to(ZF, ZB, (q + 1) / 4.f), v0 = -.02f - .06f * q, v1 = v0 - .06f;
+            if (top < 112 * z1 / LENS) lay({-HALF, top, z1}, {HALF, top, z1}, {-HALF, top, z0}, {HALF, top, z0}, -HALF, 2 * HALF, z0, z1 - z0, v1 + .10f * -m, v1 + .10f * m, v0 + .10f * -m, v0 + .10f * m);
+            if (y > 20) continue;                                            // we would look at it from below
+            const u32 g1 = blend(DEEP, blend(JADE, CREAM, .22f), (q + 1) / 4.f), g0 = blend(DEEP, blend(JADE, CREAM, .22f), q / 4.f), up = rgb(150, 206, 178);
+            p.face({-HALF, y, z1}, {HALF, y, z1}, {-HALF, y, z0}, {HALF, y, z0}, -HALF * U, -z1 * U, HALF * U, -z0 * U, m > 0 ? blend(g1, up, .28f) : g1, m > 0 ? g1 : blend(g1, up, .28f), m > 0 ? blend(g0, up, .2f) : g0, m > 0 ? g0 : blend(g0, up, .2f));
+        }
+        if (y < 20) {
+            const u32 r1 = clear(rgb(226, 255, 236), .42f), r0 = clear(rgb(180, 240, 216), .22f);
+            l.face({-HALF, y + .5f, ZB}, {HALF, y + .5f, ZB}, {-HALF, y + .5f, ZF}, {HALF, y + .5f, ZF}, ox, oy, 1.9f + ox, 3.4f + oy, r1, r1, r0, r0);
+        }
+        {   // and what the water throws back up on the wall
+            const float x = -m * (HALF - .6f); const u32 a = clear(rgb(255, 250, 214), 0), b = clear(rgb(255, 250, 214), .22f);
+            l.face({x, y + 110, ZF}, {x, y + 110, ZB}, {x, y, ZF}, {x, y, ZB}, oy, ox, 2.6f + oy, .9f + ox, a, a, b, b);
+        }
+        // the windows, and their light on what is across
+        const float sx = m * (HALF - .5f), ox_ = -m * (HALF - .7f);
+        for (int q = 0; q < 3; q++) {
+            const float z0 = 600 + q * 140, z1 = z0 + 88, h0 = 118, h1 = 232; const u32 g1 = mul(SUNNY, .92f), g0 = mul(SUNNY, .80f);
+            if (plan != 2) {
+                w.plain({sx, y + h1, z0}, {sx, y + h1, z1}, {sx, y + h0, z0}, {sx, y + h0, z1}, g1, g0);
+                const u32 a1 = clear(SUNNY, .34f), a0_ = clear(SUNNY, .46f);      // slanted: it falls towards the back
+                w.plain({ox_, y + 146, z0 + 60}, {ox_, y + 146, z1 + 60}, {ox_, y + 26, z0 + 14}, {ox_, y + 26, z1 + 14}, a1, a0_);
+            } else if (q == 0) {                                             // one long window up in the ceiling instead: a sheet of light across the back wall
+                w.plain({-60, top - .5f, 930}, {60, top - .5f, 930}, {-60, top - .5f, 780}, {60, top - .5f, 780}, g1, g1);
+                const u32 a1 = clear(SUNNY, .10f), a0_ = clear(SUNNY, .42f);
+                w.plain({-64 - m * 14, y + 262, ZB - 1}, {-34 - m * 14, y + 262, ZB - 1}, {-90, y + 6, ZB - 1}, {-44, y + 6, ZB - 1}, a1, a0_);
+                w.plain({44 - m * 6, y + 262, ZB - 1}, {68 - m * 6, y + 262, ZB - 1}, {40, y + 6, ZB - 1}, {82, y + 6, ZB - 1}, a1, a0_);
+            }
+        }
+        // round things: a pillar, or a wall that bends away into the next room
+        auto round = [&](float cx, float cz, float r, int from, int till, int of, float h, float less) {
+            for (int q = from; q < till; q++) {
+                const float a = PI_ * q / of, b = PI_ * (q + 1) / of, x0 = cx - r * std::cos(a), x1 = cx - r * std::cos(b), z0 = cz - r * std::sin(a), z1 = cz - r * std::sin(b);
+                auto g = [&](float e) { return .22f - .62f * m * std::cos(e) + .22f * std::sin(e) - less; };
+                lay({x0, y + h, z0}, {x1, y + h, z1}, {x0, y, z0}, {x1, y, z1}, r * a, r * (b - a), -h, h, g(a) - .42f, g(b) - .42f, g(a), g(b));
+            }
+            if (y < 20) { const u32 a = clear(CREAM, .34f), b = clear(CREAM, 0); w.plain({cx - r * .9f, y + .8f, cz - r * .5f}, {cx + r * .9f, y + .8f, cz - r * .5f}, {cx - r * .9f, y + .8f, cz - r * .5f - 110}, {cx + r * .9f, y + .8f, cz - r * .5f - 110}, a, b); }      // it stands on its head in the water
+        };
+        if (plan == 0) round(-m * (HALF + 34), 880, 92, m > 0 ? 3 : 0, m > 0 ? 8 : 5, 8, OPEN, .06f);
+        if (plan == 1) { round(m * 34, 860, 15, 0, 6, 6, OPEN, .10f); round(-m * 46, 690, 17, 0, 6, 6, OPEN, 0); }
+        if (plan == 2) {                                                     // steps that go down into it, and a rail beside them
+            for (int q = 0; q < 5; q++) {
+                const float z1 = ZB - q * 30, z0 = z1 - 30, h = 34 - q * 8, e0 = .30f - .05f * q, x0 = -m * 4 - 40, x1 = -m * 4 + 40;
+                if (y + h < 0) lay({x0, y + h, z1}, {x1, y + h, z1}, {x0, y + h, z0}, {x1, y + h, z0}, x0, 80, 0, 30, e0 + .3f, e0 + .3f, e0 + .36f, e0 + .36f);
+                lay({x0, y + h, z0}, {x1, y + h, z0}, {x0, y + h - 9, z0}, {x1, y + h - 9, z0}, x0, 80, 0, 9, e0 - .15f, e0 - .15f, e0 - .3f, e0 - .3f);
+            }
+            for (int q = 0; q < 2; q++) {
+                const float x = -m * 4 + (q ? 44 : -47); const u32 a = RED, b = mul(RED, .62f);
+                w.plain({x, y + 84, 1016}, {x + 3, y + 84, 1016}, {x, y, 1016}, {x + 3, y, 1016}, a, b);
+                w.plain({x, y + 84, 1016}, {x + 3, y + 84, 1016}, {x, y + 44, 880}, {x + 3, y + 44, 880}, a, a);
+                w.plain({x, y + 44, 880}, {x + 3, y + 44, 880}, {x, y, 880}, {x + 3, y, 880}, a, b);
+            }
+        }
+        // the floor we go through: its edge, the lip of the pool on it, and the ceiling's edge under it
+        const float yy = y + 7, zz = ZF + 26;
+        if (yy < 0) lay({-HALF, yy, zz}, {HALF, yy, zz}, {-HALF, yy, ZF}, {HALF, yy, ZF}, -HALF, 2 * HALF, 0, 26, .55f, .55f, .66f, .66f);
+        lay({-HALF, yy, ZF}, {HALF, yy, ZF}, {-HALF, y - SLAB, ZF}, {HALF, y - SLAB, ZF}, -HALF, 2 * HALF, 0, SLAB + 7, .22f, .22f, -.12f, -.12f);
+        w.plain({-HALF, yy, ZF - .6f}, {HALF, yy, ZF - .6f}, {-HALF, yy - 2, ZF - .6f}, {HALF, yy - 2, ZF - .6f}, WHITE_, WHITE_);
+        for (int q = 0; q < 14; q++) {                                      // the border the pool has upstairs: dark and light by turns
+            const float x0 = -HALF + 2 * HALF * q / 14, x1 = -HALF + 2 * HALF * (q + 1) / 14; const u32 g = q % 2 ? WHITE_ : NAVY;
+            w.plain({x0, y - 8, ZF - .6f}, {x1, y - 8, ZF - .6f}, {x0, y - 19, ZF - .6f}, {x1, y - 19, ZF - .6f}, mul(g, .86f), mul(g, .72f));
+        }
+        if (y < 20 && plan != 2) for (int q = 9; q >= 0; q--) {             // a lane somebody left in the water
+            const float z = to(ZF + 60, ZB - 30, q / 9.f), x = -m * 6 + m * 5 * std::sin(q * .6f + t * .012f), bob = 1.2f * std::sin(t * .03f + q * .9f), r = 6.5f; const u32 g = q % 2 ? WHITE_ : RED;
+            if (plan == 1 && q > 7) continue;
+            w.plain({x - r, y + 5 + bob, z}, {x + r, y + 5 + bob, z}, {x - r, y - 1, z}, {x + r, y - 1, z}, g, mul(g, .66f));
+            w.plain({x - r, y + 5 + bob, z + 26}, {x + r, y + 5 + bob, z + 26}, {x - r, y + 5 + bob, z}, {x + r, y + 5 + bob, z}, mul(g, 1.1f), g);
+        }
+        w.plain({-HALF, y - SLAB, ZF - .4f}, {HALF, y - SLAB, ZF - .4f}, {-HALF, y - SLAB - 34, ZF + 40}, {HALF, y - SLAB - 34, ZF + 40}, clear(DARK, .45f), clear(DARK, 0));
+    }
+    s.add(p, &mosaic.tex); s.add(l, &ripples.tex); s.add(w, nullptr);
+    for (int e = 0; e < s.n; e++) for (int q = 0; q < 3; q++) s.out[e].tint[q] *= k;
+}
+
 void makeRider() {
     constexpr int N = 12, M = 5;                                           // the ring lies flat; whoever sits in it looks along +x
     auto at = [](int a, int b) { const float u = a * TURN / N, v = b * TURN / M, r = 11.5f + 4.6f * std::cos(v); return V3{r * std::cos(u), 4.6f * std::sin(v), r * std::sin(u)}; };
@@ -493,23 +618,26 @@ bool views::init() {
     if (!gfx::load(pic, "romfs:/kelp.t3x")) return false;
     C3D_TexSetFilter(&pic.tex, GPU_NEAREST, GPU_NEAREST);
     C3D_TexSetWrap(&pic.tex, GPU_REPEAT, GPU_CLAMP_TO_EDGE);
-    for (auto [q, name] : {std::pair{&tower, "romfs:/tower.t3x"}, {&bricks, "romfs:/bricks.t3x"}, {&ripples, "romfs:/ripples.t3x"}, {&washer, "romfs:/laundry.t3x"}, {&vinyl, "romfs:/vinyl.t3x"}}) {
+    for (auto [q, name] : {std::pair{&tower, "romfs:/tower.t3x"}, {&bricks, "romfs:/bricks.t3x"}, {&ripples, "romfs:/ripples.t3x"}, {&washer, "romfs:/laundry.t3x"}, {&vinyl, "romfs:/vinyl.t3x"}, {&mosaic, "romfs:/mosaic.t3x"}}) {
         if (!gfx::load(*q, name)) return false;
         C3D_TexSetFilter(&q->tex, GPU_NEAREST, GPU_NEAREST);
         C3D_TexSetWrap(&q->tex, GPU_REPEAT, GPU_REPEAT);
     }
+    C3D_TexSetFilterMipmap(&mosaic.tex, GPU_LINEAR);                      // its tiles are so small that far off they would swarm
+    C3D_TexSetFilter(&mosaic.tex, GPU_NEAREST, GPU_LINEAR);
     makeFish(); makeRider();
     return true;
 }
 const views::Skin* views::skin(int k) {
-    static const Skin of[4] = {{&tower.tex, 96, rgb(58, 74, 90), rgb(78, 98, 110), rgb(40, 52, 68), rgb(150, 116, 140), rgb(92, 72, 94), rgb(112, 90, 112)},
+    static const Skin of[5] = {{&tower.tex, 96, rgb(58, 74, 90), rgb(78, 98, 110), rgb(40, 52, 68), rgb(150, 116, 140), rgb(92, 72, 94), rgb(112, 90, 112)},
                                {&bricks.tex, 58, rgb(34, 100, 114), rgb(50, 130, 140), rgb(20, 66, 80), rgb(184, 200, 192), rgb(104, 136, 138), rgb(120, 150, 150)},
                                {&tower.tex, 64, rgb(82, 98, 104), rgb(112, 126, 128), rgb(58, 70, 78), rgb(164, 176, 174), rgb(92, 106, 110), rgb(150, 160, 160)},
-                               {&vinyl.tex, 88, rgb(74, 100, 142), rgb(152, 100, 128), rgb(64, 88, 126), rgb(190, 176, 150), rgb(110, 92, 110), rgb(196, 196, 186)}};
+                               {&vinyl.tex, 88, rgb(74, 100, 142), rgb(152, 100, 128), rgb(64, 88, 126), rgb(190, 176, 150), rgb(110, 92, 110), rgb(196, 196, 186)},
+                               {&mosaic.tex, 80, rgb(82, 132, 140), rgb(132, 178, 180), rgb(50, 88, 100), rgb(196, 80, 66), rgb(120, 48, 44), rgb(206, 216, 210)}};
     return k >= 2 && k < N ? &of[k - 2] : nullptr;
 }
 int views::build(int k, float tx, float ty, float deep, u32 t, const float tone[3], Item* out) {
-    static void (*const paint[N])(Stage&, float, float) = {nullptr, kelp, slide, cistern, laundry, paddling};
+    static void (*const paint[N])(Stage&, float, float) = {nullptr, kelp, slide, cistern, laundry, paddling, poolrooms};
     if (k < 1 || k >= N) return 0;
     Stage s;
     s.out = out; s.tex = &pic.tex; s.tone = {tone[0], tone[1], tone[2]};

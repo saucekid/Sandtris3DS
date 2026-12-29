@@ -50,6 +50,7 @@ void Dangle::turnBy(float a) {                   // it stands still in the room 
     if (along == SCARF) for (Dot& d : rope) go(d);
     if (along == FLAGS) for (Dot& d : line) go(d);
     if (along == KEY || along == MEDAL) for (Dot& d : hung) go(d);
+    if (along == SNAKE) crawl += a;
     if (along == BUBBLES) for (auto& f : foam) f.p = turned_(f.p, a), f.v = turned_(f.v, a);
 }
 void Dangle::ropeAt(const Body& b, int k, V3& p) const {      // the floats that lie round the neck, from its left over the back to its right
@@ -78,8 +79,22 @@ void Dangle::hang(const Body& b) {
     for (int k = 0; k < 3; k++) { const V3 p = b.palm[1] + V3{0, -5.f * k, 0}; hung[k] = {p, p}; }
     if (along == MEDAL) { const V3 p = b.neck + V3{0, -22, 16}; hung[0] = {p, p}; }
     for (auto& g : grain) g.t = 0;
+    if (along == SNAKE) crawl = .62f, rear = 0, stretch = 1, stretchV = fright = 0, cycle = 0;
     lastHand = b.palm[0];
     last = b.neck; speed = jolt = {}; yaw = b.yaw; lastTurn = b.turn;
+}
+// It lies round the feet, the tail further out than the neck, and what follows goes where the front went. Its neck stands up out of that.
+V3 Dangle::snakeAt(float k) const {
+    constexpr float PITCH = 5.4f, NECK = 5;
+    const float along_ = std::max(k, 0.f), s = (k < NECK ? along_ + (NECK - along_) * rear : k) * PITCH * stretch;
+    const float a = crawl - s / 31, r = 27 + s * .035f + 2.4f * std::sin(a * 5) * std::min(1.f, s / 14), sn = std::sin(a), cs = std::cos(a);
+    V3 p = {r * sn, FLOOR + 3.4f, r * .82f * cs};
+    if (k < NECK) {                                                            // up, a little back, and over to look outward
+        const float u = (NECK - k) / 8, sway = 3.6f * std::sin(was * .034f) * u * u, out = 17 * u * u * u - 5 * std::sin(u * PI);
+        p = p + V3{sn * out + cs * sway, 34 * std::sin(u * 1.78f), cs * out - sn * sway} * rear;
+        if (k < 0) p = p + V3{cs, 0, -sn} * (-k * PITCH * (1 - rear));
+    }
+    return p;
 }
 void Dangle::step(const Body& b) {
     if (along < 0 && hat < 0) return;
@@ -155,6 +170,15 @@ void Dangle::step(const Body& b) {
             for (V3 e : {l, r}) { const V3 d = hung[0].p - e; const float far = len(d); if (far > 19.5f) hung[0].p = e + d * (19.5f / far); }
             out(hung[0].p, b, 2.4f); hung[0].p.z = std::max(hung[0].p.z, b.hips.z + 6);
         }
+    }
+    if (along == SNAKE) {                                                       // it looks about for a while, then goes once round. A start pulls its coils apart
+        const int c = cycle++ % 1020;
+        const float go = c < 560 ? 0 : std::sin(PI * (c - 560) / 460.f);
+        crawl += go * go * (2 * PI / 230);
+        const float shock = std::max(0.f, len(jolt) - .9f);
+        fright = std::min(1.f, fright * .97f + shock * .35f);
+        rear += (std::max(go > .02f ? .16f : 1.f, fright) - rear) * .06f;
+        stretchV += (1 - stretch) * .10f + shock * .045f; stretchV *= .90f; stretch = std::clamp(stretch + stretchV, .82f, 1.30f);
     }
     if (along == KEY) {
         for (int k = 1; k < 3; k++) fly(hung[k], .16f, .965f);
@@ -235,7 +259,7 @@ void Dangle::step(const Body& b) {
 
 Mesh Dangle::round(const Body& b, u32 fav) const {
     if (along < 0 || was < 0) return {};
-    Builder q; q.m = along == CAPE ? fresh(420, 1800) : along == SCARF ? fresh(460, 2200) : along == BUBBLES ? fresh(FOAM * 96, FOAM * 480) : fresh(420, 1900);
+    Builder q; q.m = along == CAPE ? fresh(420, 1800) : along == SCARF ? fresh(460, 2200) : along == BUBBLES ? fresh(FOAM * 96, FOAM * 480) : along == SNAKE ? fresh((COILS + 5) * (TURNS * 4 + 6) + 200, (COILS + 5) * (TURNS * 24 + 36) + 1000) : fresh(420, 1900);
     if (!q.m.v) return {};
     if (along == CAPE) {
         V3 n[NY][NX];
@@ -310,6 +334,34 @@ Mesh Dangle::round(const Body& b, u32 fav) const {
         plate(-3.4f, -4.4f, 3.4f, 4.6f, .8f, YELLOW);
         for (auto& e : (const float[6][4]){{-1.5f, -2.6f, 1.5f, -1.8f}, {-1.5f, -2.6f, -.7f, 2.8f}, {-1.5f, 2, 1.5f, 2.8f}, {-1.5f, -.4f, 1.5f, .4f}, {.7f, -.4f, 1.5f, 2.8f}, {-.1f, 0, .1f, .1f}}) plate(e[0], e[1], e[2], e[3], 1.1f, 0xFF342606);
     }
+    if (along == SNAKE) {
+        // one long wire, wound up: so many turns, a little thinner at the tail. Behind it a dark core, or one could look through
+        auto frame = [&](float k, V3& c, V3& u, V3& w, V3& d) {
+            c = snakeAt(k); d = norm(snakeAt(k - .3f) - snakeAt(k + .3f));
+            const V3 o = norm(V3{c.x, 0, c.z}); u = norm(o - d * dot(o, d)); w = cross(d, u);
+        };
+        constexpr int FROM = -3; const int all = COILS - FROM;
+        static V3 p[(COILS + 5) * TURNS]; static float r[(COILS + 5) * TURNS];
+        V3 C[COILS + 5], U[COILS + 5], D[COILS + 5]; for (int k = 0; k <= all; k++) { V3 w; frame((float)(FROM + k), C[k], U[k], w, D[k]); }      // worked out once a coil: all the sines are what takes long
+        static float co[TURNS], si[TURNS]; if (!co[0]) for (int k = 0; k < TURNS; k++) co[k] = std::cos(2 * PI * k / TURNS), si[k] = std::sin(2 * PI * k / TURNS);
+        int n = 0;
+        for (int k = 0; k <= all * TURNS; k++) {
+            const int j = std::min(k / TURNS, all - 1); const float at = FROM + k / (float)TURNS, f = k / (float)TURNS - j, big = 3.3f * std::min(1.f, .62f + (COILS - at) * .10f); const V3 bow = (D[j] - D[j + 1]) * (f * (1 - f) * .7f), c = mix(C[j], C[j + 1], f) + bow, u = norm(mix(U[j], U[j + 1], f)), w = cross(mix(D[j], D[j + 1], f), u);
+            p[n] = c + u * (big * co[k % TURNS]) + w * (big * si[k % TURNS]); r[n++] = 1.05f;
+        }
+        const int v0 = q.v; q.tube(p, r, n, 4, STEEL);
+        for (int k = v0; k < q.v; k++) { const V3 m = q.m.v[k].n; if (m.y > .35f) q.m.v[k].c = 0xFFF6F2E6; else if (m.y < -.3f) q.m.v[k].c = 0xFF9A8E70; }
+        n = 0; for (int k = 0; k <= all; k++) p[n] = C[k], r[n++] = 2.2f * std::min(1.f, .62f + (COILS - FROM - k) * .10f);
+        q.tube(p, r, n, 5, 0xFF6A5A3C);
+        V3 c, u, w, d; frame(FROM, c, u, w, d);                                  // its head: a cone with a thread cut into it, and it turns while it goes
+        { const V3 s[4] = {c - d * 2.f, c - d * 1.6f, c + d * 2.2f, c + d * 3.2f}; const float t[4] = {.2f, 5.0f, 5.4f, 3.6f}; q.tube(s, t, 4, 9, RED); }
+        n = 0; for (int k = 0; k <= 20; k++) { const float g = k / 20.f, a = 2 * PI * 2.6f * g + crawl * 9, big = 4.6f * (1 - g * .88f); p[n] = c + d * (4.0f + 13.5f * g) + u * (big * std::cos(a)) + w * (big * std::sin(a)); r[n++] = 1.7f - .9f * g; }
+        q.tube(p, r, n, 5, YELLOW);
+        { const V3 s[2] = {c + d * 3, c + d * 15.5f}; const float t[2] = {3.2f, .4f}; q.tube(s, t, 2, 6, 0xFF1C78B4); }
+        const float rattle = fright > .05f ? .5f * fright * std::sin(was * 1.3f) : 0;      // and at its other end the grip it is held by
+        frame((float)COILS, c, u, w, d); const V3 back = norm(d * -1.f + V3{0, .55f, 0} + u * rattle);
+        { const V3 s[5] = {c, c + back * 1.2f, c + back * 2, c + back * 9, c + back * 9.6f}; const float t[5] = {1.4f, 1.5f, 2.6f, 2.9f, .3f}; q.tube(s, t, 5, 7, RED); }
+    }
     if (along == MEDAL) {
         const V3 m = hung[0].p, top = m + V3{0, 6.2f, -.6f};
         V3 l, r; ropeAt(b, 0, l); ropeAt(b, ROUND - 1, r);
@@ -337,7 +389,7 @@ Mesh Dangle::round(const Body& b, u32 fav) const {
         const V3 h = b.palm[0] + V3{0, 3.6f, 1.5f};                              // what it still holds
         for (int k = 0; k < 3; k++) q.ball(h + V3{(k - 1) * 3.f, k == 1 ? 1.4f : 0, k * .5f}, {0, 1, 0}, 3.1f, .8f, k == 0 ? RED : k == 1 ? YELLOW : BLUE);
     }
-    if (q.v > (along == CAPE ? 420 : along == SCARF ? 460 : along == BUBBLES ? FOAM * 96 : 420) || q.i > (along == CAPE ? 1800 : along == SCARF ? 2200 : along == BUBBLES ? FOAM * 480 : 1900)) test::log("CHECK what comes along %d: %d %d", along, q.v, q.i);
+    if (q.v > q.m.nv || q.i > q.m.ni) test::log("CHECK what comes along %d: %d %d", along, q.v, q.i);
     trim(q.m, q.v, q.i);
     return q.m;
 }

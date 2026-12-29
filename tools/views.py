@@ -175,11 +175,23 @@ def vinyl():
     a[126:, :, :3] = 255
     return a
 
+def mosaic():
+    """Small square tiles of a bath, 64 x 64, eight by eight. Only light and dark: the colour comes with the wall."""
+    a = np.zeros((64, 64, 4), 'u1'); a[..., 3] = 255
+    for y in range(64):
+        for x in range(64):
+            n = noise(x // 8, y // 8, 21); v = .90 + .08 * n
+            if n > .93: v = .80
+            if x % 8 == 0 or y % 8 == 0: v += .06
+            if x % 8 == 7 or y % 8 == 7: v = .64
+            a[y, x, :3] = int(255 * min(1, v))
+    return a
+
 def main():
     from art import TEX3DS
     os.makedirs(HERE + '/../obj/art', exist_ok=True)
-    for name, make in (('kelp', kelp), ('bricks', bricks), ('ripples', ripples), ('hall_', hall), ('laundry', laundry), ('vinyl', vinyl)):
+    for name, make in (('kelp', kelp), ('bricks', bricks), ('ripples', ripples), ('hall_', hall), ('laundry', laundry), ('vinyl', vinyl), ('mosaic', mosaic)):
         png = f'{HERE}/../obj/art/{name}.png'; im = Image.fromarray(make()); im.save(png)
-        subprocess.run([TEX3DS, '-f', 'rgba5551', '-z', 'auto', '-o', f'{HERE}/../romfs/{name.replace("hall_", "tower")}.t3x', png], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([TEX3DS, '-f', 'rgba5551', '-z', 'auto', *(['-m', 'box'] if name == 'mosaic' else []), '-o', f'{HERE}/../romfs/{name.replace("hall_", "tower")}.t3x', png], check=True, stdout=subprocess.DEVNULL)
         if len(sys.argv) > 1: im.resize((im.width * 2, im.height * 2), 0).save(f'{sys.argv[1]}/{name}.png')
 if __name__ == '__main__': main()

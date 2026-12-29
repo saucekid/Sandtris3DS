@@ -12,7 +12,7 @@ public:
     void clean() { on = false; drops = 0; }       // nothing in the tank, at once
     // value fills high rows if it is as much as most. best: where a rope is strung from wall to wall, -1 for none.
     void pour(int value, int most, int high, int best, int biggest, int chain, const char* rider = nullptr);
-    void leave() { if (on && !going) going = 1; } // sinks through the grate again
+    void leave(bool up = false) { if (on && !going) going = 1, rises = up; } // sinks through the grate again, or is drawn up out of the tank
     void update();
     void draw(float x, float y) const;            // rope and tags, over the tank's picture
     template <class F> void paint(F put) const;
@@ -30,7 +30,7 @@ private:
     struct Drop { s16 x, y, vy; u8 c; } drop[3200];
     u8 cell[H][W];                                // from the bottom up. Colour, shade, 32: the biggest clear, 64: the longest chain
     s16 top[W];
-    bool on = false;
+    bool on = false, rises = false;
     int drops = 0, going = 0, t = 0, goal = 0, poured = 0, rate = 1, at = 0, resting = 0, high = 0, won = 0;
     int value = 0, best = -1, biggest = 0, chain = 0;
     u32 total = 0, upto = 0;

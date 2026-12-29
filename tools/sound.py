@@ -593,6 +593,10 @@ def sfx_slap(i):                                          # a wet rubber skin fa
     return hall(mix((0, 1, soft(thump(210, 58, .3, .018, .07), 2.6)), (0, .8, noise(.09, 320, 350, 5200) * env(.09, .0004, .016)), (.03, .6, soft(thump(150, 70, .2, .02, .05), 2)), (.035, .4, noise(.1, 321, 500, 4000) * env(.1, .001, .02)), (.09, .3, rubber(.16, 322, 330, 210)), (.05, .3, bubbles(.3, 323, 120, 700, 2600, lambda u: 1 - u))), .14)[:int(.9 * SR)]
 
 
+def sfx_clap(i):                                          # one pair of hands, a little cupped, in a tiled hall
+    return hall(mix((0, 1, clap(2210 + i * 7, 1)), (0, .35, soft(thump((330, 305, 350, 318)[i], 190, .07, .004, .018), 1.4))), .10)[:int(.45 * SR)]
+
+
 def sfx_squeak(i):                                        # rubber dragged along the wall
     return hall(rubber((.42, .34)[i], 330 + i, (260, 390)[i], (430, 240)[i]), .12)[:int(.8 * SR)]
 
@@ -755,7 +759,7 @@ SFX = {'move': (-14, 5), 'turn': (-11, 4), 'land': (-8, 5), 'slam': (-3, 4), 'ho
        'gulp': (-6, 2), 'hack': (-3, 2), 'pop': (-8, 3), 'clank': (-6, 3), 'burst': (-2, 1), 'strain': (-8, 2), 'press': (-6, 1), 'squirt': (-8, 2), 'latch': (-6, 1),
        'slurp': (-9, 2), 'drip': (-11, 3), 'pump': (-8, 2), 'slap': (-3, 1), 'squeak': (-13, 2), 'rattle': (-8, 2), 'box': (-3, 1), 'toss': (-10, 1), 'tumble': (-5, 1),
        'valve': (-6, 1), 'heave': (-4, 2), 'ebb': (-5, 1), 'vacuum': (-10, 1), 'shower': (-13, 1), 'sip': (-14, 1), 'leak': (-10, 1), 'gush': (-9, 1), 'bare': (-3, 1), 'creak': (-7, 1), 'bore': (-8, 2), 'roll': (-12, 1), 'dip': (-6, 1), 'peel': (-4, 1), 'flake': (-8, 1),
-       'frost': (-10, 1), 'shatter': (-2, 1), 'tick': (-7, 2), 'sproing': (-4, 1), 'breath': (-13, 1)}
+       'frost': (-10, 1), 'shatter': (-2, 1), 'tick': (-7, 2), 'sproing': (-4, 1), 'breath': (-13, 1), 'clap': (-13, 4)}
 
 
 def loud(x):

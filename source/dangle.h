@@ -44,6 +44,9 @@ private:
     struct Drop { V3 p, v; int t = 0; } spray[SPRAY];
     int nextDrop = 0;
     float plugTurn = 0;
+    static constexpr int COILS = 14, TURNS = 8;      // of the drain snake
+    float crawl = 0, rear = 0, fright = 0, stretch = 1, stretchV = 0; int cycle = 0;      // where its head is on its way round, how far that is up
+    V3 snakeAt(float k) const;                   // so many coils behind its neck; below 0: its neck and head
     // on the head
     struct Spring { float x = 0, v = 0; void go(float to, float k, float c) { v += (to - x) * k; v *= c; x += v; } } tilt[2], tip, stalk[10][2];
     float ballX = 20, ballV = 0, ballY = 8, ballVy = 0, ballA = 0, squash = 0, arm = 0, armV = .05f, fish = 0, fishV = .02f, fishUp = 0;

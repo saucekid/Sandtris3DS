@@ -28,7 +28,8 @@ void Pump::reset() {
     n = 0;
     grate.reset();
     tray();
-    sinking = empty = boxed = false; shutLids = 0;
+    sinking = empty = boxed = wet = false; shutLids = 0;
+    for (auto& d : dunked) d = 0;
     for (auto& h : bin_) h = 0;
     std::memset(binPile, 0, sizeof binPile);
     std::memset(pile, 0, sizeof pile);
@@ -64,6 +65,23 @@ void Pump::land(int x, u8 c) {
     put(x, y, kCrust[c]);
     if (y + 1 < FLOOR && pile[y + 1][x]) put(x, y + 1, kGrain[pile[y + 1][x]]);
     if (y < FULL) sinking = true;
+    dirty = true;
+}
+
+void Pump::lay(int x, u8 c) {
+    if (top[x] <= 60) return;
+    const int y = --top[x];
+    pile[y][x] = c;
+    put(x, y, kCrust[c]);
+    if (y + 1 < FLOOR && pile[y + 1][x]) put(x, y + 1, kGrain[pile[y + 1][x]]);
+    dirty = true;
+}
+void Pump::lift(int x) {
+    if (top[x] >= FLOOR) return;
+    const int y = top[x]++;
+    pile[y][x] = 0;
+    put(x, y, 0);
+    if (y + 1 < FLOOR) put(x, y + 1, under(x, y + 1));
     dirty = true;
 }
 
@@ -108,10 +126,16 @@ bool Pump::atBin(Grain& q) {
         if (y < lie) return false;
         int to = 1;
         if (shutLids != 7) for (int d = 1; d < 3; d++) { if (k + d < 3 && !(shutLids >> (k + d) & 1)) break; if (k - d >= 0 && !(shutLids >> (k - d) & 1)) { to = -1; break; } }
+        if (wet && x < BINW / 2) to = -1;                                   // a round lid: off it to both sides
         q.y = (s16)(lie * 16);
         q.vy = q.vy > 40 ? -q.vy / 4 : 0;
         q.vx = (s16)std::clamp(q.vx + to * 10, -150, 150);
         return false;
+    }
+    if (wet) {
+        if (y < 173 + (q.c * 7 + x) % 11) return false;
+        dunked[q.c & 7]++; dunkX = (float)(q.x >> 4);
+        return true;
     }
     if (y < std::min(BINY - 4.f, BINY - bin_[std::clamp(x, 0, BINW - 1)])) return false;
     intoBin(std::clamp(x, 0, BINW - 1), q.c);
@@ -127,6 +151,8 @@ void Pump::step() {
         spot(x, y) = 0;
         if (y > 0) spot(x, y - 1) = 0;
     }
+    const bool haunted = ghost && (ghostWas != ghostAt || ghostU != ghostV);
+    if (haunted) ghost(ghostWas, ghostU, [&](int x, int y, u8) { spot(x, y) = 0; });
     static int t = 0;
     if ((sinking || empty) && (++t & (empty ? 0 : 3)) == 0) sink();
     int m = 0;
@@ -147,7 +173,8 @@ void Pump::step() {
         spot(x, y) = kGrain[g[i].c];
         if (y > 0) spot(x, y - 1) = kGrain[g[i].c];
     }
-    flying = n;
+    flying = n || ghost;
+    if (haunted) { ghostWas = ghostAt; ghostU = ghostV; ghost(ghostWas, ghostU, [&](int x, int y, u8 c) { spot(x, y) = kGrain[c]; }); }
     if (before || flying) air.flush();
     if (dirty) { pic.flush(); dirty = false; }
 }

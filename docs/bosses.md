@@ -61,7 +61,7 @@ It is made of parts that do not know each other:
 
 To add a boss to the menu, add a row to `EXHIBIT`, in the order of `sand::BossKind`. The row has room for eight (`static_assert` in `source/repairs.h`).
 
-**The stripe** (). The roller aims, snaps round, stamps in, pulls down faster and faster and tears itself off. Nothing joins through
+**The stripe**. The roller aims, snaps round, stamps in, pulls down faster and faster and tears itself off. Nothing joins through
 the paint, not even its own colour, so the way over the top is the only one; a dashed line shows where. The layers beside it are dragged
 down a few rows, never in the paint's colour, and that colour cannot drain until the stripe is down, so the attack never finishes a join.
 Beaten, the roller has to wind the stripe up again and your layers come back. While it touches the sand the roller is on the row the paint
@@ -70,16 +70,14 @@ has got to, within half a pixel, and the stamp, the knock on the floor and the t
 
 **WET PAINT comes back once you have hurt it.** While its coat is wet the roller fetches your next colour and pulls a short stripe through the coat (`Boss::touchAt`, about five seconds after it starts painting). The coat is then in two parts, and the gap alone no longer does it: the stripe has to be closed in the coat's colour as well. Whoever fills the gap first is spared it.
 
-**Cracks in the ice of HEATING OFF freeze shut.** From the second round on, a crack is gone five seconds after the last piece of ice hit it (`Boss::HEALS`); for the last second the pipe breathes on it. One frozen piece always comes down in that time.
-
 **WET PAINT paints with what you give it.** What comes through the grate lands in its tray, so the colour you drained last is the
 colour of the next coat (nothing drained yet: the colour of your next piece). The first gap is along one wall, the second in the
 middle, the third along both walls, with 960 ticks to close them. A dashed line shows where the colour is missing. The coat is wet
 sand that counts as a join (`Board::paint`), and its colour cannot drain until a piece of that colour has landed (`Board::only`), so
 it never drains for nothing: tested over 24 fights with 96 coats left alone. Wet paint shines, turns chalky, cracks, and crumbles into
 plates that fall off one by one, over 72 ticks (`core/crack.h`). Paint does not count towards the next depth. In 900 visits with the
-computer players 819 got past or repaired it, against 824 of 900 with nobody there. It has no badge: the towel has 24 places and all are taken. The roller's axle runs straight back towards the middle of the tank, as everything drawn in it does (`held` in
-`source/fight.cpp`); the tray lies flat on the pump room's floor, and an old heap is pumped away before it slides in.
+computer players 819 got past or repaired it, against 824 of 900 with nobody there. Its badge is ROLLER, in the fifth row of the towel. The roller's axle runs straight back towards the middle of the tank, as everything drawn in it does (`held` in
+`source/fight.cpp`); the tray lies flat on the pump room's floor, and an old heap is pumped away before it slides in. In the intro the roller waits for it: no dip before the tray is there.
 
 Three hits, then one last move on the touch screen or with A. Pieces fall slower than in any other mode and do not speed up (`PACE` in `core/boss.h`).
 
@@ -90,6 +88,8 @@ the next depth on it sinks on the left rope; when it is down the boss leaves. Th
 there. (Since protocol 14 Endless shows only the blue float: nothing has to be repaired there, so nothing is counted.) The ropes' own red beads go plain meanwhile, because they were counted along with the floats.
 
 **Endless.** A boss arrives at depth 5, 10, 15 and so on. It does not have to be repaired: it leaves when you reach the next depth. Repairing it before then earns 5000 points and its FIXED mark. Three Minutes and versus have no bosses.
+
+**Whose turn it is** is drawn by lot (`Turns` in `core/boss.cpp`), and nobody comes back within three visits. The odds follow the games the computer players lost to each boss. At depth 5 it is WET PAINT, RUNS FAST, KEEP DRY or LOST PROPERTY 72 times in 100, and PUSH or BACKWASH 5 times. The odds even out by depth 20, and from about depth 40 the hard ones come a little more often than the kind ones. The test `turns` prints the table.
 
 **In Endless nobody has to repair anything.** A boss goes when you reach the next depth. While it is there only three grains in five count towards that (`guard` in `core/board.h`), so it takes about 6,000 grains, not 3,600. The computer players then need 50 seconds to get past, not 39. Three hits still make it give up, for 5,000 points, and nothing asks you to press anything.
 
@@ -116,6 +116,9 @@ for it, and fails if fewer than half get past, or if nobody can repair it.
 PUSH lost 26 of 48 before this, BACKWASH 19 of 48.
 
 **Gravity turns over by weight.** The lightest things go first: the flags, then loose grains off the top of the heap, then your Mii. The heap goes last and crumbles from its surface down to its base (`HANG` in `core/board.h`). BACKWASH used to lose by itself: sand that happened to join while the tank turned counted as a hit, and any landing plugged a pipe. Now only sand that came down into the open mouth chokes it. From the second hit on, the open pipe ducks after a while and another opens.
+
+**After a game the wall is clear.** The glasses that count what you drained come down where a boss has its things (`takings.cpp`). So 100 frames after the end the
+button, the bucket, the box, the heater and the gears slide out to the right, won or lost. Only the paint tray stays: it lies below them.
 
 **The arm goes from one screen into the other.** Its end on the lower screen widens to the width of the bulge, crosses the edge of the upper screen in the same stripes, and carries on as grains of the tank's own picture. The edge of the bulge is ragged, so sand sticks into it. A gulp of air runs along the arm first, and the bulge grows when it arrives.
 
@@ -178,6 +181,9 @@ Rules: `Boss::chill` and `Boss::clock` in `core/boss.cpp`. Drawing: `source/heat
   falls when no more than 36% of it lies on something (44% in REPAIRS; sand on top of it and cracks help), and breaks if it falls 4 rows.
   A falling piece is ice after 52 ticks in the jet (`AIMS`, `ICES`), starts again for a new piece, and can still be steered.
   If you do nothing it thaws. No grain is made or lost: test `ice` counts them on every tick.
+- The cold follows the ground: the bell keeps its distance to the sand below it, what splashes runs downhill and falls over edges, and
+  crystals shoot up where the frost arrives, longer on a peak and leaning out from a slope. Drawing only, no rules. `set hill 1` to `4`
+  starts on low, sloped, peaked or high ground.
 - The hand gets longer when the heap drains away under it, never shorter, so what you pile up in front of it always counts. While
   it sweeps only a colour you have just landed can drain, so it cannot finish a join for you. Test `jam`.
 - Lower screen of HEATING OFF: a radiator with nine ribs, frozen into three blocks of clear ice, one for each hit still to do. A hit sends a lump of heat along the pipe; when it gets there a block cracks, falls and breaks, and that part of the radiator warms up. The last block holds until the player opens the valve. Icicles grow on the pipe with the cold and fall when it is hit; blocks and icicles answer to a touch.
@@ -313,7 +319,11 @@ a frame takes 10.6 ms on average at old 3DS speed.
 
 **It gets worse.** They split into two groups. Then some of them dig into the sand and bleach it from inside.
 
-**Bottom screen.** Loose ends hang down here. Pinch one with your thumb and that tube stays empty.
+**Bottom screen.** A bucket of bleach stands under the grate (`source/bucket.cpp`). Before an attack its lid comes off and the tubes dip in and drink. Sand that
+drains into it goes white and is gone. Sand that was bleached and then painted keeps its colour and spoils the bleach: the colour climbs the lower tubes, runs
+down the upper ones, and they let go. The lid is also off for as long as painted sand counts, so it shows when a drain will hurt. Each hit leaves less in the
+bucket and a stain down its side. One column of liquid runs from the bucket through both sets of tubes (`head`, `tail`, `front` in `Fight::tubes`): the upper
+ends drip only once the bleach has got there, they let go when the colour does, and the lid waits until the last tube is out. The last move puts the lid on. The rules are the same as before; `foe 9` in the self-test drains painted sand.
 
 **Colour vision.** White needs its own grain pattern, so it can be told from yellow without seeing colour.
 

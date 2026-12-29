@@ -44,9 +44,9 @@ void wrap(int k, float a) {
 constexpr float SIXTEENTH = (float)M_PI / 8;
 }
 
-void Fight::load() { prepare(); sand::crack(0, 0); }      // how paint cracks takes a while to work out: not in the middle of a fight
+void Fight::load() { prepare(); Bucket::prepare(); sand::crack(0, 0); }      // how paint cracks takes a while to work out: not in the middle of a fight
 void Fight::start(BossKind k, Tank* a, Below* b, bool visit) {
-    prepare();
+    prepare(); Bucket::prepare();
     static const Fight blank;
     *this = blank;
     kind = k; tank = a; below = b;
@@ -56,7 +56,7 @@ void Fight::start(BossKind k, Tank* a, Below* b, bool visit) {
     if (kind == COIL) air.x = .16f;
     if (kind == LANE) { carried = 5; for (int i = 0; i < 2; i++) drop[ndrop++] = {99, (u8)(i * 2), i ? 33.f : 1.f}; }      // two lie in the box already
     if (!visit) below->works.clock = false;
-    below->works.fallen = 0;
+    below->works.fallen = 0; below->pump.wet = false;
     below->aside = true;
     below->works.plumbing = kind != PIPES;
 }
@@ -69,7 +69,7 @@ void Fight::win() {
     below->mii[0].hop(2.3f);
 }
 const char* Fight::move() const {
-    static const char* const m[BOSSES] = {"\1PULL THE BRUSH OFF", "\1PUSH THE BUTTON", "\1PINCH THE TUBES", "\1OPEN THE VALVE", "\1SHUT THE LID", "\1CLOSE THE VALVE", "\1WRING IT DRY", "\1TURN IT UP", "\1STOP THE CLOCK"};
+    static const char* const m[BOSSES] = {"\1PULL THE BRUSH OFF", "\1PUSH THE BUTTON", "\1PUT THE LID ON", "\1OPEN THE VALVE", "\1SHUT THE LID", "\1CLOSE THE VALVE", "\1WRING IT DRY", "\1TURN IT UP", "\1STOP THE CLOCK"};
     return m[kind];
 }
 
@@ -94,7 +94,7 @@ void Fight::update(const Boss& q, const Board& b, bool gone) {
             if (hits >= 1 && hits <= 3) choke[hits - 1] = std::clamp<u8>(b.clearColor, 1, 4);
             snd::play(SFX_SLAM, .8f, .8f); tank->bump(2.6f);
         }
-        if (pain == (kind == HOSE ? BURSTS + 4 : 34)) { snd::play(SFX_YES); below->mii[0].hop(1.8f); cheer = 80; }      // your Mii has to see it first
+        if (kind == TUBES ? letT == 6 && pain < 999 : pain == (kind == HOSE ? BURSTS + 4 : 34)) { snd::play(SFX_YES); below->mii[0].hop(1.8f); cheer = 80; }      // your Mii has to see it first
         last = q.phase == Boss::LAST ? last + 1 : 0;
         switch (kind) {
         case HOSE: hose(q, b); break;
@@ -111,14 +111,15 @@ void Fight::update(const Boss& q, const Board& b, bool gone) {
         // and the sound it makes for as long as it is at it, following what it does
         if (kind == HOSE) snd::drone(SFX_VACUUM, over ? 0 : stage == WIN || air.x > suck.x ? air.x : suck.x * (pain < 96 ? 1 : .8f), stage == WIN ? .78f : air.x > suck.x ? .66f + .04f * std::sin(t * 9) : 1.12f - .16f * suck.x + (pain < 96 ? .22f * smooth(4, 20, pain) : 0));
         if (kind == NECKS) { float w = 0; for (const Soft& n_ : spray) w += std::max(0.f, n_.x); snd::drone(SFX_SHOWER, over ? 0 : std::min(1.f, .3f * w + (w > .1f ? .25f : 0)), .95f + .04f * w); }
-        if (kind == TUBES) snd::drone(SFX_SIP, !over && ((stage == FIGHT && q.phase == Boss::ACT) || (stage == INTRO && s > 130 && s < 292)) ? 1 : 0, 1 + .06f * std::sin(t * 3));
+        if (kind == TUBES) snd::drone(SFX_SIP, over ? 0 : flowing, .82f + .18f * head + .06f * std::sin(t * 3));      // it rises as they fill
         if (kind == COIL) { const bool out_ = pain > 42 && pain < 100; snd::drone(SFX_LEAK, over ? 0 : stage == WIN ? .95f * (1 - smooth(170, 240, s)) : out_ ? .9f : q.gasp > 30 ? .5f : 0, stage == WIN ? 1.35f - s * .0028f + .10f * std::sin(s * .16f) : out_ ? 1.25f - (pain - 42) * .008f + .08f * std::sin(pain * .42f) : 1.5f); }
         if (kind == PIPES) snd::drone(SFX_GUSH, over ? 0 : std::clamp(std::max(blow[0].x, std::max(blow[1].x, blow[2].x)), 0.f, 1.f), 1);
         if (kind == CHILL) snd::drone(SFX_BREATH, over ? 0 : std::clamp(breath.x, 0.f, 1.f), stage == WIN ? 1.15f : .92f + .08f * std::sin(t * 2.1f));
         // what stands in the room comes in from the side or out of the wall, and goes again if this was only a visit
         if (kind == ROLLER && !over && stage != WIN) below->pump.empty = !trayOut;      // a heap from before has to make room first
         else if (kind == ROLLER) below->pump.empty = false;
-        const bool stay = !(kind == ROLLER && !trayOut && stage != WIN && !below->pump.clear()) && !(over && visiting) && !(stage == WIN && visiting && s > 250);
+        shown_ = over ? shown_ + 1 : 0;                                       // the glasses with what you drained come down where these things stand (takings.cpp)
+        const bool stay = !(kind == ROLLER && !trayOut && stage != WIN && !below->pump.clear()) && !(over && (visiting || (shown_ > ROOM && kind != ROLLER))) && !(stage == WIN && visiting && s > 250);
         came = std::clamp(came + (stay ? 1 : -1), 0, 64);
         in.go(smooth(0, 64, came), .06f, .74f);                           // gently off, gently there
         fresh = false;
@@ -735,9 +736,30 @@ void Fight::tubes(const Boss& q) {
     }
     if (q.paintT && q.painted) { painted = (u8)q.painted; if (front.x < .03f && pain > 150) dye = painted; }
     if (q.hit) dye = choke[std::clamp(hits - 1, 0, 2)];
-    const bool colour = (stage == FIGHT && (q.phase == Boss::HURT || q.phase == Boss::LAST)) || stage == WIN;
-    front.go(colour ? 1 : 0, .012f, .86f);                                // how far up the tubes the colour has run
-    march += .7f / 60;
+    if (q.hit) bucket.stain(hits - 1, dye);
+    // One column of liquid from the bucket to the ends in the tank: up the lower tubes (0 to .5), down the upper ones (.5 to 1). It is bleach
+    // from `tail` to `head`, and dye as far as `front` has come. Everything the tubes do waits for it.
+    const bool hurting = pain < 170 || last, paint_ = q.painted && q.paintT, lost = over && stage != WIN;
+    const bool need = !lost && (stage == INTRO ? s > 42 && s < 292 : stage == FIGHT && (q.phase == Boss::WARN || q.phase == Boss::ACT || paint_ || hurting));
+    bool wetEnd = false, inside = false;                                  // is there an end in the bleach; is there one still below the rim
+    for (int j = 0; j < 7; j++) if (low[j].n) { wetEnd |= low[j].p[4].y < bucket.top(); inside |= low[j].p[4].y < Bucket::EDGE + 5; }
+    dip.go(need && bucket.open() > .72f ? 1 : 0, need ? .04f : .06f, .80f);
+    const bool sucks = need && wetEnd && tail <= 0 && ((stage == INTRO && s < 288) || (stage == FIGHT && (q.phase == Boss::WARN || q.phase == Boss::ACT || (pain < 170 && !last))));
+    const float before = head, pull = stage == INTRO ? 1 / 38.f : 1 / 62.f;
+    if (sucks) head = std::min(1.f, head + pull);
+    if (head > 0 && (tail > 0 || (!wetEnd && !need))) {                   // out of the bleach: air follows it up. The word on the glass drinks the last of it
+        const float to = stage != WIN ? 1 : s < 60 ? .5f : .5f + .5f * smooth(60, 232, s);
+        tail = std::min(to, tail + 1 / 44.f);
+    }
+    if (tail >= 1) head = tail = front.x = 0;
+    const bool colour = pain < 250 || last || stage == WIN;
+    if (colour && wetEnd && bucket.stew() > .35f && pain < 999) front.x = std::min(head, front.x + 1 / 50.f);
+    if (q.hit) letT = -1;
+    if (letT >= 0) letT++; else if (pain < 999 && (front.x > .97f || pain > 160)) letT = 0;      // the colour has come out at the far end
+    const bool drinks = sucks && (before < 1 || q.phase == Boss::ACT || stage == INTRO || pain < 120);
+    flow += before < 1 && head > before ? head - before : tail > 0 && stage != WIN ? 1 / 44.f : drinks ? .5f / 62 : 0;      // bubbles run along with it, no faster than it does
+    flowing += ((drinks ? 1.f : 0.f) - flowing) * .12f;
+    bucket.update(below->pump, in.x, need || inside, drinks, hits, dye, colour, t);      // the lid waits for the last of them
     for (int k = 0; k < 12; k++) {
         const bool right = k & 1;
         const float side = right ? 1.f : -1.f, y0 = 24 + (k / 2) * 27.f + rnd(k) * 12, a = 5 + 13 * rnd(k + 5), w = std::sin(t * (1 + rnd(k) * .6f) + k) * 3;
@@ -752,9 +774,9 @@ void Fight::tubes(const Boss& q) {
         } else if (stage == FIGHT) {
             if (q.phase == Boss::WARN) over_(second ? q.x2 : q.x, q.y, 34 + 12 * smooth(104, 134, q.t));
             if (q.phase == Boss::ACT) over_(second ? q.x2 : q.x, q.y, hits == 2 && k % 3 == 0 ? -7 : 15);
-            if (q.phase == Boss::LAST && pain >= 30 + k * 6) over_(60, 74, 10 + 6 * std::sin(t * 9 + k));                     // tangled up
-            if (pain < 30 + k * 6) over_(second ? q.x2 : q.x, q.y, 5 - 12 * pulse(pain, 14 + k, 7));      // they drink the colour, cannot stand it, and let go one by one
-            if (pain == 30 + k * 6) {
+            if (q.phase == Boss::LAST && letT > k * 4) over_(60, 74, 10 + 6 * std::sin(t * 9 + k));                     // tangled up
+            if (pain < 999 && letT <= k * 4) over_(second ? q.x2 : q.x, q.y, 9 - 6 * (letT < 0 ? 0 : pulse(letT, k * 4 - 6, 7)));      // the colour comes up to them, they cannot stand it, and let go one by one
+            if (letT == k * 4 + 1 && pain < 999) {
                 snd::play(SFX_POP, .6f, 1.7f - k * .04f, side * .5f); snd::play(SFX_DRIP, .8f, 1, side * .5f);
                 const V3 e = up[k].p[5];
                 for (int i = 0; i < 6; i++) puff(acrossOf(e), downOf(e), side * (.4f + rnd(i + k * 9) * 1.8f), -1.6f * rnd(i * 3 + k), dye);
@@ -768,7 +790,7 @@ void Fight::tubes(const Boss& q) {
         const float hx = rx - side * (k / 2 % 3) * 3.4f, turnY = std::min(y0, ey - 6);      // where it leaves the edge of the tank
         const V3 p[6] = {px(hx + side * 3, -34 - lift, 10), px(hx, std::min(-4.f, turnY * .4f - 20) - lift, -8 - k), px(hx - side * 2 * reach, turnY * .55f - 6 + w * .4f - lift, -20 - k), px(hx + (ex - hx) * .28f * reach + w * .5f, turnY - 16 * reach - 10 * (1 - reach) - lift, -32 - k), px(hx + (ex - hx) * (.9f * reach + .4f * (1 - reach)), ey - 15 - 5 * rnd(k + 2) - lift, -36 - k), px(ex, ey - lift, -26 - k)};
         move(up[k], p, 6, .018f + .012f * rnd(k + 8), .84f);
-        const bool busy = (stage == FIGHT && q.phase == Boss::ACT) || (stage == INTRO && s > 140 && s < 296);
+        const bool busy = head >= 1 && tail < .5f && ((stage == FIGHT && q.phase == Boss::ACT) || (stage == INTRO && s > 136 && s < 296));      // nothing drips before it has got there
         blow[0].x = 0;
         if (busy && stage == FIGHT && (s + k * 5) % 11 == 0) { const V3 e = up[k].p[5]; drip(acrossOf(e) - TX, downOf(e) - TY + 6, (rnd(s + k) - .5f) * .3f, .5f, 1, 120); }
         if (busy && stage == INTRO && (s + k * 7) % 22 == 0) puff(TX + (up[k].p[5].x - px(TX, 0).x) / (px(TX + 1, 0).x - px(TX, 0).x), TY + (px(0, TY).y - up[k].p[5].y) / (px(0, 0).y - px(0, 1).y) + 6, 0, .3f, 0, 34);
@@ -776,23 +798,35 @@ void Fight::tubes(const Boss& q) {
     for (int i = 0; i < q.took; i++) if (i % 4 == 0) bleach(TX + q.tookX[i], TY + q.tookY[i], q.tookColor[i], s * 3 + i);
     if (stage == INTRO && s > 158 && s < 282 && s % 2) bleach(TX + (s - 151) * .85f, TY + (s % 4 > 1 ? 80 : 108) + 14 * rnd(s), s % 4 > 1 ? 3 : 1, s);
     for (Fizz& f : fizz) if (f.life) { f.life--; if (f.kind == 1 && f.life > 6) f.y -= .5f; if (f.kind == 2) f.y -= .62f; }
-    const float in = over || (stage == INTRO && s < 90) || (stage == WIN && s > 70) ? 0.f : last ? 1.35f : 1.f;
-    camedown = std::clamp(camedown + (in > 0 ? 1 : -1), 0, 80);
-    away.go(in > 1 ? in : smooth(0, 80, camedown), .05f, .76f);
+    const float in_ = over || (stage == INTRO && s < 20) || (stage == WIN && s > 70) ? 0.f : last ? 1.35f : 1.f;
+    camedown = std::clamp(camedown + (in_ > 0 ? 1 : -1), 0, 80);
+    away.go(in_ > 1 ? in_ : smooth(0, 80, camedown), .05f, .76f);
     static constexpr u8 TURN[7] = {2, 5, 0, 3, 6, 1, 4};                  // they come down one after another
     for (int j = 0; j < 7; j++) {
         const float mine = away.x < 1 ? smooth(.07f * TURN[j], .07f * TURN[j] + .56f, away.x) : away.x;
         const float x = 128 + j * 25.f + rnd(j) * 10, y = (44 + rnd(j + 3) * 60) * std::min(1.2f, mine) - 60 * (1 - std::min(1.f, mine)), w = std::sin(t * 1.4f + j) * 5;
-        const V3 p[5] = {room(x, -60, 270), room(x + 6, std::min(6.f, y - 40), 268), room(x - 7 + w * .5f, y * .55f - 6, 266), room(x + 7 + w, y * .85f - 3, 264), room(x + w, y, 262)};
+        V3 p[5] = {room(x, -60, 270), room(x + 6, std::min(6.f, y - 40), 268), room(x - 7 + w * .5f, y * .55f - 6, 266), room(x + 7 + w, y * .85f - 3, 264), room(x + w, y, 262)};
+        if (const float d = std::clamp(dip.x, 0.f, 1.05f) * smooth(.3f, .8f, away.x); d > .01f) {      // bent over the rim and down into it, and it tugs while it drinks
+            const float to = Bucket::X + (j - 3) * 9.5f + rnd(j + 2) * 4 + w * .3f, z = 262 + (j % 3) * 8, gulp = 2 * flowing * std::sin(t * 9 + j * 1.9f);
+            const V3 e = {(to - 160) * z / 320, bucket.top() - 5 + gulp * .5f, z};
+            const V3 r[5] = {p[0], room(mixf(x, to, .25f) + 5, 20, 268), room(mixf(x, to, .6f) - 6 + w, 74 + gulp, 266), room(to + (j < 3 ? -5 : 5), 128 + gulp, z), e};
+            for (int i = 1; i < 5; i++) p[i] = mix(p[i], r[i], std::min(1.f, d));
+        }
         move(low[j], p, 5, .03f, .84f);
     }
 }
+// What is in the tubes that far along, or 0 where they are empty. Its two ends are ragged from tube to tube.
+u32 Fight::juice(float at_, float odd) const {
+    const float e = .03f * odd * (head < 1);
+    if (at_ > head - e || at_ < tail + .03f * odd * (tail > 0) || head <= 0) return 0;
+    if (at_ < front.x) return kInk[dye];
+    return part((at_ - flow) * 11 + 900 + odd) < .40f ? 0xFFFFFFF4 : 0xFF8CF4DA;
+}
 void Fight::drawTubes() {
-    const float run = 1.05f - 1.1f * front.x;
     for (int k = 0; k < 12; k++) {
         const int stain = k % 3 < hits && (pain > 150 || k % 3 < hits - 1) ? choke[k % 3] : 0;      // a third of them never get clean again
         const V3* p = up[k].p;
-        limb(p, 6, 20, 3, [](float) { return 1.5f; }, [&](float u) { return u > run && front.x > .02f ? kInk[dye] : stain && u > .30f ? kInk[stain] : part(u * 6 + 900 - march + rnd(k)) < .42f ? 0xFF9CF6E2 : 0xFFE8E0C8; }, .2f, 1, false);
+        limb(p, 6, 20, 3, [](float) { return 1.5f; }, [&](float u) { const u32 c = juice(.5f + .5f * u, rnd(k)); return c ? c : stain && u > .30f ? kInk[stain] : 0xFFD6D8C4; }, .2f, 1, false);
         limb(p, 6, 20, 5, [](float u) { return u > .93f ? 3.6f : 2.9f; }, [](float) { return 0xFFFFFCF0; }, 1.2f, .42f);
         capOn(p, 6, .88f);
     }
@@ -1962,14 +1996,15 @@ void Fight::bottom() {
         put(pushed, c + V3{0, 0, (-14 + 3.4f * down) * g}, 0, 0, g, 0, true);
         put(flap, c + V3{0, 33, -3} * out, 0, 2.45f * lid.x, out, .3f);
     } else if (kind == TUBES) {
-        const float run = 1.05f - 1.1f * front.x;
+        bucket.draw(t);
         for (int j = 0; j < 7; j++) {
             const V3* p = low[j].p;
             if (away.x < .02f) break;
-            limb(p, 5, 22, 4, [](float) { return 1.6f; }, [&](float u) { return u > run && front.x > .02f ? kInk[dye] : part(u * 4 + 900 - march + rnd(j)) < .4f ? 0xFF9CF6E2 : 0xFFE8E0C8; }, .2f, 1, false);
+            limb(p, 5, 22, 4, [](float) { return 1.6f; }, [&](float u) { const u32 c = juice(.5f - .5f * u, rnd(j)); return c ? c : 0xFFD6D8C4; }, .2f, 1, false);
             limb(p, 5, 22, 5, [](float) { return 3.1f; }, [](float) { return 0xFFFFFCF0; }, 1.2f, .42f);
             capOn(p, 5);
         }
+        bucket.front(t);
     } else if (kind == COIL) {
         if (away.x < .02f) return;
         const V3* p = low[0].p;
@@ -2089,6 +2124,7 @@ void fall(float x, float y0, float y1, float foot, bool lands, float t, int seed
     }
 }
 void Fight::flat() {
+    if (kind == TUBES) bucket.drops();
     if (kind != NECKS) return;
     const float top = 240 - 66 * level.x;
     float stir = 0;

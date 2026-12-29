@@ -14,7 +14,7 @@
 
 namespace {
 using namespace locker;
-constexpr int ICON[ROWS] = {5, 8, 14, 31, 37, 57, 61, 75, 85, 93}, SHELF[ROWS] = {VIEWS, HEAD, HATS, EYES, SUITS, ALONG, MOVES, SHOUTS, TOWELS, LINES};      // from the top
+constexpr int ICON[ROWS] = {5, 8, 15, 32, 38, 58, 62, 76, 86, 94}, SHELF[ROWS] = {VIEWS, HEAD, HATS, EYES, SUITS, ALONG, MOVES, SHOUTS, TOWELS, LINES};      // from the top
 constexpr int place(int r) { int k = 0; while (SHELF[k] != r) k++; return k; }
 constexpr float DEEP = 140, BASE = 194, CELLW = 60, ROWH = 71, TOP = 3, LEFT = 44;
 constexpr int POUR = 76, OPENS = 80, DONE = 132;
@@ -441,7 +441,11 @@ void Kiosk::drawBottom() const {
     float x = have[i] ? row == MOVES ? 100 : 0 : 34;
     char s[16];
     if (have[i]) { if (row == MOVES) gfx::label(FONT_NUMBER, "SET", 116, 222, gfx::WHITE, 0, .93f); }
-    else if (!k.a) gfx::label(FONT_NUMBER, club::howTo(i), 14, 222, gfx::WHITE, 0, std::min(.93f, 204 / gfx::width(FONT_NUMBER, club::howTo(i))));
+    else if (!k.a) {
+        char how[40]; std::snprintf(how, sizeof how, "%s", club::howTo(i));
+        for (int b = club::TENTANKS; b < club::BADGES; b++) if (int at, of; club::prizeOf(b) == i) club::toward(b, known(), 0, at, of), std::snprintf(how, sizeof how, "%s: %d OF %d", club::howTo(i), at, of);
+        gfx::label(FONT_NUMBER, how, 14, 222, gfx::WHITE, 0, std::min(.93f, 204 / gfx::width(FONT_NUMBER, how)));
+    }
     else for (int q = 0; q < (k.b ? 2 : 1); q++) {
         const int c = q ? k.b : k.a;
         const bool less = lacks(c) && !buying;

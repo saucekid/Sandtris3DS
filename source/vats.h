@@ -5,7 +5,7 @@
 
 class Vats {                                      // grains of 2 x 2 pixels
 public:
-    static constexpr int MOST = 8;
+    static constexpr int MOST = 9;
     bool init(const char* art, const Rect* outside, int n, int plated = 99);      // from that one on they have a name plate below
     void color(int k, int c) { v[k].color = (u8)c; }
     void want(int k, float full) { v[k].want = (int)(full * (v[k].x1 - v[k].x0) * (v[k].y1 - v[k].y0)); }      // 0 to 1

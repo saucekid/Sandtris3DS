@@ -11,7 +11,7 @@ the finished model the way the menu frames it, from the converted meshes and tra
 normal build needs none of this.
 
 What the HOME Menu asks for, from ports that were tried on a console:
-- at most 512 KB, model and animation both called COMMON;
+- at most 512 KB, model and animation both called COMMON. One of 505,848 bytes crashed (1.2.6), one of 474,744 did not (1.2.5): stay below that;
 - every mesh names its bone, and every name is found through its table's tree. pycgfx leaves the first out, and that alone has crashed
   the menu (ankushKun/3dsDL, daaaaavia/CBC-for-YANBF);
 - rigid meshes, each on a bone with tracks for place, turn and size. Nothing shrinks to nearly nothing. Few of them: logos that are known
@@ -41,7 +41,7 @@ sys.path.insert(0, HERE)
 import font  # noqa: E402
 
 RED, YELLOW, BLUE, GREEN = (255, 90, 66), (255, 200, 40), (66, 116, 255), (60, 208, 92)
-LIMIT, FRAMES, AWAY = 0x80000, 600, -40.0
+LIMIT, FRAMES, AWAY = 474744, 600, -40.0
 PX, TALL = 96, 5.7                      # a letter's height in samples and in the scene
 UNIT = TALL / PX
 RIM, WIDE, WEIGHT = 7.2, .84, .27      # enamel round the sand (samples), letter width, stroke
@@ -626,12 +626,10 @@ def convert(parts, tex, pycgfx, work, groups=None):
         json.dump(gltf(parts, tex, groups), f)
     cg = conv.convert_gltf(gltflib.GLTF.load(path, load_file_resources=True))
     colour = cg.data.models['COMMON'].materials['tank'].material_color
-    # The colours come straight from the picture. Lit by the menu the logo was far too dark on a console (1.2.5), and its light is not ours to set
-    colour.ambient = colour.diffuse = ColorFloat(1, 1, 1, 1)
-    stages = cg.data.models['COMMON'].materials['tank'].fragment_shader.texture_combiners
-    for k, stage in enumerate(stages[:3]):
-        stage.src_rgb, stage.combine_rgb = (0x003 if k == 0 else 0xFFF), 0          # the picture; then what came before, unchanged
-    stages[0].src_alpha, stages[0].combine_alpha = 0x003, 0
+    # Lit by the menu the logo was far too dark on a console (1.2.5), and its light is not ours to set. So it glows by itself: that alone is full
+    # light, and the picture comes out as it is. Only numbers: 1.2.6 rewired how the colours are mixed, was bigger as well, and crashed the menu
+    colour.emission = colour.ambient = colour.diffuse = ColorFloat(1, 1, 1, 1)
+    colour.specular = [ColorFloat(0, 0, 0, 0), ColorFloat(0, 0, 0, 0)]
     model = cg.data.models['COMMON']
     model.skeleton.bones.dict.regenerate()
     bones = list(model.skeleton.bones)

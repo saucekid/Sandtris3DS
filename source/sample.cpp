@@ -69,9 +69,9 @@ void Sample::update() {
     t++;
     if (going) {
         going++;
-        sunk += 1 + going * .12f;
+        sunk += (rises ? -1 : 1) * (1 + going * .12f);
         for (float& m : mark) m = std::max(0.f, m - .12f);
-        if (sunk > H + 20) { clean(); return; }
+        if (std::fabs(sunk) > (rises ? sand::VISIBLE : H) + 20) { clean(); return; }
     }
     // it comes down over the whole width, thickest under a spout that wanders from wall to wall
     for (int k = going ? 0 : std::min(goal - poured, rate); k-- > 0 && drops < 3200;) {
@@ -119,7 +119,7 @@ void Sample::update() {
 
 template <class F> void Sample::paint(F put) const {
     const int off = (int)sunk;
-    for (int x = 0; x < W; x++) for (int y = std::max(0, -off); y < top[x]; y++) {
+    for (int x = 0; x < W; x++) for (int y = 0; y < top[x]; y++) {
         const int py = sand::VISIBLE - 1 - y + off;
         if (py >= sand::VISIBLE) continue;
         if (py < 0) break;

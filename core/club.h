@@ -1,7 +1,8 @@
 #pragma once
 // Badges for the towel, and today's training plan. No console in here, so the PC tests can swim, too.
-#include "board.h"
+#include "boss.h"
 #include "purse.h"
+#include "shelf.h"
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -16,6 +17,7 @@ enum Badge : u8 {
     BEAT0, BEAT1, BEAT2, BONEDRY, NOTHANKS, SHARED,           // versus
     FIX6, FIX7, FIX8, HANDY, REGULAR, EGGTIMER,               // odd jobs
     TRENCH, BAREHANDS, TIDE, SPLOSH, UNTOUCHED, SEABED,       // the hard ones: each wins you something to wear or to shout
+    TENTANKS, CLEARWATER, OPENING,                            // the ones that count, with a stitch round them for each: ten puzzles, all there are, all repairs
     BADGES
 };
 struct Text { const char *name, *how; };
@@ -25,11 +27,12 @@ constexpr Text BADGE[BADGES] = {
     {"HOSE", "REPAIR THE VACUUM."}, {"SHOWER", "REPAIR THE SHOWER."}, {"TUBES", "REPAIR THE TUBES."}, {"ARM", "REPAIR THE ARM."}, {"ROPE", "REPAIR THE ROPE."}, {"PIPES", "REPAIR THE PIPES."},
     {"PADDLER", "BEAT THE PADDLER."}, {"SWIMMER", "BEAT THE SWIMMER."}, {"CHAMPION", "BEAT THE CHAMPION."}, {"BONE DRY", "WIN WITH NO BUCKET ON YOU."}, {"NO THANKS", "STOP 3 BUCKETS IN ONE MATCH."}, {"SHARED POOL", "FINISH A MATCH WITH A PERSON."},
     {"ROLLER", "REPAIR THE ROLLER."}, {"HEATER", "REPAIR THE HEATER."}, {"HANDS", "REPAIR THE HANDS."}, {"HANDYMAN", "REPAIR 3 PARTS IN ONE ENDLESS."}, {"REGULAR", "FINISH THE PLAN ON 10 DAYS."}, {"EGG TIMER", "DRAIN 60,000 IN 3 MIN."},
-    {"THE TRENCH", "REACH DEPTH 35 IN ENDLESS."}, {"BARE HANDS", "REACH DEPTH 20 WITHOUT HOLD."}, {"SEVENTH WAVE", "MAKE A CHAIN OF 7."}, {"SPLOSH", "DRAIN 8,000 AT ONCE."}, {"UNTOUCHED", "BEAT THE CHAMPION, NO BUCKETS."}, {"SEA BED", "DRAIN 10,000,000 IN ALL."}};
+    {"THE TRENCH", "REACH DEPTH 35 IN ENDLESS."}, {"BARE HANDS", "REACH DEPTH 20 WITHOUT HOLD."}, {"SEVENTH WAVE", "MAKE A CHAIN OF 7."}, {"SPLOSH", "DRAIN 8,000 AT ONCE."}, {"UNTOUCHED", "BEAT THE CHAMPION, NO BUCKETS."}, {"SEA BED", "DRAIN 10,000,000 IN ALL."},
+    {"TEN TANKS", "SOLVE 10 PUZZLES."}, {"CLEAR WATER", "SOLVE EVERY PUZZLE."}, {"OPENING DAY", "REPAIR EVERY PART."}};
 // What only a badge gets you, or something that has none. The kiosk shows it all the same, and says how.
 struct Prize { int thing; int badge; const char* how; };
 constexpr Prize PRIZE[] = {
-    {locker::FIRST[locker::HEAD] + 7, -1, "WIN 10 MATCHES"}, {locker::FIRST[locker::TOWELS] + 7, -1, "FINISH ALL REPAIRS"},
+    {locker::FIRST[locker::HEAD] + 7, -1, "WIN 10 MATCHES"}, {locker::FIRST[locker::TOWELS] + 7, OPENING, "FINISH ALL REPAIRS"}, {locker::FIRST[locker::ALONG] + 9, CLEARWATER, "SOLVE ALL PUZZLES"},
     {locker::FIRST[locker::SUITS] + 11, TRENCH, "REACH DEPTH 35"}, {locker::FIRST[locker::EYES] + 5, BAREHANDS, "DEPTH 20 WITHOUT HOLD"}, {locker::FIRST[locker::TOWELS] + 16, TIDE, "MAKE A CHAIN OF 7"},
     {locker::FIRST[locker::SHOUTS] + 6, SPLOSH, "DRAIN 8,000 AT ONCE"}, {locker::FIRST[locker::ALONG] + 8, UNTOUCHED, "BEAT CHAMPION, NO BUCKETS"}, {locker::FIRST[locker::SUITS] + 10, SEABED, "DRAIN 10,000,000 IN ALL"}};
 constexpr int prizeOf(int badge) { for (const Prize& p : PRIZE) if (p.badge == badge) return p.thing; return -1; }
@@ -152,7 +155,7 @@ struct Kept {                                          // lies in the save as it
 static_assert(sizeof(Kept) == 64);
 
 // What the rest of the save already knows.
-struct Known { s32 drained, chain, biggest; int wins, fixed; };
+struct Known { s32 drained, chain, biggest; int wins, fixed, solved = 0, puzzles = sand::SHELF; };      // puzzles: so many there are. The list may grow with an update, and what is asked grows with it; a badge that is sewn on stays
 constexpr int WINCAP = locker::FIRST[locker::HEAD] + 7, FIXTOWEL = locker::FIRST[locker::TOWELS] + 7;      // what no sand can buy
 
 inline int progress(int task, const Game& g) {
@@ -172,6 +175,27 @@ inline int progress(int task, const Game& g) {
     case 15: return g.clears >= 50;
     default: return 0;
     }
+}
+
+// How far a badge is, for those that count something: 0 to `of`; of is 0 for the rest.
+inline void toward(int b, const Known& w, int days, int& now, int& of) {
+    now = of = 0;
+    switch (b) {
+    case BATHTUB: now = w.drained; of = 500000; break;
+    case WHOLEPOOL: now = w.drained; of = 3000000; break;
+    case FLUSH: now = w.biggest; of = 5000; break;
+    case RIPPLE: now = w.chain; of = 4; break;
+    case WAVE: now = w.chain; of = 5; break;
+    case TIDE: now = w.chain; of = 7; break;
+    case SPLOSH: now = w.biggest; of = 8000; break;
+    case SEABED: now = w.drained; of = 10000000; break;
+    case REGULAR: now = days; of = 10; break;
+    case TENTANKS: now = w.solved; of = 10; break;
+    case CLEARWATER: now = w.solved; of = w.puzzles; break;
+    case OPENING: now = std::popcount((unsigned)w.fixed & ((1u << sand::BOSSES) - 1)); of = sand::BOSSES; break;
+    default: break;
+    }
+    now = std::min(now, of);
 }
 
 // A game is over, or was left: badges, the plan and what they pay, all at once, so that one write of the save keeps it.
@@ -233,28 +257,11 @@ inline Report settle(Kept& k, locker::Kept& purse, Game& g, const Known& w) {
     if (std::max<int>(w.chain, g.chain) >= 4) k.sew(RIPPLE, r);
     if (std::max<int>(w.chain, g.chain) >= 5) k.sew(WAVE, r);
     if (std::max<int>(w.chain, g.chain) >= 7) k.sew(TIDE, r);
-    for (int i = 0; i < 9; i++) if (w.fixed >> i & 1) k.sew(i < 6 ? FIX0 + i : FIX6 + i - 6, r);
+    for (int i = 0; i < sand::BOSSES; i++) if (w.fixed >> i & 1) k.sew(i < 6 ? FIX0 + i : FIX6 + i - 6, r);
+    for (int b = TENTANKS; b < BADGES; b++) { int now, of; toward(b, w, k.days, now, of); if (of && now >= of) k.sew(b, r); }
     auto give = [&](int thing) { if (!purse.has(thing)) purse.get(thing), r.add(News::THING, thing); };
     if (w.wins >= 10) give(WINCAP);
-    if ((w.fixed & 63) == 63) give(FIXTOWEL);
     for (const Prize& p : PRIZE) if (p.badge >= 0 && k.has(p.badge)) give(p.thing);
     return r;
-}
-// How far a badge is, for those that count something: 0 to `of`; of is 0 for the rest.
-inline void toward(int b, const Known& w, int days, int& now, int& of) {
-    now = of = 0;
-    switch (b) {
-    case BATHTUB: now = w.drained; of = 500000; break;
-    case WHOLEPOOL: now = w.drained; of = 3000000; break;
-    case FLUSH: now = w.biggest; of = 5000; break;
-    case RIPPLE: now = w.chain; of = 4; break;
-    case WAVE: now = w.chain; of = 5; break;
-    case TIDE: now = w.chain; of = 7; break;
-    case SPLOSH: now = w.biggest; of = 8000; break;
-    case SEABED: now = w.drained; of = 10000000; break;
-    case REGULAR: now = days; of = 10; break;
-    default: break;
-    }
-    now = std::min(now, of);
 }
 }
